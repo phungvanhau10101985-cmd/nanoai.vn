@@ -5008,7 +5008,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       if (cancelled || !scrollEl) return
       if (Date.now() < studentChainImageLockRef.current) return
       const line = scrollEl.getBoundingClientRect().top + 28
-      const cards = Array.from(scrollEl.querySelectorAll('[id^="nano-student-md-slide-"]')) as HTMLElement[]
+      const cards = (Array.from(scrollEl.querySelectorAll('[id^="nano-student-md-slide-"]')) as HTMLElement[])
         .map((el) => {
           const rect = el.getBoundingClientRect()
           return {
