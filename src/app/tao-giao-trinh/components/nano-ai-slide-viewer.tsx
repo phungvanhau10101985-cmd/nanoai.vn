@@ -605,6 +605,8 @@ type SlideItem = {
   visualInput2?: string
   visualInput3?: string
   visualInput4?: string
+  /** Ảnh trợ giảng theo slide — dùng khi cuộn Chuỗi slide để đổi ảnh trái. */
+  assistantImage?: SlideInfographic
 }
 
 function estimateTextBytes(value: unknown): number {
@@ -1244,6 +1246,7 @@ function getBaseSlides(
         visualInput2: base.visualInput2,
         visualInput3: base.visualInput3,
         visualInput4: base.visualInput4,
+        assistantImage: base.assistantImage,
       }
     })
   }
@@ -1673,20 +1676,54 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
   const studentChainImageLockRef = useRef(0)
   const studentChainImageSlideIndexRef = useRef(0)
   studentChainImageSlideIndexRef.current = studentChainImageSlideIndex
+  /** Nhớ URL ảnh theo chỉ số slide — cuộn Chuỗi vẫn đổi ảnh khi wire gallery chưa tới. */
+  const studentImageByIndexRef = useRef<Record<number, string>>({})
   const studentGalleryUrlsKey = slideGalleryUrlsProp?.some((url) => String(url ?? '').trim())
     ? slideGalleryUrlsProp.map((url) => String(url ?? '').trim()).join('\n')
     : ''
-  const studentGalleryUrls = useMemo(
+  const studentGalleryUrlsFromProp = useMemo(
     () => (studentGalleryUrlsKey ? studentGalleryUrlsKey.split('\n') : null),
     [studentGalleryUrlsKey],
   )
+  const studentGalleryUrlsFromSlides = useMemo(() => {
+    if (!isStudentCurriculumSlide || slides.length === 0) return null
+    const urls = slides.map((slide) => {
+      const assistant = String(slide.assistantImage?.imageUrl ?? '').trim()
+      if (assistant) return assistant
+      const cells = getVisualCells(slide)
+      return expandedGalleryImageUrl(cells.layout, cells.cells[0])
+    })
+    return urls.some((url) => url.length > 0) ? urls : null
+  }, [isStudentCurriculumSlide, slides])
+  const stickyExpandedGalleryRef = useRef<string[] | null>(null)
+  const studentGalleryUrls = useMemo(() => {
+    const len = Math.max(
+      studentGalleryUrlsFromProp?.length ?? 0,
+      studentGalleryUrlsFromSlides?.length ?? 0,
+      stickyExpandedGalleryRef.current?.length ?? 0,
+      slides.length,
+      1,
+    )
+    const merged = Array.from({ length: len }, (_, i) => {
+      const fromProp = String(studentGalleryUrlsFromProp?.[i] ?? '').trim()
+      if (fromProp) return fromProp
+      const fromSlide = String(studentGalleryUrlsFromSlides?.[i] ?? '').trim()
+      if (fromSlide) return fromSlide
+      const fromSticky = String(stickyExpandedGalleryRef.current?.[i] ?? '').trim()
+      if (fromSticky) return fromSticky
+      return String(studentImageByIndexRef.current[i] ?? '').trim()
+    })
+    return merged.some((url) => url.length > 0) ? merged : null
+  }, [studentGalleryUrlsFromProp, studentGalleryUrlsFromSlides, slides.length])
+  if (studentGalleryUrls) stickyExpandedGalleryRef.current = studentGalleryUrls
+  const studentExpandedGalleryUrls = studentGalleryUrls ?? stickyExpandedGalleryRef.current
   const studentImageSlideIndex = resolveStudentImageSlideIndex({
     markdownAll: isStudentCurriculumSlide && studentCurriculumRightMode === 'markdown-all',
     currentIndex,
     chainImageSlideIndex: studentChainImageSlideIndex,
-    galleryLength: Math.max(studentGalleryUrls?.length ?? 0, slides.length, 1),
+    galleryLength: Math.max(studentExpandedGalleryUrls?.length ?? 0, slides.length, 1),
   })
-  const studentChainGalleryUrl = (studentGalleryUrls?.[studentImageSlideIndex] ?? '').trim()
+  const studentChainGalleryUrl = (studentExpandedGalleryUrls?.[studentImageSlideIndex] ?? '').trim()
   const studentDisplayInfographic = useMemo((): SlideInfographic | undefined => {
     if (!isStudentCurriculumSlide) return curriculumInfographic
     if (studentChainGalleryUrl) {
@@ -1703,6 +1740,19 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
     () => getInfographicStrokeBucketKey(studentDisplayInfographic?.imageUrl ?? curriculumInfographic?.imageUrl),
     [studentDisplayInfographic?.imageUrl, curriculumInfographic?.imageUrl],
   )
+  useEffect(() => {
+    if (!isStudentCurriculumSlide) return
+    const url = String(curriculumInfographic?.imageUrl ?? '').trim()
+    if (!url) return
+    studentImageByIndexRef.current[currentIndex] = url
+  }, [isStudentCurriculumSlide, curriculumInfographic?.imageUrl, currentIndex])
+  useEffect(() => {
+    if (!isStudentCurriculumSlide || !studentGalleryUrlsFromProp) return
+    studentGalleryUrlsFromProp.forEach((url, i) => {
+      const next = String(url ?? '').trim()
+      if (next) studentImageByIndexRef.current[i] = next
+    })
+  }, [isStudentCurriculumSlide, studentGalleryUrlsFromProp])
   /** Điện thoại học sinh: đồ thị, bài, hoặc cả hai. Desktop không đọc state này. */
   const [studentPhonePane, setStudentPhonePane] = useState<'both' | 'visual' | 'lesson'>('both')
   const notifyTeacherStudentCurriculumMode = useCallback((mode: 'single-slide' | 'markdown-all') => {
@@ -4255,20 +4305,16 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
     [slideMode, personalViewSubMode, originalSlides, curriculumId, curriculumMarkdown, topic, aiSlides],
   )
 
-  const stickyExpandedGalleryRef = useRef<string[] | null>(null)
-  if (studentGalleryUrls) stickyExpandedGalleryRef.current = studentGalleryUrls
-  const studentExpandedGalleryUrls = studentGalleryUrls ?? stickyExpandedGalleryRef.current
-
   useEffect(() => {
-    if (isTeacherView || !studentGalleryUrlsKey) return
-    for (const url of studentGalleryUrlsKey.split('\n')) {
+    if (isTeacherView || !studentExpandedGalleryUrls) return
+    for (const url of studentExpandedGalleryUrls) {
       if (!url) continue
       const img = new Image()
       img.decoding = 'async'
       img.referrerPolicy = 'no-referrer'
       img.src = url
     }
-  }, [isTeacherView, studentGalleryUrlsKey])
+  }, [isTeacherView, studentExpandedGalleryUrls])
 
   useEffect(() => {
     const nextSlides = baseSlidesForDisplay
@@ -4783,6 +4829,10 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
   }, [isTeacherView, worksheetPresentation, presenterLeftTab, infographicFullscreenOpen, closeInfographicFullscreen])
 
   const slide = slides[currentIndex]
+  const visualSourceSlide =
+    isStudentCurriculumSlide && studentCurriculumRightMode === 'markdown-all'
+      ? (slides[studentImageSlideIndex] ?? slide)
+      : slide
   const paneInfographic = isStudentCurriculumSlide ? studentDisplayInfographic : curriculumInfographic
   const rawBlocks = (Array.isArray(slide?.blocks) && slide.blocks.length > 0) ? slide.blocks : (slide ? parseContentToBlocks(slide.content ?? '') : [])
   const blocks =
@@ -4790,7 +4840,9 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       ? parseContentToBlocks(slide!.content ?? '')
       : rawBlocks
   const hasBlocks = blocks.length > 0
-  const visualPaneMeta = slide ? getVisualCellsForPresentation(slide, paneInfographic) : { layout: 1 as 1 | 2 | 4, cells: [] as VisualCell[] }
+  const visualPaneMeta = visualSourceSlide
+    ? getVisualCellsForPresentation(visualSourceSlide, paneInfographic)
+    : { layout: 1 as 1 | 2 | 4, cells: [] as VisualCell[] }
   const visualLayout = visualPaneMeta.layout
   const visualCells = visualPaneMeta.cells
   const visualHasAnyContent = visualCells.some((c) => c.visualEmbed || c.imageUrl)
@@ -4946,12 +4998,14 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
   ])
 
   /** Chuỗi slide (HS): ảnh trái theo thẻ slide đang nằm gần đỉnh cột phải — giống GV. */
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (isTeacherView || worksheetPresentation) return
     if (studentCurriculumRightMode !== 'markdown-all') return
-    const scrollEl = studentMdRightColumnScrollRef.current
-    if (!scrollEl) return
+    let cancelled = false
+    let scrollEl: HTMLElement | null = null
+    let frame = 0
     const readSlideAtTop = () => {
+      if (cancelled || !scrollEl) return
       if (Date.now() < studentChainImageLockRef.current) return
       const line = scrollEl.getBoundingClientRect().top + 28
       const cards = Array.from(scrollEl.querySelectorAll('[id^="nano-student-md-slide-"]')) as HTMLElement[]
@@ -4968,9 +5022,32 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       if (found == null) return
       setStudentChainImageSlideIndex((prev) => (prev === found ? prev : found))
     }
-    readSlideAtTop()
-    scrollEl.addEventListener('scroll', readSlideAtTop, { passive: true })
-    return () => scrollEl.removeEventListener('scroll', readSlideAtTop)
+    const bind = (el: HTMLElement) => {
+      if (cancelled) return
+      scrollEl = el
+      readSlideAtTop()
+      el.addEventListener('scroll', readSlideAtTop, { passive: true })
+      el.addEventListener('wheel', readSlideAtTop, { passive: true })
+      el.addEventListener('touchmove', readSlideAtTop, { passive: true })
+    }
+    const tryBind = () => {
+      if (cancelled) return
+      const el = studentMdRightColumnScrollRef.current
+      if (!el) {
+        frame = window.requestAnimationFrame(tryBind)
+        return
+      }
+      bind(el)
+    }
+    tryBind()
+    return () => {
+      cancelled = true
+      if (frame) window.cancelAnimationFrame(frame)
+      if (!scrollEl) return
+      scrollEl.removeEventListener('scroll', readSlideAtTop)
+      scrollEl.removeEventListener('wheel', readSlideAtTop)
+      scrollEl.removeEventListener('touchmove', readSlideAtTop)
+    }
   }, [isTeacherView, worksheetPresentation, studentCurriculumRightMode, currentIndex, slides.length])
 
   /** Chế độ “Chuỗi slide” trên cột phải: cuộn để đỉnh slide đang chọn nằm phía trên khung (dễ nhìn từ xa). */
@@ -5226,7 +5303,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
 
   if (slides.length === 0) return null
 
-  const gradient = DARK_GRADIENTS[currentIndex % DARK_GRADIENTS.length]
+  const gradient = DARK_GRADIENTS[studentSlideBadgeIndex % DARK_GRADIENTS.length]
   const infographicStableBackground = 'linear-gradient(180deg, #0b1220 0%, #0f172a 100%)'
   const visualPaneBackground = showInfographicInMainPane || visualShowsCurriculumInfographic || visualUsesFourCellData
     ? infographicStableBackground
