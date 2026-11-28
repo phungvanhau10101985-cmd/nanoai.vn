@@ -1,6 +1,7 @@
 /**
  * Chọn chỉ số ảnh trái khi cột phải học sinh ở chế độ Chuỗi slide.
- * Giống logic giáo viên: thẻ slide đầu tiên còn đáy dưới đường đọc gần đỉnh khung.
+ * Lấy thẻ đang chứa điểm đọc (gần đỉnh khung) — không giữ slide cũ khi thẻ còn dài
+ * nhưng tiêu đề slide sau đã vào vùng nhìn.
  */
 export function pickChainImageSlideIndex(
   cards: Array<{ index: number; top: number; bottom: number }>,
@@ -9,11 +10,20 @@ export function pickChainImageSlideIndex(
   const sorted = cards
     .filter((card) => Number.isFinite(card.index) && card.bottom - card.top > 1)
     .sort((a, b) => a.top - b.top || a.index - b.index)
+  if (sorted.length === 0) return null
+
   for (const card of sorted) {
-    if (card.bottom <= lineY + 8) continue
-    return card.index
+    if (card.top <= lineY && card.bottom > lineY) return card.index
   }
-  return null
+
+  let active: number | null = null
+  for (const card of sorted) {
+    if (card.top <= lineY + 8) active = card.index
+    else break
+  }
+  if (active != null) return active
+
+  return sorted[0]?.index ?? null
 }
 
 /** Slide đơn: ảnh trái luôn theo slide đang chiếu. */

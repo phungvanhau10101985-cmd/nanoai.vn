@@ -5007,7 +5007,9 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
     const readSlideAtTop = () => {
       if (cancelled || !scrollEl) return
       if (Date.now() < studentChainImageLockRef.current) return
-      const line = scrollEl.getBoundingClientRect().top + 28
+      // Điểm đọc ~1/5 chiều cao khung: tiêu đề slide đang xem trên cột phải khớp số/ảnh trái.
+      const line =
+        scrollEl.getBoundingClientRect().top + Math.max(64, Math.round(scrollEl.clientHeight * 0.2))
       const cards = (Array.from(scrollEl.querySelectorAll('[id^="nano-student-md-slide-"]')) as HTMLElement[])
         .map((el) => {
           const rect = el.getBoundingClientRect()
