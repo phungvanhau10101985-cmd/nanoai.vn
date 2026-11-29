@@ -1071,6 +1071,8 @@ function pausedKeysOnSlide(paused: Record<string, boolean>, slideIndex: number):
 export default function CurriculumViewPage() {
   const searchParams = useSearchParams()
   const worksheetId = searchParams?.get('worksheetId')
+  const enterClass = searchParams?.get('vao-lop') === '1'
+  const [studentGateOpen, setStudentGateOpen] = useState(enterClass)
   /** Điện thoại đã quét QR: id phiên, không phải máy chiếu desktop. */
   const phoneFollowerId = (searchParams?.get('phone') || '').trim()
   /** Một tab GV = một kênh BroadcastChannel riêng — tránh hai cửa sổ HS nhận lẫn dữ liệu. */
@@ -8703,6 +8705,32 @@ export default function CurriculumViewPage() {
 
   return (
     <div key={apple.ios ? 'apple-ios' : apple.mac ? 'apple-mac' : 'win'} {...apple.shellProps} className={cn('fixed inset-0 z-50 flex h-screen w-screen flex-col items-stretch overflow-x-hidden bg-slate-950 text-white', narrowTeacherLayout || apple.mac ? 'overflow-hidden' : 'overflow-y-auto')}>
+      {enterClass && (slides.length === 0 || lessonSlidesPending) ? (
+        <div className="absolute inset-0 z-[80] flex items-center justify-center bg-slate-950 px-6 text-center">
+          <div>
+            <p className="text-2xl font-semibold">{tr('Đang soạn slide tiết 1', 'Preparing lesson 1 slides', '正在准备第 1 课时幻灯片', '第1時のスライドを準備中', '1차시 슬라이드를 준비 중')}</p>
+            <p className="mt-3 text-base text-slate-300">{tr('Giữ cửa sổ này mở. Đừng tắt giữa chừng.', 'Keep this window open. Do not close it yet.', '请保持此窗口打开，不要中途关闭。', 'このウィンドウは開いたままにしてください。', '이 창을 닫지 마세요.')}</p>
+          </div>
+        </div>
+      ) : null}
+      {enterClass && studentGateOpen && slides.length > 0 && !lessonSlidesPending ? (
+        <div className="absolute inset-0 z-[80] flex items-center justify-center bg-slate-950/80 px-6">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 text-center text-slate-900 shadow-xl">
+            <p className="text-xl font-semibold">{tr('Tiết 1 đã sẵn sàng', 'Lesson 1 is ready', '第 1 课时已准备好', '第1時の準備ができました', '1차시가 준비되었습니다')}</p>
+            <p className="mt-2 text-sm text-slate-600">{tr('Bấm một lần để mở màn học sinh. Màn này chiếu cho lớp. Sau đó bạn dạy trên cửa sổ này.', 'Click once to open the student screen. That screen is for the class. Then teach in this window.', '点一次打开学生屏幕。那一块给学生看。然后在此窗口授课。', '一度押して生徒画面を開きます。その画面をクラスに映し、このウィンドウで教えます。', '한 번 눌러 학생 화면을 여세요. 그 화면을 반에 띄우고, 이 창에서 수업합니다.')}</p>
+            <button
+              type="button"
+              className="mt-5 h-12 w-full rounded-full bg-violet-600 text-base font-semibold text-white hover:bg-violet-700"
+              onClick={() => {
+                const opened = openStudentViewNow()
+                if (opened) setStudentGateOpen(false)
+              }}
+            >
+              {tr('Mở màn học sinh', 'Open the student screen', '打开学生屏幕', '生徒画面を開く', '학생 화면 열기')}
+            </button>
+          </div>
+        </div>
+      ) : null}
       <TeacherPhoneRemoteDialog
         open={phoneRemoteOpen}
         loginUrl={phoneLoginUrl}
