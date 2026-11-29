@@ -120,6 +120,8 @@ export interface AISlideData {
   visualInput4?: string
   /** Infographic (tóm tắt + Mermaid + ảnh) — optional, từ luồng GV */
   infographic?: SlideInfographic
+  /** Ảnh trợ giảng theo từng slide — HS dùng khi cuộn Chuỗi slide */
+  assistantImage?: SlideInfographic
 }
 
 /** Parse nội dung slide thành các block (Định nghĩa, Quy tắc, Khởi động...) */

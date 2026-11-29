@@ -19,6 +19,14 @@ import {
 } from '../src/lib/db/worksheet-jobs-pg'
 import { runParseSgk } from '../src/lib/worksheet-job/parse-sgk-handler'
 import { runSolveSgkEssays } from '../src/lib/worksheet-job/solve-sgk-essays-handler'
+import { OFFICIAL_QUESTION_BANK_MAX_ATTEMPTS } from '../src/app/tao-giao-trinh/lib/official-question-bank'
+import {
+  failStuckOfficialQuestionBankSeedsPg,
+  markOfficialQuestionBankSeedDone,
+  markOfficialQuestionBankSeedFailed,
+  requeueOfficialQuestionBankSeed,
+} from '../src/lib/db/official-question-bank-pg'
+import { runOfficialQuestionBankSeed } from '../src/lib/worksheet-job/official-question-bank-seed'
 import { runStepByStep } from '../src/lib/worksheet-job/step-by-step-handler'
 import { notifyWorksheetJobOutcome } from '../src/lib/notifications/notify-job-events'
 
@@ -119,6 +127,54 @@ async function processJob(job: { id: string; user_id: string; type: string; para
         jobType: type,
         success: true,
       })
+    } else if (type === 'seed_question_bank') {
+      const curriculumId = String(params.curriculumId ?? '').trim()
+      const attempt = Math.max(1, Math.floor(Number(params.attempt) || 1))
+      if (!curriculumId) throw new Error('Thiếu giáo trình để tạo bộ câu.')
+      let seeded: Awaited<ReturnType<typeof runOfficialQuestionBankSeed>>
+      try {
+        seeded = await runOfficialQuestionBankSeed(userId, curriculumId)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        seeded = { complete: false, created: 0, worksheetId: null, error: message }
+      }
+      if (seeded.complete) {
+        await markOfficialQuestionBankSeedDone(curriculumId)
+        await updateWorksheetJobCompletedPg(id, seeded)
+        await notifyWorksheetJobOutcome({
+          userId,
+          jobId: id,
+          jobType: type,
+          success: true,
+        })
+      } else if (attempt < OFFICIAL_QUESTION_BANK_MAX_ATTEMPTS) {
+        const queued = await requeueOfficialQuestionBankSeed({
+          curriculumId,
+          userId,
+          attempt: attempt + 1,
+        })
+        await updateWorksheetJobFailedPg(id, seeded.error || 'Chưa đủ bộ câu, xếp lại.')
+        if (!queued) {
+          await markOfficialQuestionBankSeedFailed(curriculumId)
+          await notifyWorksheetJobOutcome({
+            userId,
+            jobId: id,
+            jobType: type,
+            success: false,
+            errorMessage: seeded.error || 'Không xếp lại được bộ câu.',
+          })
+        }
+      } else {
+        await markOfficialQuestionBankSeedFailed(curriculumId)
+        await updateWorksheetJobFailedPg(id, seeded.error || 'Chưa đủ bộ câu.')
+        await notifyWorksheetJobOutcome({
+          userId,
+          jobId: id,
+          jobType: type,
+          success: false,
+          errorMessage: seeded.error || 'Chưa đủ bộ câu.',
+        })
+      }
     } else {
       throw new Error(`Job type không hỗ trợ: ${type}`)
     }
@@ -159,6 +215,7 @@ async function run() {
   const loop = async () => {
     try {
       await markStaleJobsFailed()
+      await failStuckOfficialQuestionBankSeedsPg()
       const job = await claimNextWorksheetJobPg()
       if (job) {
         console.log('[worksheet-worker] Processing job', job.id, job.type)

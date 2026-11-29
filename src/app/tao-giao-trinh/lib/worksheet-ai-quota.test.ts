@@ -2,15 +2,15 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { quoteSgkExtract, quoteWorksheetQuestionBatch } from './worksheet-ai-quota'
 
-test('5 câu đầu của giáo trình miễn phí, câu thứ 6 tính 0,5 credit', () => {
-  const within = quoteWorksheetQuestionBatch({ requested: 5, curriculumCreated: 0, hasCurriculum: true })
-  assert.deepEqual(within, { free: 5, paid: 0, credits: 0 })
-  const sixth = quoteWorksheetQuestionBatch({ requested: 1, curriculumCreated: 5, hasCurriculum: true })
-  assert.deepEqual(sixth, { free: 0, paid: 1, credits: 0.5 })
+test('10 câu đầu của giáo trình miễn phí, câu thứ 11 tính 0,5 credit', () => {
+  const within = quoteWorksheetQuestionBatch({ requested: 10, curriculumCreated: 0, hasCurriculum: true })
+  assert.deepEqual(within, { free: 10, paid: 0, credits: 0 })
+  const eleventh = quoteWorksheetQuestionBatch({ requested: 1, curriculumCreated: 10, hasCurriculum: true })
+  assert.deepEqual(eleventh, { free: 0, paid: 1, credits: 0.5 })
 })
 
 test('một lượt cắt ngang suất miễn phí của giáo trình', () => {
-  const quote = quoteWorksheetQuestionBatch({ requested: 3, curriculumCreated: 4, hasCurriculum: true })
+  const quote = quoteWorksheetQuestionBatch({ requested: 3, curriculumCreated: 9, hasCurriculum: true })
   assert.deepEqual(quote, { free: 1, paid: 2, credits: 1 })
 })
 
