@@ -268,7 +268,7 @@ export function WorksheetAnswerTypedBody({
         className={SLIDE_SYNC_MARKDOWN_CLASS}
       >
         {!showSplit ? (
-          <div className="min-w-0 max-w-full text-slate-200/95 [&_p:last-child]:mb-0">
+          <div className="min-w-0 max-w-full text-slate-50 [&_p:last-child]:mb-0">
             {renderPartNodes(parts, 'all', proseOpts)}
           </div>
         ) : (

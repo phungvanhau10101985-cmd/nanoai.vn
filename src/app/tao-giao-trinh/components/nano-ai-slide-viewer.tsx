@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input'
 import QRCode from 'qrcode'
 import { phoneOpenableUrl } from '@/app/tao-giao-trinh/lib/phone-remote-client'
 import { cn } from '@/lib/utils'
+import { slideProjectionStyle } from '../lib/slide-projection-type'
 import { parseCurriculumToSlides, parseContentToBlocks, type AISlideData } from '../lib/curriculum-to-slides'
 import { presentationBeatCount, stepPresentationBeat } from '../lib/presentation-beat'
 import { latexToReadable } from '../lib/latex-to-readable'
@@ -6462,9 +6463,11 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
           )}
           <div
             ref={studentMdRightColumnScrollRef}
+            data-slide-projection=""
+            style={slideProjectionStyle(gradeLevelId)}
             className={cn(
               'min-h-0 flex-1 overflow-y-auto pb-8 [overflow-anchor:none] [scrollbar-gutter:stable]',
-              !isTeacherView && !worksheetPresentation ? 'px-3 py-3' : !isTeacherView && apple.mac ? 'p-4 pb-6 md:p-5' : 'p-3 pb-6 md:p-8 lg:p-12 landscape:p-8'
+              !isTeacherView && !worksheetPresentation ? 'px-4 py-4' : !isTeacherView && apple.mac ? 'p-5 pb-6' : 'p-4 pb-8'
             )}
           >
           <div
@@ -6535,12 +6538,12 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                             {b.header ? (
                               <div
                                 data-pointer-sync-id={`slide-block-header-${si}-${bi}`}
-                                className={cn(SLIDE_POINTER_CHAIN_HEADER_CLASS, 'text-violet-800')}
+                                className={cn(SLIDE_POINTER_CHAIN_HEADER_CLASS, 'text-violet-950')}
                               >
                                 {b.header}
                               </div>
                             ) : null}
-                            <div className="text-slate-800">
+                            <div className="text-slate-950">
                               {shouldLazyMountMarkdownBody ? (
                                 <LazyHeavyMount
                                   minHeight={approximateBlockMinHeight}
@@ -6632,7 +6635,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                               {headerLabel ? (
                                 <div
                                   data-pointer-sync-id={`slide-block-header-${currentIndex}-${i}`}
-                                  className={cn(SLIDE_POINTER_CHAIN_HEADER_CLASS, 'text-violet-800')}
+                                  className={cn(SLIDE_POINTER_CHAIN_HEADER_CLASS, 'text-violet-950')}
                                 >
                                   {typingOpts.typingOn ? (
                                     <AnimatedCharReveal
@@ -6646,7 +6649,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                                   )}
                                 </div>
                               ) : null}
-                              <div className="text-slate-800">
+                              <div className="text-slate-950">
                                 {solutionSegmentBlock ? (
                                   <WorksheetBlockContentWithEmbeds
                                     content={b.content}
@@ -6678,7 +6681,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                   }
                   if ((slide.content ?? '').trim()) {
                     return (
-                      <div className="text-slate-800">
+                      <div className="text-slate-950">
                         <CurriculumBlockContentWithEmbeds
                           content={slide.content ?? ''}
                           liveQuizContext={curriculumId ? { curriculumId, slideIndex: currentIndex, blockIndex: 0 } : undefined}
@@ -6724,7 +6727,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                   >
                     <h3
                       data-pointer-sync-id={`slide-title-${si}`}
-                      className={cn(SLIDE_POINTER_CHAIN_TITLE_CLASS, 'text-slate-900')}
+                      className={cn(SLIDE_POINTER_CHAIN_TITLE_CLASS, 'text-slate-950')}
                     >
                       {(() => {
                         const titleText = curriculumSlideTitleTypingText(si, s.title ?? '', true)
@@ -6792,8 +6795,8 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                   data-pointer-sync-id={!isTeacherView ? `slide-title-${currentIndex}` : undefined}
                   className={cn(
                     !isTeacherView && !worksheetPresentation
-                      ? cn(SLIDE_POINTER_SINGLE_TITLE_CLASS, 'text-slate-900')
-                      : 'flex-1 text-xl font-bold text-slate-900 md:text-2xl lg:text-3xl landscape:text-2xl'
+                      ? cn(SLIDE_POINTER_SINGLE_TITLE_CLASS, 'text-slate-950')
+                      : cn(SLIDE_POINTER_SINGLE_TITLE_CLASS, 'text-slate-950')
                   )}
                 >
                   {(() => {
@@ -6887,7 +6890,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                     )
                     return stackCurriculumBlockChrome ? (
                       <div key={i} className={cn(SLIDE_POINTER_SINGLE_BLOCK_CLASS, 'border-slate-100 bg-white shadow-sm')}>
-                        <div className={cn(SLIDE_POINTER_SINGLE_HEADER_CLASS, 'rounded-t-lg border-violet-100 bg-violet-50 text-violet-700')}>
+                        <div className={cn(SLIDE_POINTER_SINGLE_HEADER_CLASS, 'rounded-t-lg border-violet-200 bg-violet-50 text-violet-950')}>
                           <span data-pointer-sync-id={`slide-block-header-${currentIndex}-${i}`}>
                             {headerLabel ? (
                               typingOpts.typingOn ? (
@@ -6905,7 +6908,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                             )}
                           </span>
                         </div>
-                        <div className={cn(SLIDE_POINTER_SINGLE_BODY_CLASS, 'rounded-b-lg text-slate-800')}>{blockBody}</div>
+                        <div className={cn(SLIDE_POINTER_SINGLE_BODY_CLASS, 'rounded-b-lg text-slate-950')}>{blockBody}</div>
                       </div>
                     ) : studentPhone ? (
                       <div key={i} className="overflow-hidden rounded-lg border border-slate-100 bg-white shadow-sm">
@@ -6913,7 +6916,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                           <div className="text-violet-600">{getIconForHeader(b.header)}</div>
                           <span className="text-xs font-bold leading-tight">{b.header}</span>
                         </div>
-                        <div className="p-3 text-slate-800">{blockBody}</div>
+                        <div className="p-3 text-slate-950">{blockBody}</div>
                       </div>
                     ) : (
                       <div key={i} className="flex rounded-lg overflow-hidden bg-white shadow-sm border border-slate-100">
@@ -6927,7 +6930,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                             </span>
                           </div>
                         </div>
-                        <div className="flex-1 p-2.5 text-slate-800">{blockBody}</div>
+                        <div className="flex-1 p-2.5 text-slate-950">{blockBody}</div>
                       </div>
                     )
                   })}
@@ -7112,7 +7115,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                         <div className="w-24 min-w-[96px] bg-violet-100 flex flex-col items-center justify-center p-2">
                           <span className="text-xs font-bold text-violet-700 text-center leading-tight">{b.header}</span>
                         </div>
-                        <div className="flex-1 p-4 text-base text-slate-800">
+                        <div className="flex-1 p-4 text-base text-slate-950">
                           <div className="[&_ul]:list-disc [&_ul]:pl-4 [&_ul]:space-y-1 [&_ul]:text-base">
                             <CurriculumBlockContentWithEmbeds content={b.content} tr={tr} />
                           </div>

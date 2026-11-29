@@ -52,6 +52,7 @@ import {
   SLIDE_POINTER_SINGLE_TITLE_CLASS,
   SLIDE_SYNC_MARKDOWN_CLASS,
 } from '../components/slide-sync-markdown-classes'
+import { slideProjectionStyle } from '../lib/slide-projection-type'
 import { readPointerTextHit } from '../components/slide-pointer-text-hit'
 import { bindLatestPointerFrame, VirtualMouseOverlay, type VirtualMouseController } from '../components/virtual-mouse-overlay'
 import { AnswerTypingPositionPopover } from '../components/answer-typing-position-popover'
@@ -3243,6 +3244,7 @@ export default function CurriculumViewPage() {
       currentIndex: Math.max(0, Math.min(idx, compactedSlides.length - 1)),
       blockIndex: activeBlockIndexRef.current,
       curriculumId: curriculumId ?? null,
+      gradeLevelId: lessonGradeLevelId || null,
       slideMode: slideMode ?? null,
       personalViewSubMode,
       hasOriginalSlides,
@@ -3282,6 +3284,7 @@ export default function CurriculumViewPage() {
       fastHashText(String(wireInfographic?.imageUrl ?? '')),
       fastHashText(String(lessonInfographic?.imageUrl ?? '')),
       fastHashText(slideGalleryUrls.join('\n')),
+      fastHashText(lessonGradeLevelId),
       slideDigestKey,
     ].join('|')
     if (lastStudentWirePayloadRef.current === payloadKey) return
@@ -3296,7 +3299,7 @@ export default function CurriculumViewPage() {
     } catch {
       /* ignore */
     }
-  }, [content, topic, currentIndex, curriculumId, slideMode, personalViewSubMode, hasOriginalSlides, toStudentSlidePayload, worksheetId, studentCurriculumRemoteMode, activeVisualInfographic, lessonInfographic, curriculumInfographic, leftPanelMode, currentVisualShowsInfographic, compactSlidesForStudentWire, infographicSourceView])
+  }, [content, topic, currentIndex, curriculumId, lessonGradeLevelId, slideMode, personalViewSubMode, hasOriginalSlides, toStudentSlidePayload, worksheetId, studentCurriculumRemoteMode, activeVisualInfographic, lessonInfographic, curriculumInfographic, leftPanelMode, currentVisualShowsInfographic, compactSlidesForStudentWire, infographicSourceView])
 
   useEffect(() => {
     if (!studentViewOpened || worksheetId) return
@@ -4458,6 +4461,7 @@ export default function CurriculumViewPage() {
         topic,
         currentIndex,
         curriculumId: curriculumId ?? null,
+        gradeLevelId: lessonGradeLevelId || null,
         slideMode: slideMode ?? null,
         personalViewSubMode,
         hasOriginalSlides,
@@ -4527,7 +4531,7 @@ export default function CurriculumViewPage() {
       channel.close()
       if (syncChannelRef.current === channel) syncChannelRef.current = null
     }
-  }, [presentationSyncId, content, topic, currentIndex, curriculumId, slideMode, personalViewSubMode, hasOriginalSlides, slides, remoteAutoPlay, remoteAutoPlayIntervalMs, visualFullscreenOpen, teacherExpandedCellIndex, infographicFullscreenOpen, quizPopupOpen, quizFocusSlideIndex, quizSessionData, quizSessionSettings, toStudentSlidePayload, worksheetId, studentCurriculumRemoteMode, activeVisualInfographic, lessonInfographic, curriculumInfographic, infographicSourceView, leftPanelMode, currentVisualShowsInfographic, compactSlidesForStudentWire])
+  }, [presentationSyncId, content, topic, currentIndex, curriculumId, lessonGradeLevelId, slideMode, personalViewSubMode, hasOriginalSlides, slides, remoteAutoPlay, remoteAutoPlayIntervalMs, visualFullscreenOpen, teacherExpandedCellIndex, infographicFullscreenOpen, quizPopupOpen, quizFocusSlideIndex, quizSessionData, quizSessionSettings, toStudentSlidePayload, worksheetId, studentCurriculumRemoteMode, activeVisualInfographic, lessonInfographic, curriculumInfographic, infographicSourceView, leftPanelMode, currentVisualShowsInfographic, compactSlidesForStudentWire])
 
   const openTeacherVisualFullscreen = useCallback((cellIndex?: number) => {
     if (phoneFollowerIdRef.current) {
@@ -6867,6 +6871,7 @@ export default function CurriculumViewPage() {
               topic,
               currentIndex,
               curriculumId: curriculumId ?? null,
+              gradeLevelId: lessonGradeLevelId || null,
               slideMode: slideMode ?? null,
               personalViewSubMode,
               hasOriginalSlides,
@@ -7234,7 +7239,7 @@ export default function CurriculumViewPage() {
     }
     window.addEventListener('message', handler)
     return () => window.removeEventListener('message', handler)
-  }, [content, topic, currentIndex, curriculumId, slideMode, personalViewSubMode, hasOriginalSlides, slides, teacherTimerSeconds, teacherTimerRunning, quizPopupOpen, openQuizPopupFresh, worksheetId, answerRevealProgress, answerTypingEnabled, toStudentSlidePayload, studentCurriculumRemoteMode, commitCurrentSlideDraft, activeVisualInfographic, lessonInfographic, curriculumInfographic, infographicSourceView, leftPanelMode, infographicDrawStrokesBySlide, upsertInfographicStroke, appendInfographicStrokePoint, appendInfographicStrokePoints, clearInfographicStrokes, undoInfographicStroke, compactSlidesForStudentWire])
+  }, [content, topic, currentIndex, curriculumId, lessonGradeLevelId, slideMode, personalViewSubMode, hasOriginalSlides, slides, teacherTimerSeconds, teacherTimerRunning, quizPopupOpen, openQuizPopupFresh, worksheetId, answerRevealProgress, answerTypingEnabled, toStudentSlidePayload, studentCurriculumRemoteMode, commitCurrentSlideDraft, activeVisualInfographic, lessonInfographic, curriculumInfographic, infographicSourceView, leftPanelMode, infographicDrawStrokesBySlide, upsertInfographicStroke, appendInfographicStrokePoint, appendInfographicStrokePoints, clearInfographicStrokes, undoInfographicStroke, compactSlidesForStudentWire])
 
   useEffect(() => {
     if (worksheetId) return
@@ -10037,7 +10042,7 @@ export default function CurriculumViewPage() {
                   </div>
                 )
               })()}
-              <div ref={teacherSlideContentPaneRef} data-teacher-phone-slide={narrowTeacherLayout ? '' : undefined} className={cn('flex min-h-0 flex-1 items-start justify-start overflow-y-auto overflow-x-hidden overscroll-y-contain [overflow-anchor:none]', narrowTeacherLayout ? 'px-2 py-1' : 'px-3 py-2')}>
+              <div ref={teacherSlideContentPaneRef} data-teacher-phone-slide={narrowTeacherLayout ? '' : undefined} data-slide-projection="" style={slideProjectionStyle(lessonGradeLevelId)} className={cn('flex min-h-0 flex-1 items-start justify-start overflow-y-auto overflow-x-hidden overscroll-y-contain [overflow-anchor:none]', narrowTeacherLayout ? 'px-2 py-1' : 'px-4 py-3')}>
                 {(() => {
                   const s = slides[currentIndex]
                   const blks = !s ? [] : (Array.isArray(s.blocks) && s.blocks.length ? s.blocks : s.content ? parseContentToBlocks(s.content ?? '') : [])
@@ -10122,7 +10127,7 @@ export default function CurriculumViewPage() {
                                           {(b.header ?? '').trim() ? (
                                             <div
                                               data-pointer-sync-id={`slide-block-header-${si}-${bi}`}
-                                              className={cn(SLIDE_POINTER_CHAIN_HEADER_CLASS, 'text-violet-300')}
+                                              className={cn(SLIDE_POINTER_CHAIN_HEADER_CLASS, 'text-amber-100')}
                                             >
                                               {b.header}
                                             </div>
@@ -10133,7 +10138,7 @@ export default function CurriculumViewPage() {
                                             pointerSyncBlockIndex={bi}
                                             tr={tr}
                                             hideQuiz
-                                            className="text-slate-200"
+                                            className="text-slate-50"
                                           />
                                         </div>
                                       ))}
@@ -10145,7 +10150,7 @@ export default function CurriculumViewPage() {
                                       pointerSyncBlockIndex={0}
                                       tr={tr}
                                       hideQuiz
-                                      className="text-slate-200"
+                                      className="text-slate-50"
                                     />
                                   ) : null}
                                 </div>
@@ -10184,7 +10189,7 @@ export default function CurriculumViewPage() {
                           data-pointer-sync-id={`slide-title-${currentIndex}`}
                           className={cn(
                             mirrorChain ? SLIDE_POINTER_CHAIN_TITLE_CLASS : SLIDE_POINTER_SINGLE_TITLE_CLASS,
-                            'text-amber-200'
+                            'text-amber-50'
                           )}
                         >
                           {(() => {
@@ -10278,7 +10283,7 @@ export default function CurriculumViewPage() {
                                       mirrorChain ? (
                                         <div
                                           data-pointer-sync-id={`slide-block-header-${currentIndex}-${i}`}
-                                          className={cn(SLIDE_POINTER_CHAIN_HEADER_CLASS, 'text-amber-200')}
+                                          className={cn(SLIDE_POINTER_CHAIN_HEADER_CLASS, 'text-amber-50')}
                                         >
                                           {headerTypingOpts.typingOn && headerLabel ? (
                                             <AnimatedCharReveal
@@ -10293,7 +10298,7 @@ export default function CurriculumViewPage() {
                                           )}
                                         </div>
                                       ) : (
-                                        <div className={cn(SLIDE_POINTER_SINGLE_HEADER_CLASS, 'border-slate-600/50 text-amber-200')}>
+                                        <div className={cn(SLIDE_POINTER_SINGLE_HEADER_CLASS, 'border-slate-600/50 text-amber-50')}>
                                           <span data-pointer-sync-id={`slide-block-header-${currentIndex}-${i}`}>
                                             {headerLabel ? (
                                               headerTypingOpts.typingOn ? (
@@ -10401,7 +10406,7 @@ export default function CurriculumViewPage() {
                                             {...{ [POINTER_PROSE_ROOT_ATTR]: '' }}
                                             data-slide-index={currentIndex}
                                             data-block-index={i}
-                                            className={cn(SLIDE_SYNC_MARKDOWN_CLASS, 'text-slate-200/95')}
+                                            className={cn(SLIDE_SYNC_MARKDOWN_CLASS, 'text-slate-50')}
                                           >
                                             {asArray(splitContentWithEmbeds(b.content ?? '')).map((p, j) => {
                                               if (p.type === 'text') return p.value ? <span key={j}>{p.value}</span> : null
@@ -10546,7 +10551,7 @@ export default function CurriculumViewPage() {
                                     {...{ [POINTER_PROSE_ROOT_ATTR]: '' }}
                                     data-slide-index={currentIndex}
                                     data-block-index={0}
-                                    className={cn(SLIDE_SYNC_MARKDOWN_CLASS, 'text-slate-200')}
+                                    className={cn(SLIDE_SYNC_MARKDOWN_CLASS, 'text-slate-50')}
                                   >
                                     {asArray(splitContentWithEmbeds(s.content ?? '')).map((p, j) => {
                                       if (p.type === 'text') return p.value ? <span key={j}>{p.value}</span> : null

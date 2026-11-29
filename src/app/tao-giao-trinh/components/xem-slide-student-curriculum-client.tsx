@@ -74,6 +74,7 @@ export default function XemSlideStudentCurriculumClient() {
       onClose={() => window.close()}
       aiSlides={aiSlides}
       curriculumId={data.curriculumId}
+      gradeLevelId={data.gradeLevelId ?? undefined}
       tr={tr.bind(null, locale)}
       slideMode={data.slideMode ?? undefined}
       initialSlideIndex={data.currentIndex}

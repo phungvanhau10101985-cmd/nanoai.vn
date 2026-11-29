@@ -116,7 +116,7 @@ export function WorksheetBlockContentWithEmbeds({
       : {}
 
   return (
-    <div {...pointerAttrs} className={cn(SLIDE_SYNC_MARKDOWN_CLASS, 'text-slate-800')}>
+    <div {...pointerAttrs} className={cn(SLIDE_SYNC_MARKDOWN_CLASS, 'text-slate-950')}>
       {parts.map((p, i) => {
         if (p.type === 'text') {
           const partLen = getTextSegmentCount(p.value)
@@ -135,7 +135,7 @@ export function WorksheetBlockContentWithEmbeds({
             penFollowsSegment(showTypingPen, visibleSegmentCount, segmentStart, partLen)
           if (!p.value && !penHere) return null
           return (
-            <div key={i} className="min-w-0 max-w-full text-slate-800">
+            <div key={i} className="min-w-0 max-w-full text-slate-950">
               <AnimatedCharReveal
                 text={p.value}
                 visibleCount={showCount}

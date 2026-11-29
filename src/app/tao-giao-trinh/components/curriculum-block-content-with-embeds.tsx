@@ -59,7 +59,7 @@ export function CurriculumBlockContentWithEmbeds({
         } as const)
       : {}
   return (
-    <div {...pointerAttrs} className={cn(SLIDE_SYNC_MARKDOWN_CLASS, 'text-slate-800', className)}>
+    <div {...pointerAttrs} className={cn(SLIDE_SYNC_MARKDOWN_CLASS, 'text-slate-950', className)}>
       {parts.map((p, i) => {
         if (p.type === 'text') {
           const partLen = getTextSegmentCount(p.value)

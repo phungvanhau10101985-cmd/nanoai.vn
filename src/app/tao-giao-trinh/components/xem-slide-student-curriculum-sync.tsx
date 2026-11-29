@@ -18,6 +18,8 @@ export type CurriculumStudentViewData = {
   /** Đoạn đang chiếu trong slide hiện tại. */
   activeBlockIndex?: number
   curriculumId: string | null
+  /** Cùng bậc chữ với giáo viên. */
+  gradeLevelId?: string | null
   slideMode: 'original' | 'shared' | 'personal' | null
   slides: Array<{
     title: string
@@ -55,6 +57,7 @@ type WirePayload = {
   currentIndex?: number
   blockIndex?: number
   curriculumId?: string
+  gradeLevelId?: string
   slideMode?: string
   worksheetAnswerReveal?: Record<string, number>
   worksheetAnswerTypingEnabled?: Record<string, boolean>
@@ -282,6 +285,9 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
             ? Math.max(0, Math.floor(e.blockIndex))
             : (prev?.activeBlockIndex ?? 0),
           curriculumId: typeof e.curriculumId === 'string' ? e.curriculumId : null,
+          gradeLevelId: typeof e.gradeLevelId === 'string' && e.gradeLevelId.trim()
+            ? e.gradeLevelId.trim()
+            : (prev?.gradeLevelId ?? null),
           slideMode:
             e.slideMode === 'personal' || e.slideMode === 'shared' || e.slideMode === 'original' ? e.slideMode : null,
           slides: prev && sameSlideList(prev.slides, compactedSlides) ? prev.slides : compactedSlides,
