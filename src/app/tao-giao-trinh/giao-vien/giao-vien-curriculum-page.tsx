@@ -21,6 +21,7 @@ import { PresentationControlBar } from '../components/presentation-control-bar'
 import { TeacherPhoneSandTimerPicker } from '../components/teacher-phone-sand-timer-picker'
 import { TeacherPhoneAutoPlayPicker } from '../components/teacher-phone-autoplay-picker'
 import { TeacherPhoneRemoteDialog } from '../components/teacher-phone-remote-dialog'
+import { TeacherWorkspaceNotice } from '../components/teacher-workspace-notice'
 import { ExpandedImageNav, ExpandedImageStage, expandedGalleryImageUrl, useExpandedImageSwipe } from '../components/expanded-image-nav'
 import { AnswerScanLaunch, scanQuestionsFromSlide } from '@/components/lop/answer-scan-launch'
 import { openDetachedTeacherSlideWindow } from '@/lib/tao-giao-trinh/teacher-slide-window'
@@ -11544,6 +11545,16 @@ export default function CurriculumViewPage() {
         tr={tr}
       />
       <Toaster />
+      <TeacherWorkspaceNotice
+        ready={!phoneFollowerId && !narrowTeacherLayout && !!content && slides.length > 0}
+        onOpenStudent={() => {
+          if (slides.length <= 0) return
+          if (studentViewOpened) viewOpenedStudentView()
+          else openStudentView()
+        }}
+        onProjectStudent={() => startStudentProjector()}
+        tr={tr}
+      />
 
       {narrowTeacherLayout ? null : (
       <button

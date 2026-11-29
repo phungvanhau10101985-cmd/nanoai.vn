@@ -19,6 +19,7 @@ import { PersonalHistorySheet } from '../components/personal-history-sheet'
 import { SlideEditHistorySheet } from '../components/slide-edit-history-sheet'
 import { PresentationControlBar } from '../components/presentation-control-bar'
 import { TeacherPhoneRemoteDialog } from '../components/teacher-phone-remote-dialog'
+import { TeacherWorkspaceNotice } from '../components/teacher-workspace-notice'
 import { ExpandedImageNav, ExpandedImageStage, expandedGalleryImageUrl, useExpandedImageSwipe } from '../components/expanded-image-nav'
 import { TeacherWhiteboardCanvas, type WhiteboardLivePointer } from '../components/teacher-whiteboard-canvas'
 import { clientPointForWhiteboardPointer, isWhiteboardWireType } from '../lib/teacher-whiteboard'
@@ -5584,6 +5585,16 @@ export default function GiaoVienWorksheetPage() {
         tr={tr}
       />
       <Toaster />
+      <TeacherWorkspaceNotice
+        ready={!phoneFollowerId && !narrowTeacherLayout && !!content && slides.length > 0}
+        onOpenStudent={() => {
+          if (slides.length <= 0) return
+          if (studentViewOpened) viewOpenedStudentView()
+          else openStudentView()
+        }}
+        onProjectStudent={() => startStudentProjector()}
+        tr={tr}
+      />
       <button
         type="button"
         onClick={() => startStudentProjector()}
