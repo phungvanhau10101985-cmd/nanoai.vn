@@ -3,6 +3,7 @@
 'use server'
 import { normalizeTopicForSearch } from './lib/topic-normalize'
 import { normalizeCurriculumInput, parseCurriculumLessonNumber } from './lib/curriculum-input-normalize'
+import { enqueueOfficialQuestionBankSeed } from '@/lib/db/official-question-bank-pg'
 import { gradeLevelLabel } from './lib/curriculum-subjects'
 import { isValidBookIsbn, normalizeBookIsbn } from './lib/book-isbn'
 import {
@@ -909,6 +910,13 @@ Chỉ trả JSON hợp lệ:
     }
     const curriculumId = ins.id ?? null
     if (curriculumId) await upsertCurriculumLessonRows(curriculumId, markedOutline)
+    if (curriculumId && user?.id) {
+      try {
+        await enqueueOfficialQuestionBankSeed({ curriculumId, userId: user.id })
+      } catch (seedError) {
+        console.warn('[createCurriculum] question bank', seedError)
+      }
+    }
     if (!isTopicMode || isCurriculumAiCreditsDisabled() || !user?.id || !curriculumId) {
       return { success: true, curriculumMarkdown: visibleMarkdown, curriculumId, matched: false, creditsCharged: false }
     }
@@ -1109,6 +1117,13 @@ export async function saveCurriculum(formData: FormData) {
     const u = await updateWorksheetCurriculumContentMarkdownOnlyPg(newCurriculumId, applyBodyPolicy(markdownFromLessons))
     if (u.error) return { error: u.error }
     await upsertCurriculumLessonRows(newCurriculumId, markedOutline)
+    if (user?.id) {
+      try {
+        await enqueueOfficialQuestionBankSeed({ curriculumId: newCurriculumId, userId: user.id })
+      } catch (seedError) {
+        console.warn('[saveCurriculum] question bank', seedError)
+      }
+    }
   }
   await syncCurriculumToTeacherClasses(user.id, newCurriculumId)
   return { success: true, curriculumId: newCurriculumId }

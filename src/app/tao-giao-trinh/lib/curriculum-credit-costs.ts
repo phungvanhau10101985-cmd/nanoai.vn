@@ -11,7 +11,7 @@
  * - tạo theo chủ đề và sách khác NXB: 1 credit khi không khớp bài đã lưu. Khớp cache thì mở, không trừ, không ăn suất miễn phí trong ngày.
  * - slide theo tiết của ba bộ SGK: 0.5 credit khi tạo lại (lần đầu miễn phí, lần sau dùng cache). Chủ đề và sách khác NXB: lần đầu cũng 0.5 credit.
  * - infographic theo ba bộ SGK: GPT medium 1 credit, high 2 credit khi tạo lại (lần đầu miễn phí). Chủ đề và sách khác NXB: lần đầu cũng trừ đúng giá đó.
- * - tạo từng câu theo ba bộ SGK: 5 trắc nghiệm + 5 tự luận đầu miễn phí, câu thêm 0,5 credit. Chủ đề và sách khác NXB: mỗi câu 0,5 credit, không miễn phí.
+ * - tạo từng câu theo ba bộ SGK: 10 trắc nghiệm + 10 tự luận đầu miễn phí, câu thêm 0,5 credit. Bộ tạo ngầm nằm trong suất này. Chủ đề và sách khác NXB: mỗi câu 0,5 credit, không miễn phí.
  * - tách ảnh SGK: một lần miễn phí trên mỗi giáo trình. Tách lại: 1 credit.
  * Chưa gắn spend: curriculum-from-paste, curriculum-edit-check, worksheet-edit-check,
  * worksheet-generate-*, các job phiếu khác — v.v.
@@ -28,7 +28,7 @@ export const CURRICULUM_UI_CREDITS = {
   createOrFromImage: 1,
   /** Tách lại phiếu từ ảnh SGK. Lần đầu trên giáo trình thì miễn phí. */
   sgkExtractJob: 1,
-  /** Mỗi câu trắc nghiệm / tự luận sau suất miễn phí (5 câu/loại trên giáo trình và 5 câu/loại/ngày). */
+  /** Mỗi câu trắc nghiệm / tự luận sau 10 câu miễn phí của loại đó trên giáo trình. */
   worksheetQuestion: 0.5,
   /** So sánh 2 AI trước khi áp dụng sửa đoạn (Sửa giáo trình) */
   curriculumEditApply: 1,

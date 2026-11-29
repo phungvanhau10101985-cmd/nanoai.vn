@@ -28,6 +28,11 @@ const WORKSHEET_JOB_LABELS: Record<string, { title: string; ok: string; fail: st
     ok: 'Đã thêm câu tự luận theo từng bước.',
     fail: 'Tạo câu tự luận thất bại. Xem Trung tâm tác vụ.',
   },
+  seed_question_bank: {
+    title: 'Phiếu bài tập — bộ câu sách giáo khoa',
+    ok: 'Đã soạn sẵn 6 câu trắc nghiệm và 5 bài tự luận cho giáo trình.',
+    fail: 'Chưa soạn đủ bộ câu cho giáo trình. Có thể tạo thêm từng câu.',
+  },
 }
 
 function worksheetCopy(type: string, ok: boolean): { title: string; body: string } {
