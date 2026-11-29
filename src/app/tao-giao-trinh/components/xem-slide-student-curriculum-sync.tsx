@@ -34,6 +34,7 @@ export type CurriculumStudentViewData = {
     visualInput3?: string
     visualInput4?: string
     infographic?: SlideInfographic
+    assistantImage?: SlideInfographic
   }>
   /** URL ảnh mở rộng từng slide, cùng thứ tự với cửa sổ giáo viên. */
   slideGalleryUrls?: string[]
@@ -164,6 +165,8 @@ function compactSlidesForStudentRuntime(
       visualInput3: undefined,
       visualInput4: undefined,
       infographic: undefined,
+      // Giữ ảnh trợ giảng để cột trái đổi theo khi cuộn Chuỗi slide.
+      assistantImage: s.assistantImage,
     }
   })
 }

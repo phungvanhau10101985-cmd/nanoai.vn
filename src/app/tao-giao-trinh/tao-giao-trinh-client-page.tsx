@@ -61,7 +61,7 @@ import { getDictionary } from '@/lib/i18n/dictionaries'
 import { useHubPrefill } from '@/lib/hub-chat/use-hub-prefill'
 import { HubPlanStepBanner } from '@/components/hub-chat/hub-plan-step-banner'
 import { CURRICULUM_UI_CREDITS, formatCurriculumCredits } from './lib/curriculum-credit-costs'
-import { quoteSgkExtract, quoteWorksheetQuestionBatch } from './lib/worksheet-ai-quota'
+import { WORKSHEET_FREE_PER_SCOPE, quoteSgkExtract, quoteWorksheetQuestionBatch } from './lib/worksheet-ai-quota'
 import { AttachExamToClassDialog } from '@/components/exam/attach-exam-to-class-dialog'
 import {
   AlertDialog,
@@ -490,6 +490,9 @@ export default function TaoGiaoTrinhClientPage({
   const openSlidesInFlightRef = useRef(false)
   const versionChooseArmedRef = useRef(false)
   const teacherSlideWindowRef = useRef<Window | null>(null)
+  const teachWindowRef = useRef<Window | null>(null)
+  const launchFirstLessonRef = useRef<(curriculumId: string) => Promise<void>>(async () => {})
+  const [teachLaunchPhase, setTeachLaunchPhase] = useState<'off' | 'creating' | 'slides' | 'ready' | 'blocked'>('off')
   const lessonPreparePromiseRef = useRef<Promise<{ success?: boolean; error?: string } | null> | null>(null)
   /** Infographic (một ảnh / giáo trình) theo từng bản lưu — gửi kèm curriculum-data tới cửa sổ GV */
   const [infographicShared, setInfographicShared] = useState<SlideInfographic | undefined>(undefined)
@@ -1260,6 +1263,8 @@ export default function TaoGiaoTrinhClientPage({
       return
     }
     setStep('GENERATING')
+    const reserved = reserveTeachWindow()
+    setTeachLaunchPhase(reserved ? 'creating' : 'blocked')
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
     try {
       const fd = new FormData()
@@ -1278,6 +1283,7 @@ export default function TaoGiaoTrinhClientPage({
       const res = await fetch('/api/curriculum-from-image', { method: 'POST', body: fd })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
+        cancelTeachLaunch()
         setStep('INPUT')
         if (res.status === 402) {
           toastFromImageInsufficientCredits(data as CurriculumAnalyzeSlidesClientData)
@@ -1295,6 +1301,7 @@ export default function TaoGiaoTrinhClientPage({
         lessonTitle: extractedTitle,
       } = data
       if (!md) {
+        cancelTeachLaunch()
         setStep('INPUT')
         toast({ title: tr('Lỗi', 'Error', '错误', 'エラー', '오류'), description: tr('AI không trả về nội dung.', 'AI did not return content.', 'AI未返回内容。', 'AIがコンテンツを返しませんでした。', 'AI가 내용을 반환하지 않았습니다.'), variant: 'destructive' })
         return
@@ -1306,6 +1313,7 @@ export default function TaoGiaoTrinhClientPage({
       const extractedLessonLabel = fromAi != null ? formatCurriculumLessonNoDisplay(fromAi) : null
       const enteredLabel = entered != null ? formatCurriculumLessonNoDisplay(entered) : null
       if (fromAi != null && entered != null && fromAi !== entered) {
+        cancelTeachLaunch()
         setStep('INPUT')
         const mismatchMessage = tr(
           `Ảnh là Bài ${extractedLessonLabel} nhưng bạn nhập Bài ${enteredLabel}. Vui lòng sửa lại số bài đã nhập hoặc upload ảnh đúng với số bài đã nhập.`,
@@ -1321,6 +1329,7 @@ export default function TaoGiaoTrinhClientPage({
       }
       const finalNumeric = fromAi ?? entered ?? parsedLesson
       if (finalNumeric == null) {
+        cancelTeachLaunch()
         setStep('INPUT')
         toast({ title: tr('Lỗi', 'Error', '错误', 'エラー', '오류'), description: tr('Số bài không hợp lệ.', 'Invalid lesson number.', '课号无效。', '課番号が無効です。', '차시 번호가 올바르지 않습니다.'), variant: 'destructive' })
         return
@@ -1371,6 +1380,7 @@ export default function TaoGiaoTrinhClientPage({
             )
           )
           if (!sameOk) {
+            cancelTeachLaunch()
             setStep('INPUT')
             return
           }
@@ -1385,11 +1395,13 @@ export default function TaoGiaoTrinhClientPage({
           )
         )
         if (!ok) {
+          cancelTeachLaunch()
           setStep('INPUT')
           return
         }
         const clearRes = await clearCurriculumDerivedData(existingIdByExtracted)
         if (clearRes?.error) {
+          cancelTeachLaunch()
           setStep('INPUT')
           toast({ title: tr('Xóa dữ liệu cũ thất bại', 'Failed to clear old data', '清除旧数据失败', '旧データ削除に失敗', '기존 데이터 삭제 실패'), description: clearRes.error, variant: 'destructive' })
           return
@@ -1420,6 +1432,11 @@ export default function TaoGiaoTrinhClientPage({
       const saveRes = await saveCurriculum(appendCurriculumBuyerSource(saveFd))
       if (saveRes?.success && saveRes.curriculumId) {
         setCurriculumId(saveRes.curriculumId)
+        if (!overwriteCurriculumId) {
+          await launchFirstLessonRef.current(saveRes.curriculumId)
+        } else {
+          cancelTeachLaunch()
+        }
         setStep('RESULT')
         if (overwriteCurriculumId) setLastOverwriteAt(new Date().toISOString())
         toast({
@@ -1436,11 +1453,13 @@ export default function TaoGiaoTrinhClientPage({
         // Slide sẽ được tạo theo từng tiết khi giáo viên chọn tiết để mở.
         setCurriculumSlides(null)
       } else {
+        cancelTeachLaunch()
         setCurriculumId(null)
         setStep('RESULT')
         toast({ title: tr('Giáo trình đã tạo', 'Curriculum created', '课程已创建', 'カリキュラム作成', '교육과정 생성'), description: saveRes?.error || tr('Chưa lưu vào kho.', 'Not saved to library.', '未保存到库。', 'ライブラリに未保存。', '라이브러리에 미저장.'), variant: 'default' })
       }
     } catch (e) {
+      cancelTeachLaunch()
       setStep('INPUT')
       toast({ title: tr('Lỗi', 'Error', '错误', 'エラー', '오류'), description: e instanceof Error ? e.message : String(e), variant: 'destructive' })
     }
@@ -1490,6 +1509,8 @@ export default function TaoGiaoTrinhClientPage({
     if (!createMode || numLessons == null || !subjectId || !gradeLevelId) return
     if (createMode === 'topic') {
       setStep('GENERATING')
+      const reserved = reserveTeachWindow()
+      setTeachLaunchPhase(reserved ? 'creating' : 'blocked')
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
       const formData = new FormData()
       formData.append('createMode', 'topic')
@@ -1505,6 +1526,7 @@ export default function TaoGiaoTrinhClientPage({
       formData.append('bookIsbn', '')
       const result = await createCurriculum(appendCurriculumBuyerSource(formData))
       if (!result.success && result.code === 'INSUFFICIENT_CREDITS') {
+        cancelTeachLaunch()
         setStep('INPUT')
         toast({
           title: tr('Không đủ credits', 'Not enough credits', '积分不足', 'クレジット不足', '크레딧 부족'),
@@ -1515,6 +1537,7 @@ export default function TaoGiaoTrinhClientPage({
         return
       }
       if (result.error && !result.success) {
+        cancelTeachLaunch()
         setStep('INPUT')
         toast({ title: tr('Lỗi', 'Error', '错误', 'エラー', '오류'), description: result.error, variant: 'destructive', duration: 5000 })
         return
@@ -1523,6 +1546,11 @@ export default function TaoGiaoTrinhClientPage({
         setCurriculumMarkdown(result.curriculumMarkdown)
         setCurriculumId(result.curriculumId ?? null)
         setCurriculumSlides(null)
+        if (result.curriculumId) {
+          await launchFirstLessonRef.current(result.curriculumId)
+        } else {
+          cancelTeachLaunch()
+        }
         setStep('RESULT')
         if (result.creditsCharged && typeof window !== 'undefined') {
           window.dispatchEvent(new Event('credits-updated'))
@@ -1594,12 +1622,15 @@ export default function TaoGiaoTrinhClientPage({
       return
     }
     if (numLessons == null) return
+    const reserved = reserveTeachWindow()
+    setTeachLaunchPhase(reserved ? 'slides' : 'blocked')
     setOpenExistingLoading(true)
     try {
       let targetId = existingCurriculumId
       if (!targetId) {
         const openParsed = parseCurriculumLessonNumber(lessonNumber)
         if (openParsed == null) {
+          cancelTeachLaunch()
           toast({
             title: tr('Thiếu thông tin', 'Missing information', '缺少信息', '情報不足', '정보 누락'),
             description: tr('Vui lòng nhập bài số hợp lệ để mở giáo trình có sẵn.', 'Please enter a valid lesson number to open existing curriculum.', '请输入有效课号后再打开已有课程。', '既存カリキュラムを開くには有効な課番号を入力してください。', '기존 교육과정을 열려면 올바른 차시 번호를 입력해 주세요.'),
@@ -1626,6 +1657,7 @@ export default function TaoGiaoTrinhClientPage({
         }
       }
       if (!targetId) {
+        cancelTeachLaunch()
         toast({
           title: tr('Không tìm thấy', 'Not found', '未找到', '見つかりません', '찾을 수 없음'),
           description: tr('Chưa tìm thấy giáo trình có sẵn phù hợp.', 'No matching existing curriculum found.', '未找到匹配的已有课程。', '一致する既存カリキュラムが見つかりません。', '일치하는 기존 교육과정을 찾지 못했습니다.'),
@@ -1634,8 +1666,16 @@ export default function TaoGiaoTrinhClientPage({
         return
       }
       await handleLoadCurriculum(targetId)
+      await launchFirstLessonRef.current(targetId)
       requestAnimationFrame(() => {
         pageHeaderRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      })
+    } catch (error) {
+      cancelTeachLaunch()
+      toast({
+        title: tr('Lỗi', 'Error', '错误', 'エラー', '오류'),
+        description: error instanceof Error ? error.message : String(error),
+        variant: 'destructive',
       })
     } finally {
       setOpenExistingLoading(false)
@@ -1905,6 +1945,22 @@ export default function TaoGiaoTrinhClientPage({
     setWorksheetEditSaving(false)
   }
 
+  const reserveTeachWindow = () => {
+    if (teachWindowRef.current && !teachWindowRef.current.closed) return teachWindowRef.current
+    const popup = openDetachedTeacherSlideWindow(`/giao-trinh/giao-vien?t=${Date.now()}&vao-lop=1`)
+    teachWindowRef.current = popup
+    return popup
+  }
+
+  const cancelTeachLaunch = () => {
+    const opened = teachWindowRef.current
+    teachWindowRef.current = null
+    if (opened && !opened.closed) {
+      try { opened.close() } catch { /* ignore */ }
+    }
+    setTeachLaunchPhase('off')
+  }
+
   const handleCopy = () => {
     navigator.clipboard.writeText(curriculumMarkdown)
     toast({ title: tr('Đã sao chép', 'Copied', '已复制', 'コピーしました', '복사됨'), duration: 2000 })
@@ -2026,6 +2082,76 @@ export default function TaoGiaoTrinhClientPage({
     },
     [curriculumMarkdown, displayTopic, curriculumId, subjectId, gradeLevelId, hasOriginalOrSharedVersion, infographicShared, infographicOriginal, infographicPersonal, toast, tr, createMode, textbookSetId]
   )
+
+  const launchFirstLesson = useCallback(async (id: string) => {
+    setTeachLaunchPhase('slides')
+    selectedLessonNoRef.current = 1
+    versionChooseArmedRef.current = true
+    setSlideVersionChoice('shared')
+    let popup = teachWindowRef.current
+    if (!popup || popup.closed) {
+      popup = reserveTeachWindow()
+    }
+    if (!popup) {
+      setTeachLaunchPhase('blocked')
+      return
+    }
+    const waitingSlides = [{
+      title: tr('Tiết 1', 'Lesson 1', '第 1 课时', '第1時', '1차시'),
+      blocks: [{
+        header: tr('Nội dung', 'Content', '内容', '内容', '내용'),
+        content: tr(
+          'Đang tạo slide tiết 1. Giữ cửa sổ này mở.',
+          'Creating lesson 1 slides. Keep this window open.',
+          '正在创建第 1 课时幻灯片。请保持此窗口打开。',
+          '第1時のスライドを作成中。このウィンドウは開いたままにしてください。',
+          '1차시 슬라이드를 만드는 중입니다. 이 창을 닫지 마세요.'
+        ),
+      }],
+      teacherNotes: PENDING_LESSON_SLIDES_NOTE,
+    }] as AISlideData[]
+    openGiaoVienWindow(waitingSlides, 'shared', undefined, null, undefined, popup)
+    try {
+      await ensureCurriculumLessonSlidesPreparedAction(id, 1)
+      let mode: SlideVersionChoice = 'shared'
+      let res = await getCurriculumSlidesByLessonCachedAction(id, 'shared', 1)
+      if (!(res?.success && Array.isArray(res.slides) && res.slides.length > 0)) {
+        mode = 'original'
+        res = await getCurriculumSlidesByLessonCachedAction(id, 'original', 1)
+      }
+      if (!(res?.success && Array.isArray(res.slides) && res.slides.length > 0)) {
+        setTeachLaunchPhase('blocked')
+        toast({
+          title: tr('Chưa mở được tiết 1', 'Could not open lesson 1', '未能打开第 1 课时', '第1時を開けません', '1차시를 열지 못했습니다'),
+          variant: 'destructive',
+        })
+        return
+      }
+      setSlideVersionChoice(mode)
+      const lessonMarkdown = typeof (res as { lessonMarkdown?: unknown }).lessonMarkdown === 'string'
+        ? String((res as { lessonMarkdown?: string }).lessonMarkdown || '')
+        : ''
+      const curriculumInfographic =
+        typeof (res as { curriculumInfographic?: unknown }).curriculumInfographic === 'object'
+          ? ((res as { curriculumInfographic?: SlideInfographic }).curriculumInfographic ?? undefined)
+          : undefined
+      const lessonInfographic =
+        typeof (res as { lessonInfographic?: unknown }).lessonInfographic === 'object'
+          ? ((res as { lessonInfographic?: SlideInfographic }).lessonInfographic ?? undefined)
+          : undefined
+      openGiaoVienWindow(res.slides as AISlideData[], mode, curriculumInfographic, lessonMarkdown || null, lessonInfographic, popup)
+      try { popup.focus() } catch { /* ignore */ }
+      setTeachLaunchPhase('ready')
+    } catch (error) {
+      setTeachLaunchPhase('blocked')
+      toast({
+        title: tr('Chưa mở được tiết 1', 'Could not open lesson 1', '未能打开第 1 课时', '第1時を開けません', '1차시를 열지 못했습니다'),
+        description: error instanceof Error ? error.message : undefined,
+        variant: 'destructive',
+      })
+    }
+  }, [openGiaoVienWindow, toast, tr])
+  launchFirstLessonRef.current = launchFirstLesson
 
   const beginTeachOpen = useCallback((open: () => void) => {
     const lessonNo = selectedLessonNoRef.current
@@ -4785,10 +4911,9 @@ export default function TaoGiaoTrinhClientPage({
                 >
                   <Button
                     type="button"
-                    variant="outline"
                     onClick={() => void handleOpenExistingCurriculum()}
                     disabled={openExistingLoading}
-                    className="w-full border-violet-400 text-violet-700 hover:bg-violet-100 dark:border-violet-600 dark:text-violet-300"
+                    className="h-14 w-full text-lg font-bold shadow-lg bg-violet-600 text-white hover:bg-violet-700"
                   >
                     {openExistingLoading
                       ? tr('Đang mở...', 'Opening...', '正在打开...', '読み込み中...', '여는 중...')
@@ -4796,13 +4921,14 @@ export default function TaoGiaoTrinhClientPage({
                   </Button>
                   <Button
                     type="button"
+                    variant="outline"
                     onClick={() => void handleOverwriteFromExisting()}
                     disabled={
                       overwriteFromExistingLoading ||
                       (step as Step) === 'GENERATING' ||
                       isbnScanLoading
                     }
-                    className="w-full bg-amber-600 hover:bg-amber-700 text-white disabled:opacity-50"
+                    className="w-full border-amber-500 text-amber-800 hover:bg-amber-50 disabled:opacity-50 dark:text-amber-200"
                   >
                     <Sparkles className="h-4 w-4 mr-2" />
                     {overwriteFromExistingLoading
@@ -4824,7 +4950,7 @@ export default function TaoGiaoTrinhClientPage({
                   )}
                 >
                   <div className="mb-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <span>{tr('Nút thực thi', 'Action button', '执行按钮', '実行ボタン', '실행 버튼')}</span>
+                    <span>{tr('Bấm một lần. Xong sẽ mở tiết 1.', 'One click. Lesson 1 opens when it is ready.', '点一次。完成后打开第 1 课时。', '一度押すと、できあがり次第第1時が開きます。', '한 번 누르면 1차시가 열립니다.')}</span>
                     <HelpHint
                       title={tr('Nút tạo giáo trình', 'Create curriculum button', '创建课程按钮', 'カリキュラム作成ボタン', '교육과정 생성 버튼')}
                       description={tr(
@@ -4845,7 +4971,7 @@ export default function TaoGiaoTrinhClientPage({
                       isbnScanLoading ||
                       (createMode != null && checkLoading)
                     }
-                    className="w-full bg-violet-600 hover:bg-violet-700 text-white disabled:opacity-50"
+                    className="h-14 w-full text-lg font-bold shadow-lg bg-violet-600 hover:bg-violet-700 text-white disabled:opacity-50"
                   >
                     <Sparkles className="h-4 w-4 mr-2" />
                     {createMode === 'topic' ? (
@@ -4920,9 +5046,29 @@ export default function TaoGiaoTrinhClientPage({
         <div ref={curriculumResultRef}>
         {step === 'GENERATING' && (
           <AIProgressLoader
-            title={tr('AI đang tạo giáo trình', 'AI is creating curriculum', 'AI 正在创建课程', 'AIがカリキュラムを作成中', 'AI가 교육과정 생성 중')}
-            description={tr('Hệ thống đang xử lý tự động. Kết quả sẽ xuất hiện ngay khi sẵn sàng.', 'The system is processing automatically. Result will appear when ready.', '系统正在自动处理。结果准备好后将立即显示。', 'システムが自動処理中です。準備ができ次第結果を表示します。', '시스템이 자동 처리 중입니다. 준비되면 결과가 표시됩니다.')}
+            title={teachLaunchPhase === 'slides'
+              ? tr('Đang mở tiết 1', 'Opening lesson 1', '正在打开第 1 课时', '第1時を開いています', '1차시를 여는 중')
+              : tr('AI đang tạo giáo trình', 'AI is creating curriculum', 'AI 正在创建课程', 'AIがカリキュラムを作成中', 'AI가 교육과정 생성 중')}
+            description={teachLaunchPhase === 'slides'
+              ? tr('Cửa sổ tiết 1 đang mở. Giữ nó, đừng tắt. Slide sẽ hiện khi soạn xong.', 'The lesson 1 window is open. Keep it open. Slides appear when they are ready.', '第 1 课时窗口已打开。请保持打开。幻灯片准备好后会显示。', '第1時のウィンドウは開いています。閉じずに待ってください。', '1차시 창이 열려 있습니다. 닫지 마세요. 슬라이드가 준비되면 나타납니다.')
+              : teachLaunchPhase === 'blocked'
+                ? tr('Trình duyệt chưa cho mở cửa sổ. Bấm nút bên dưới, rồi giữ cửa sổ đó mở.', 'The browser has not allowed the window. Click the button below, then keep that window open.', '浏览器尚未允许打开窗口。请点击下面的按钮，并保持该窗口打开。', 'ブラウザがウィンドウを許可していません。下のボタンを押し、そのウィンドウは開いたままにしてください。', '브라우저가 창을 허용하지 않았습니다. 아래 버튼을 누른 뒤 그 창을 닫지 마세요.')
+                : tr('Đang soạn bài. Cửa sổ tiết 1 đã mở, giữ nó cho đến khi slide hiện.', 'Creating the lesson. The lesson 1 window is open. Keep it until the slides appear.', '正在备课。第 1 课时窗口已打开，请保持到幻灯片出现。', '授業を作成中です。第1時のウィンドウは開いたままにしてください。', '수업을 만드는 중입니다. 1차시 창을 슬라이드가 나올 때까지 유지하세요.')}
           />
+        )}
+        {step === 'GENERATING' && teachLaunchPhase === 'blocked' && (
+          <Button
+            type="button"
+            className="mt-4 h-12 w-full text-base font-semibold bg-violet-600 text-white hover:bg-violet-700"
+            onClick={() => {
+              const opened = reserveTeachWindow()
+              if (!opened) return
+              setTeachLaunchPhase(curriculumId ? 'slides' : 'creating')
+              if (curriculumId) void launchFirstLessonRef.current(curriculumId)
+            }}
+          >
+            {tr('Mở cửa sổ tiết 1', 'Open the lesson 1 window', '打开第 1 课时窗口', '第1時のウィンドウを開く', '1차시 창 열기')}
+          </Button>
         )}
 
         {(wsStepByStepLoading || sgkLoading) && step === 'RESULT' && (
@@ -4943,6 +5089,27 @@ export default function TaoGiaoTrinhClientPage({
               )}
             </div>
           </div>
+        )}
+
+        {step === 'RESULT' && teachLaunchPhase === 'ready' && (
+          <p className="rounded-lg border border-violet-300 bg-violet-50 px-4 py-3 text-sm font-medium text-violet-900 dark:border-violet-700 dark:bg-violet-950/40 dark:text-violet-100">
+            {tr(
+              'Tiết 1 đã mở. Trên cửa sổ giáo viên, bấm «Mở màn học sinh».',
+              'Lesson 1 is open. In the teacher window, click “Open the student screen”.',
+              '第 1 课时已打开。请在教师窗口点击“打开学生屏幕”。',
+              '第1時を開きました。教師ウィンドウで「生徒画面を開く」を押してください。',
+              '1차시가 열렸습니다. 교사 창에서 «학생 화면 열기»를 누르세요.'
+            )}
+          </p>
+        )}
+        {step === 'RESULT' && teachLaunchPhase === 'blocked' && curriculumId && (
+          <Button
+            type="button"
+            className="h-12 w-full text-base font-semibold bg-violet-600 text-white hover:bg-violet-700"
+            onClick={() => void launchFirstLessonRef.current(curriculumId)}
+          >
+            {tr('Mở tiết 1', 'Open lesson 1', '打开第 1 课时', '第1時を開く', '1차시 열기')}
+          </Button>
         )}
 
         {step === 'RESULT' && (curriculumMarkdown || worksheetMarkdown) && (
@@ -5225,11 +5392,11 @@ export default function TaoGiaoTrinhClientPage({
                             '주제 교육과정과 다른 출판사 교과서: 퀴즈와 서술형 모두 문항당 0.5크레딧입니다. 무료 문항은 없습니다.',
                           )
                         : tr(
-                            'Giáo trình này được 5 câu trắc nghiệm và 5 bài tự luận miễn phí. Câu thêm 0,5 credit.',
-                            'This curriculum includes 5 free quiz questions and 5 free essays. Extra questions cost 0.5 credit.',
-                            '本课程含 5 道免费选择题和 5 道免费主观题。超出每题 0.5 积分。',
-                            'このカリキュラムはクイズ5問と記述5問が無料。追加は1問0.5クレジット。',
-                            '이 교육과정은 퀴즈 5문항과 서술형 5문항이 무료입니다. 추가 문항은 0.5크레딧입니다.',
+                            `Giáo trình này được ${WORKSHEET_FREE_PER_SCOPE} câu trắc nghiệm và ${WORKSHEET_FREE_PER_SCOPE} bài tự luận miễn phí. Câu thêm 0,5 credit.`,
+                            `This curriculum includes ${WORKSHEET_FREE_PER_SCOPE} free quiz questions and ${WORKSHEET_FREE_PER_SCOPE} free essays. Extra questions cost 0.5 credit.`,
+                            `本课程含 ${WORKSHEET_FREE_PER_SCOPE} 道免费选择题和 ${WORKSHEET_FREE_PER_SCOPE} 道免费主观题。超出每题 0.5 积分。`,
+                            `このカリキュラムはクイズ${WORKSHEET_FREE_PER_SCOPE}問と記述${WORKSHEET_FREE_PER_SCOPE}問が無料。追加は1問0.5クレジット。`,
+                            `이 교육과정은 퀴즈 ${WORKSHEET_FREE_PER_SCOPE}문항과 서술형 ${WORKSHEET_FREE_PER_SCOPE}문항이 무료입니다. 추가 문항은 0.5크레딧입니다.`,
                           )}
                     </p>
                     <p className="text-xs text-muted-foreground">
