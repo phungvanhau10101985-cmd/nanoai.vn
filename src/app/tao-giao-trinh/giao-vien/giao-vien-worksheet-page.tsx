@@ -4,7 +4,7 @@ import { readWebLocaleFromDocumentCookie } from '@/lib/i18n/read-web-locale-cook
 
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { useSearchParams, useParams } from 'next/navigation'
-import { RotateCcw, LayoutGrid, Square, Sparkles, Edit3, Plus, Save, FileText, FileEdit, History, Maximize2, MonitorPlay, X, ClipboardList, Flag, Presentation, MoreVertical, Trash2, Eye, EyeOff, Keyboard, KeyboardOff, Pause, Play, Target, ChevronLeft, ChevronRight } from 'lucide-react'
+import { RotateCcw, LayoutGrid, Square, Sparkles, Edit3, Plus, Save, FileText, FileEdit, History, Maximize2, MonitorPlay, X, ClipboardList, Flag, Presentation, MoreVertical, Trash2, Eye, EyeOff, Keyboard, KeyboardOff, Pause, Play, Target, ChevronLeft, ChevronRight, Tv } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { canSplitBlockAtQuiz, splitContentWithEmbeds, splitBlockContentAtQuizBoundary, parseQuizData, parseContentEmbeds, ContentEmbed, type EmbedType } from '../components/content-embed'
 import { AnswerScanLaunch, scanQuestionsFromSlide } from '@/components/lop/answer-scan-launch'
@@ -18,8 +18,10 @@ import { SlideProposalVote } from '../components/slide-proposal-vote'
 import { PersonalHistorySheet } from '../components/personal-history-sheet'
 import { SlideEditHistorySheet } from '../components/slide-edit-history-sheet'
 import { PresentationControlBar } from '../components/presentation-control-bar'
+import { TeacherPhoneAutoPlayPicker } from '../components/teacher-phone-autoplay-picker'
+import { TeacherPhoneSandTimerPicker } from '../components/teacher-phone-sand-timer-picker'
 import { TeacherPhoneRemoteDialog } from '../components/teacher-phone-remote-dialog'
-import { TeacherWorkspaceNotice } from '../components/teacher-workspace-notice'
+import { StudentDisplayShareDialog, TeacherWorkspaceNotice, FullSlideToggleButton } from '../components/teacher-workspace-notice'
 import { ExpandedImageNav, ExpandedImageStage, expandedGalleryImageUrl, useExpandedImageSwipe } from '../components/expanded-image-nav'
 import { TeacherWhiteboardCanvas, type WhiteboardLivePointer } from '../components/teacher-whiteboard-canvas'
 import { clientPointForWhiteboardPointer, isWhiteboardWireType } from '../lib/teacher-whiteboard'
@@ -44,7 +46,7 @@ import {
   worksheetAnswerSegmentCount,
 } from '@/app/tao-giao-trinh/lib/worksheet-answer-segments'
 import { getOrCreatePresentationSyncId, getPresentationBroadcastChannelName } from '../lib/presentation-broadcast'
-import { getStudentSlideWindowConfig, isPathMatchingStudentSlideKind, moveWindowToExternalScreen, studentSlideUrlWithSync } from '../lib/student-slide-window'
+import { getStudentSlideWindowConfig, isPathMatchingStudentSlideKind, moveWindowToExternalScreen, shareStudentWindowOnExternalDisplay, studentSlideUrlWithSync } from '../lib/student-slide-window'
 import { TEACHER_SLIDE_WINDOW_TARGET_NAME } from '@/lib/tao-giao-trinh/teacher-slide-window'
 import { QuizPopupDialog } from '../components/quiz-popup-dialog'
 import { getSlideProposalsForCurriculum, resetPersonalToOriginal, saveSlidesToCurriculum, saveUserCustomizedSlides, saveWorksheetContent } from '../actions'
@@ -655,6 +657,9 @@ export default function GiaoVienWorksheetPage() {
   const [gvWorksheetEditBlockContent, setGvWorksheetEditBlockContent] = useState('')
   const [gvWorksheetEditSaving, setGvWorksheetEditSaving] = useState(false)
   const [leftPanelMode, setLeftPanelMode] = useState<'curriculum' | 'slide' | 'visual' | 'whiteboard'>('curriculum')
+  const [fullSlide, setFullSlide] = useState(false)
+  const fullSlideRef = useRef(false)
+  fullSlideRef.current = fullSlide
   useEffect(() => {
     if (leftPanelMode === 'slide') setLeftPanelMode('curriculum')
   }, [leftPanelMode])
@@ -988,6 +993,8 @@ export default function GiaoVienWorksheetPage() {
   const currentIndexRef = useRef(0)
   const typingDriverRef = useRef(!phoneFollowerId)
   const typingClaimedRef = useRef(false)
+  const typingHeartbeatTimerRef = useRef<number | null>(null)
+  const suppressTypingPublishRef = useRef(false)
   const timerHostRef = useRef(!phoneFollowerId)
   const answerRevealProgressRef = useRef<Record<string, number>>({})
   const answerVisibilityRef = useRef<Record<string, boolean>>({})
@@ -1000,6 +1007,7 @@ export default function GiaoVienWorksheetPage() {
   const phoneOnIndexRef = useRef<(index: number) => void>(() => {})
   const phonePaneAppliedRef = useRef(false)
   const projectorPendingRef = useRef(false)
+  const [studentDisplayShare, setStudentDisplayShare] = useState<'shared' | 'no-display' | null>(null)
   const projectorBusyRef = useRef(false)
   const flushPendingProjectorRef = useRef<(w: Window | null) => void>(() => {})
   const [studentViewOpened, setStudentViewOpened] = useState(false)
@@ -1053,9 +1061,8 @@ export default function GiaoVienWorksheetPage() {
   }, [viewportW])
   /** iPhone/iPad: layout chạm. Windows giữ mốc 768 và neo phải. */
   const apple = useAppleSlideShell()
-  /** Dưới 768px: hai cột xếp dọc full width; từ md: giữ layout neo phải + minWidth như cũ */
-  const narrowTeacherLayout = viewportW < 768 || apple.ios
-  const [teacherPhonePane, setTeacherPhonePane] = useState<'curriculum' | 'both' | 'slide'>('slide')
+  /** Dưới 768px, iPhone/iPad, hoặc điện thoại vừa quét mã: cùng khung với slide giáo trình. Desktop không có ?phone= thì giữ hai cột. */
+  const narrowTeacherLayout = viewportW < 768 || apple.ios || Boolean(phoneFollowerId)
   // Giao diện giáo viên neo về bên phải: khi thu nhỏ chỉ ẩn dần phần bên trái.
   const currentVisualHasAny = useMemo(() => {
     const s = slides[currentIndex]
@@ -1285,7 +1292,11 @@ export default function GiaoVienWorksheetPage() {
     try {
       const w = studentViewWindowRef.current
       if (w && !w.closed) w.postMessage(payload, window.location.origin)
-      else syncChannelRef.current?.postMessage(payload)
+    } catch {
+      /* ignore */
+    }
+    try {
+      syncChannelRef.current?.postMessage(payload)
     } catch {
       /* ignore */
     }
@@ -1326,6 +1337,14 @@ export default function GiaoVienWorksheetPage() {
   const sendToStudentView = useCallback((msg: Record<string, unknown>) => {
     phoneBoard.routeOutgoing(msg)
   }, [phoneBoard.routeOutgoing])
+  const toggleFullSlide = useCallback(() => {
+    setFullSlide((current) => {
+      const next = !current
+      fullSlideRef.current = next
+      sendToStudentView({ type: 'presentation-full-slide', full: next })
+      return next
+    })
+  }, [sendToStudentView])
 
   const sendTeacherTimer = useCallback((action: 'teacher-timer-start' | 'teacher-timer-stop' | 'teacher-timer-reset') => {
     timerHostRef.current = true
@@ -1382,6 +1401,7 @@ export default function GiaoVienWorksheetPage() {
     const idx = typeof currentIndexOverride === 'number' ? currentIndexOverride : currentIndex
     const payload = {
       type: 'curriculum-data',
+      fullSlide: fullSlideRef.current,
       content,
       topic,
       currentIndex: Math.max(0, Math.min(idx, slidesToSend.length - 1)),
@@ -1475,7 +1495,6 @@ export default function GiaoVienWorksheetPage() {
     if (!(worksheetId || examCode) && !curriculumId) return
     const ms = Math.max(15, answerTypingSpeedMs)
     const id = window.setInterval(() => {
-      if (!typingDriverRef.current) return
       setAnswerRevealProgress((prev) => {
         const slide = slides[currentIndex]
         if (!slide?.blocks?.length) return prev
@@ -1512,22 +1531,53 @@ export default function GiaoVienWorksheetPage() {
     return () => window.clearInterval(id)
   }, [worksheetId, examCode, curriculumId, answerTypingSpeedMs, currentIndex, slides, answerVisibility, answerTypingEnabled, answerTypingPaused])
 
-  /** Đẩy tiến độ gõ segment sang học sinh và máy giáo viên kia. */
+  /** Nhịp gõ chạy trên từng máy. Mạng chỉ hiệu chỉnh thưa và gửi lệnh bấm. */
   useEffect(() => {
+    if (!(worksheetId || examCode)) return
+    if (!typingDriverRef.current) return
     const linked = Boolean(phoneBoard.phoneSessionId || phoneFollowerId)
-    if (!((worksheetId || examCode || curriculumId)) || (!studentViewOpened && !linked)) return
+    if (!studentViewOpened && !linked) return
+    if (typingHeartbeatTimerRef.current != null) return
+    typingHeartbeatTimerRef.current = window.setTimeout(() => {
+      typingHeartbeatTimerRef.current = null
+      if (!typingDriverRef.current) return
+      sendToStudentView({
+        type: 'worksheet-answer-reveal',
+        worksheetAnswerReveal: answerRevealProgressRef.current,
+        worksheetAnswerTypingPaused: answerTypingPausedRef.current,
+        worksheetAnswerTypingEnabled: answerTypingEnabledRef.current,
+        answerVisibility: answerVisibilityRef.current,
+        typingSpeedMs: answerTypingSpeedMsRef.current,
+        typingOn: worksheetTypingEffectsGloballyEnabled,
+        currentIndex: currentIndexRef.current,
+        control: false,
+        typingExact: false,
+      })
+    }, 280)
+  }, [answerRevealProgress, answerTypingPaused, answerVisibility, answerTypingEnabled, answerTypingSpeedMs, worksheetTypingEffectsGloballyEnabled, currentIndex, worksheetId, examCode, studentViewOpened, phoneBoard.phoneSessionId, phoneFollowerId, sendToStudentView])
+
+  useEffect(() => {
+    if (!(worksheetId || examCode)) return
+    if (suppressTypingPublishRef.current) {
+      suppressTypingPublishRef.current = false
+      return
+    }
+    const linked = Boolean(phoneBoard.phoneSessionId || phoneFollowerId)
+    if (!studentViewOpened && !linked) return
+    typingDriverRef.current = true
     sendToStudentView({
       type: 'worksheet-answer-reveal',
-      worksheetAnswerReveal: answerRevealProgress,
-      worksheetAnswerTypingPaused: answerTypingPaused,
-      worksheetAnswerTypingEnabled: answerTypingEnabled,
-      answerVisibility,
-      typingSpeedMs: answerTypingSpeedMs,
+      worksheetAnswerReveal: answerRevealProgressRef.current,
+      worksheetAnswerTypingPaused: answerTypingPausedRef.current,
+      worksheetAnswerTypingEnabled: answerTypingEnabledRef.current,
+      answerVisibility: answerVisibilityRef.current,
+      typingSpeedMs: answerTypingSpeedMsRef.current,
       typingOn: worksheetTypingEffectsGloballyEnabled,
-      currentIndex,
-      control: false,
+      currentIndex: currentIndexRef.current,
+      control: true,
+      typingExact: false,
     })
-  }, [answerRevealProgress, answerTypingPaused, answerVisibility, answerTypingEnabled, answerTypingSpeedMs, worksheetTypingEffectsGloballyEnabled, currentIndex, worksheetId, examCode, curriculumId, studentViewOpened, phoneBoard.phoneSessionId, phoneFollowerId, sendToStudentView])
+  }, [answerTypingPaused, answerVisibility, answerTypingEnabled, answerTypingSpeedMs, worksheetTypingEffectsGloballyEnabled, worksheetId, examCode, studentViewOpened, phoneBoard.phoneSessionId, phoneFollowerId, sendToStudentView])
 
   /** Đồng bộ định kỳ sang học sinh khi cửa sổ mở – đảm bảo visual (đồ thị từ ô nhập) luôn cập nhật */
   useEffect(() => {
@@ -1730,9 +1780,17 @@ export default function GiaoVienWorksheetPage() {
         flushPendingProjectorRef.current(studentViewWindowRef.current)
         return
       }
+      if (event.data?.type === 'presentation-full-slide' && typeof event.data.full === 'boolean') {
+        if (event.data.full === fullSlideRef.current) return
+        fullSlideRef.current = event.data.full
+        setFullSlide(event.data.full)
+        sendToStudentView({ type: 'presentation-full-slide', full: event.data.full })
+        return
+      }
       if (event.data?.type !== 'request-curriculum' || !content) return
       channel.postMessage({
         type: 'curriculum-data',
+        fullSlide: fullSlideRef.current,
         content,
         topic,
         currentIndex,
@@ -1753,6 +1811,7 @@ export default function GiaoVienWorksheetPage() {
         ...(!(worksheetId || examCode) ? { studentCurriculumRightMode: studentCurriculumRemoteMode } : {}),
       })
       channel.postMessage({ type: 'presentation-mode', mode: 'slide-interaction' })
+      channel.postMessage({ type: 'presentation-full-slide', full: fullSlideRef.current })
       channel.postMessage({ type: 'set-auto-play', value: remoteAutoPlay })
       channel.postMessage({ type: 'set-auto-play-interval', ms: remoteAutoPlayIntervalMs })
       if (visualFullscreenOpen)
@@ -1819,6 +1878,7 @@ export default function GiaoVienWorksheetPage() {
         targetWin.postMessage(
           {
             type: 'curriculum-data',
+            fullSlide: fullSlideRef.current,
             content,
             topic,
             currentIndex,
@@ -2492,6 +2552,7 @@ export default function GiaoVienWorksheetPage() {
         targetWin.postMessage(
           {
             type: 'curriculum-data',
+            fullSlide: fullSlideRef.current,
             content,
             topic,
             currentIndex,
@@ -2535,6 +2596,16 @@ export default function GiaoVienWorksheetPage() {
     setTimeout(sendState, 300)
     if (!navigated) flushPendingProjector(targetWin)
   }, [content, topic, currentIndex, curriculumId, slideMode, personalViewSubMode, hasOriginalSlides, slides, teacherTimerSeconds, teacherTimerRunning, visualFullscreenOpen, teacherExpandedCellIndex, toast, tr, worksheetId, examCode, isWorksheetSlideMode, answerRevealProgress, answerTypingEnabled, worksheetTypingEffectsGloballyEnabled, toStudentSlidePayload, presentationSyncId, studentCurriculumRemoteMode, leftPanelMode, flushPendingProjector])
+
+  const shareStudentWindowToDisplay = useCallback(async () => {
+    let target = studentViewWindowRef.current
+    if (!target || target.closed) {
+      openStudentView()
+      target = studentViewWindowRef.current
+    }
+    const result = await shareStudentWindowOnExternalDisplay(target)
+    setStudentDisplayShare(result)
+  }, [openStudentView])
 
   const startStudentProjector = useCallback(() => {
     const existing = studentViewWindowRef.current
@@ -3207,6 +3278,7 @@ export default function GiaoVienWorksheetPage() {
     hasOriginalSlides,
     slides,
     leftPanelMode,
+    fullSlide,
     whiteboard: phoneBoard.boardSnapshot(),
     teacherTimerSeconds,
     teacherTimerRunning,
@@ -3250,6 +3322,7 @@ export default function GiaoVienWorksheetPage() {
       phonePaneAppliedRef.current = true
       setLeftPanelMode(snap.leftPanelMode)
     }
+    if (typeof snap.fullSlide === 'boolean') setFullSlide(snap.fullSlide)
     if (typeof snap.remoteAutoPlay === 'boolean') setRemoteAutoPlay(snap.remoteAutoPlay)
     if (typeof snap.remoteAutoPlayIntervalMs === 'number' && snap.remoteAutoPlayIntervalMs >= 1000) {
       setRemoteAutoPlayIntervalMs(snap.remoteAutoPlayIntervalMs)
@@ -3357,10 +3430,12 @@ export default function GiaoVienWorksheetPage() {
       return
     }
     if (type === 'worksheet-answer-reveal') {
-      const exact = msg.control === true
+      const exact = msg.control === true && msg.typingExact === true
       const paused = asBoolRecord(msg.worksheetAnswerTypingPaused)
+      const markRemote = () => { suppressTypingPublishRef.current = true }
       if (msg.control === true) {
         typingDriverRef.current = false
+        markRemote()
         if (typeof msg.typingOn === 'boolean') setWorksheetTypingEffectsGloballyEnabled(msg.typingOn)
         if (paused) setAnswerTypingPaused(paused)
         const visible = asBoolRecord(msg.answerVisibility)
@@ -3370,9 +3445,14 @@ export default function GiaoVienWorksheetPage() {
         }
       } else if (typingDriverRef.current) {
         return
+      } else if (paused && Object.values(paused).some(Boolean)) {
+        markRemote()
+        setAnswerTypingPaused(paused)
       }
       const reveal = asNumberRecord(msg.worksheetAnswerReveal)
-      if (reveal) setAnswerRevealProgress((prev) => mergeReviewTypingReveal(prev, reveal, exact))
+      if (reveal && (msg.control === true || !Object.values(answerTypingPausedRef.current).some(Boolean))) {
+        setAnswerRevealProgress((prev) => mergeReviewTypingReveal(prev, reveal, exact))
+      }
       relayStudent()
       return
     }
@@ -3407,6 +3487,9 @@ export default function GiaoVienWorksheetPage() {
       else if (panel === 'curriculum' || panel === 'slide') setLeftPanelMode('curriculum')
       else if (msg.pane === 'whiteboard') setLeftPanelMode('whiteboard')
       else if (msg.pane === 'visual') setLeftPanelMode('visual')
+      relayStudent()
+    } else if (type === 'presentation-full-slide') {
+      setFullSlide(msg.full === true)
       relayStudent()
     } else if (type === 'visual-fullscreen-open') {
       setTeacherExpandedCellIndex(typeof msg.cellIndex === 'number' ? msg.cellIndex : null)
@@ -3453,6 +3536,7 @@ export default function GiaoVienWorksheetPage() {
           src.postMessage(
             {
               type: 'curriculum-data',
+              fullSlide: fullSlideRef.current,
               content,
               topic,
               currentIndex,
@@ -3475,6 +3559,7 @@ export default function GiaoVienWorksheetPage() {
             window.location.origin
           )
           src.postMessage({ type: 'presentation-mode', mode: 'slide-interaction' }, window.location.origin)
+          src.postMessage({ type: 'presentation-full-slide', full: fullSlideRef.current }, window.location.origin)
           const pane = leftPanelMode === 'whiteboard' ? 'whiteboard' : 'visual'
           src.postMessage({ type: 'student-curriculum-left-pane', pane }, window.location.origin)
           if (leftPanelMode === 'whiteboard') {
@@ -3524,6 +3609,13 @@ export default function GiaoVienWorksheetPage() {
         e.source === studentViewWindowRef.current
       ) {
         setStudentCurriculumRemoteMode(e.data.mode)
+      }
+      if (e.data?.type === 'presentation-full-slide' && typeof e.data.full === 'boolean' && e.source === studentViewWindowRef.current) {
+        if (e.data.full !== fullSlideRef.current) {
+          fullSlideRef.current = e.data.full
+          setFullSlide(e.data.full)
+          sendToStudentView({ type: 'presentation-full-slide', full: e.data.full })
+        }
       }
       if (e.data?.type === 'quiz-popup-open' && typeof e.data?.value === 'boolean' && e.source === studentViewWindowRef.current) {
         if (e.data.value) {
@@ -3777,8 +3869,79 @@ export default function GiaoVienWorksheetPage() {
     return () => window.removeEventListener('keydown', onKey)
   }, [visualFullscreenOpen, closeTeacherVisualFullscreen, goExpandedImage])
 
+  const renderPhoneReviewDock = () => {
+    if (!narrowTeacherLayout || !content || slides.length === 0) return null
+    const slide = slides[currentIndex]
+    const blks = !slide ? [] : (Array.isArray(slide.blocks) && slide.blocks.length ? slide.blocks : slide.content ? parseContentToBlocks(slide.content ?? '') : [])
+    const typableKeys = typableSolutionBlockIndices(blks, answerRevealJumpOpts).map((bi) => `${currentIndex}-${bi}`)
+    const typingOn = worksheetTypingEffectsGloballyEnabled
+    const slidePaused = typableKeys.length > 0 && typableKeys.every((k) => answerTypingPaused[k] === true)
+    const dockBtn = 'flex h-8 shrink-0 items-center whitespace-nowrap rounded-lg border px-2 text-[11px] font-medium'
+    const idle = 'border-white/35 bg-white/10 text-white'
+    const on = 'border-amber-400/70 bg-amber-500/25 text-amber-100'
+    return (
+      <div
+        data-control="phone-teacher-dock"
+        className="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-slate-800 bg-slate-950 px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <TeacherPhoneAutoPlayPicker
+          running={remoteAutoPlay}
+          intervalSeconds={remoteAutoPlayIntervalMs / 1000}
+          className={cn(dockBtn, remoteAutoPlay ? on : idle)}
+          onStop={() => {
+            setRemoteAutoPlay(false)
+            sendToStudentView({ type: 'set-auto-play', value: false })
+          }}
+          onStartSeconds={(seconds) => {
+            const ms = seconds * 1000
+            setRemoteAutoPlayIntervalMs(ms)
+            setRemoteAutoPlay(true)
+            sendToStudentView({ type: 'set-auto-play-interval', ms })
+            sendToStudentView({ type: 'set-auto-play', value: true })
+          }}
+          tr={tr}
+        />
+        <button
+          type="button"
+          className={cn(dockBtn, typingOn ? on : idle)}
+          onClick={() => {
+            setWorksheetTypingEffectsGloballyEnabled((v) => !v)
+            setAnswerTypingPaused({})
+          }}
+        >
+          {typingOn ? tr('Tắt gõ', 'Typing off', '关打字', 'OFF', '끔') : tr('Bật gõ', 'Typing on', '开打字', 'ON', '켬')}
+        </button>
+        <button
+          type="button"
+          disabled={!typingOn || typableKeys.length === 0}
+          className={cn(dockBtn, idle, 'disabled:opacity-40')}
+          onClick={() => {
+            const nextPaused = !slidePaused
+            setAnswerTypingPaused((prev) => {
+              const n = { ...prev }
+              for (const k of typableKeys) {
+                if (nextPaused) n[k] = true
+                else delete n[k]
+              }
+              return n
+            })
+          }}
+        >
+          {slidePaused ? tr('Gõ tiếp', 'Resume', '继续', '再開', '재개') : tr('Tạm dừng', 'Pause', '暂停', '停止', '일시정지')}
+        </button>
+        <FullSlideToggleButton
+          full={fullSlide}
+          onClick={toggleFullSlide}
+          tr={tr}
+          className={cn(dockBtn, fullSlide ? on : idle)}
+        />
+      </div>
+    )
+  }
+
   return (
-    <div key={apple.ios ? 'apple-ios' : apple.mac ? 'apple-mac' : 'win'} {...apple.shellProps} className={cn('fixed inset-0 z-50 flex h-screen w-screen flex-col items-stretch overflow-x-hidden bg-slate-950 text-white', apple.ios || apple.mac ? 'overflow-hidden' : 'overflow-y-auto')}>
+    <div key={apple.ios ? 'apple-ios' : apple.mac ? 'apple-mac' : 'win'} {...apple.shellProps} className={cn('fixed inset-0 z-50 flex w-screen flex-col items-stretch overflow-x-hidden bg-slate-950 text-white', narrowTeacherLayout ? '!bottom-auto !h-dvh !max-h-dvh overflow-hidden' : 'h-screen', !narrowTeacherLayout && apple.mac ? 'overflow-hidden' : !narrowTeacherLayout ? 'overflow-y-auto' : '')}>
       <TeacherPhoneRemoteDialog
         open={phoneBoard.phoneRemoteOpen}
         loginUrl={phoneBoard.phoneLoginUrl}
@@ -3795,12 +3958,26 @@ export default function GiaoVienWorksheetPage() {
           onReloadSlides={reloadWorksheetSlidesAfterSave}
         />
       ) : null}
+      {narrowTeacherLayout && content ? (
+        <style>{`
+          [data-teacher-phone-slide] [data-pointer-prose-root],
+          [data-teacher-phone-slide] [data-pointer-prose-root] p,
+          [data-teacher-phone-slide] [data-pointer-prose-root] li {
+            font-size: 13px !important;
+            line-height: 1.45 !important;
+          }
+          [data-teacher-phone-slide] h2 {
+            font-size: 15px !important;
+            margin-bottom: 0.35rem !important;
+          }
+        `}</style>
+      ) : null}
       {/* Layout neo phải: thu nhỏ tới đâu chỉ bị cắt phần bên trái tới đó */}
       <div
-        className="flex-1 flex flex-col min-h-0 shrink-0 w-full"
+        className={cn('flex flex-1 flex-col min-h-0 w-full', narrowTeacherLayout ? 'overflow-hidden' : 'shrink-0')}
       >
-      {/* Thanh điều khiển đặt trên cùng */}
-      <div className="shrink-0 border-b border-slate-700/80 bg-slate-900/80 backdrop-blur-sm">
+      {/* Thanh điều khiển đặt trên cùng. Điện thoại dùng hàng gọn và hàng dưới. */}
+      <div className={narrowTeacherLayout ? 'hidden' : 'shrink-0 border-b border-slate-700/80 bg-slate-900/80 backdrop-blur-sm'}>
         <PresentationControlBar
           variant="teacher"
           tr={tr}
@@ -3825,11 +4002,13 @@ export default function GiaoVienWorksheetPage() {
           slideViewMode={slideViewMode}
           onSlideViewModeChange={(m) => setSlideViewMode(m)}
           onOpenStudentView={!phoneFollowerId && slides.length > 0 ? openStudentView : undefined}
-          onPhoneControl={!phoneFollowerId && studentViewerReady ? () => phoneBoard.setPhoneRemoteOpen(true) : undefined}
+          onPhoneControl={!phoneFollowerId && slides.length > 0 ? () => phoneBoard.setPhoneRemoteOpen(true) : undefined}
+          onShareStudentDisplay={apple.ios ? undefined : () => { void shareStudentWindowToDisplay() }}
           hideIndex
           hideInsert
           hideTeacherLeftButtons
           phoneTeacher={apple.ios}
+          hideSlideNav={apple.ios}
           appleMacBar={apple.mac}
         />
       </div>
@@ -3845,9 +4024,49 @@ export default function GiaoVienWorksheetPage() {
 
       <header className="shrink-0 border-b border-slate-700/80 bg-slate-900/80 backdrop-blur-sm flex flex-col">
         {/* Hàng thông tin – mobile: wrap, desktop: flex-nowrap */}
-        <div className={cn('px-3 md:px-5 py-2 flex items-center justify-end gap-2 md:gap-3 min-w-0 overflow-x-auto', apple.ios ? 'flex-nowrap py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden' : 'flex-wrap md:flex-nowrap landscape:flex-nowrap')}>
-          <div className={cn('flex items-center gap-2 md:gap-3 shrink-0 min-w-max', apple.ios ? 'flex-nowrap' : 'flex-wrap md:flex-nowrap landscape:flex-nowrap')}>
-            <span className="text-xs md:text-sm font-medium tabular-nums shrink-0 text-slate-300">{currentIndex + 1}/{slideTitles.length || slides.length}</span>
+        <div className={cn('px-3 md:px-5 py-2 flex items-center gap-2 md:gap-3 min-w-0 overflow-x-auto', narrowTeacherLayout ? 'flex-nowrap justify-start py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden' : 'flex-wrap justify-end md:flex-nowrap landscape:flex-nowrap')}>
+          <div className={cn('flex items-center gap-2 md:gap-3 shrink-0 min-w-max', narrowTeacherLayout ? 'flex-nowrap' : 'flex-wrap md:flex-nowrap landscape:flex-nowrap')}>
+            {narrowTeacherLayout ? (
+              <div className="flex shrink-0 items-center overflow-hidden rounded-lg border border-slate-500/70 bg-slate-800/50">
+                <button
+                  type="button"
+                  onClick={() => setLeftPanelMode('curriculum')}
+                  className={cn('h-7 px-2 text-[11px] font-medium', leftPanelMode === 'curriculum' ? 'bg-amber-500/30 text-amber-100' : 'text-slate-200')}
+                >
+                  {examCode && !worksheetId
+                    ? tr('Đề thi', 'Exam', '试卷', '試験', '시험')
+                    : tr('Phiếu', 'Sheet', '练习', '用紙', '학습지')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLeftPanelMode('visual')}
+                  className={cn('h-7 border-l border-slate-600/70 px-2 text-[11px] font-medium', leftPanelMode === 'visual' ? 'bg-violet-500/30 text-violet-100' : 'text-slate-200')}
+                >
+                  {tr('Visual', 'Visual', '视觉', 'ビジュアル', '비주얼')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLeftPanelMode('whiteboard')}
+                  className={cn('h-7 border-l border-slate-600/70 px-2 text-[11px] font-medium', leftPanelMode === 'whiteboard' ? 'bg-sky-500/30 text-sky-100' : 'text-slate-200')}
+                >
+                  {tr('Bảng trắng', 'Whiteboard', '白板', 'ホワイトボード', '화이트보드')}
+                </button>
+              </div>
+            ) : null}
+            {narrowTeacherLayout ? null : (
+              <span className="text-xs md:text-sm font-medium tabular-nums shrink-0 text-slate-300">{currentIndex + 1}/{slideTitles.length || slides.length}</span>
+            )}
+            {narrowTeacherLayout ? (
+              <TeacherPhoneSandTimerPicker
+                tr={tr}
+                elapsedSeconds={teacherTimerSeconds}
+                elapsedRunning={teacherTimerRunning}
+                onElapsedStart={() => sendTeacherTimer('teacher-timer-start')}
+                onElapsedStop={() => sendTeacherTimer('teacher-timer-stop')}
+                onElapsedReset={() => sendTeacherTimer('teacher-timer-reset')}
+                onStartMinutes={(minutes) => sendToStudentView({ type: 'sand-timer-start', seconds: minutes * 60 })}
+              />
+            ) : null}
             <h1 className="text-sm md:text-base font-semibold text-amber-400/95 tracking-tight">
               {worksheetId
                 ? tr('Phiếu bài tập + Ghi chú', 'Worksheet + Notes', '练习+备注', 'ワークシート+メモ', '워크시트+메모')
@@ -3921,35 +4140,10 @@ export default function GiaoVienWorksheetPage() {
                 </button>
               </div>
             )}
-            {topic && <span className="text-slate-400 text-sm truncate max-w-[min(100vw-6rem,240px)] md:max-w-[180px]" title={topic}>{topic}</span>}
+            {topic && !narrowTeacherLayout ? <span className="text-slate-400 text-sm truncate max-w-[min(100vw-6rem,240px)] md:max-w-[180px]" title={topic}>{topic}</span> : null}
           </div>
         </div>
       </header>
-
-      {apple.ios && content ? (
-        <div className="grid shrink-0 grid-cols-3 gap-1 border-b border-slate-700 bg-slate-900 p-1.5">
-          {(
-            [
-              ['curriculum', examCode ? tr('Đề thi', 'Exam', '试卷', '試験', '시험') : tr('Phiếu', 'Sheet', '练习', '用紙', '학습지')],
-              ['both', tr('Cả hai', 'Both', '同时', '両方', '함께')],
-              ['slide', tr('Slide', 'Slide', '幻灯片', 'スライド', '슬라이드')],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTeacherPhonePane(id)}
-              className={cn(
-                'h-11 rounded-lg text-xs font-semibold',
-                teacherPhonePane === id ? 'bg-amber-400 text-slate-900' : 'text-slate-300'
-              )}
-              aria-pressed={teacherPhonePane === id}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      ) : null}
 
       {!content ? (
         <div className="flex-1 flex items-center justify-center p-4 md:p-8 bg-slate-900/30">
@@ -3979,18 +4173,16 @@ export default function GiaoVienWorksheetPage() {
       ) : (
         <div
           className={cn(
-            'flex-1 flex min-h-0 isolate shrink-0 w-full',
+            'flex-1 flex min-h-0 isolate w-full',
             narrowTeacherLayout
-              ? apple.ios
-                ? 'flex-col overflow-hidden'
-                : 'flex-col justify-start overflow-y-auto overflow-x-hidden'
+              ? 'flex-col overflow-hidden'
               : apple.mac
-                ? 'w-full min-w-0 flex-row overflow-hidden'
-                : 'flex-row justify-end overflow-hidden'
+                ? 'shrink-0 w-full min-w-0 flex-row overflow-hidden'
+                : 'shrink-0 flex-row justify-end overflow-hidden'
           )}
         >
           <div
-            className={cn('shrink-0 flex min-h-0', narrowTeacherLayout ? 'w-full flex-1 min-h-0 flex flex-col' : apple.mac ? 'h-full w-full min-w-0' : 'h-full')}
+            className={cn('flex min-h-0', narrowTeacherLayout ? 'w-full min-h-0 flex-1 flex-col' : 'h-full shrink-0', !narrowTeacherLayout && apple.mac ? 'w-full min-w-0' : !narrowTeacherLayout ? 'h-full' : '')}
             style={
               narrowTeacherLayout
                 ? undefined
@@ -4004,22 +4196,15 @@ export default function GiaoVienWorksheetPage() {
           >
           <div
             className={cn(
-              'shrink-0 flex flex-col overflow-hidden isolate bg-slate-900/20 border-slate-700/60',
+              'flex min-h-0 flex-col overflow-hidden isolate bg-slate-900/20 border-slate-700/60',
               narrowTeacherLayout
-                ? apple.ios
-                  ? cn(
-                      'w-full min-h-0 border-b border-r-0',
-                      teacherPhonePane === 'slide' && leftPanelMode !== 'whiteboard' && 'hidden',
-                      (teacherPhonePane === 'curriculum' || leftPanelMode === 'whiteboard') && 'flex-1',
-                      teacherPhonePane === 'both' && 'h-[min(30dvh,220px)] shrink-0'
-                    )
-                  : 'w-full max-h-[min(48vh,380px)] border-b border-r-0 flex-shrink-0'
-                : 'border-r',
-              !narrowTeacherLayout && (leftPanelMode === 'visual' ? 'w-[45%]' : 'w-1/2'),
+                ? cn('w-full min-h-0 flex-[1.85] basis-0 border-b border-r-0', fullSlide && 'hidden')
+                : 'shrink-0 border-r',
+              !narrowTeacherLayout && (fullSlide ? 'hidden' : leftPanelMode === 'visual' ? 'w-[45%]' : 'w-1/2'),
               apple.mac && 'min-w-0'
             )}
           >
-            <div className="h-12 px-3 md:px-4 text-slate-400 text-xs font-medium uppercase tracking-wider border-b border-slate-700/60 bg-slate-900/30 shrink-0 flex items-center justify-between gap-2 overflow-x-auto overflow-y-hidden">
+            <div className={cn('h-12 px-3 md:px-4 text-slate-400 text-xs font-medium uppercase tracking-wider border-b border-slate-700/60 bg-slate-900/30 shrink-0 flex items-center justify-between gap-2 overflow-x-auto overflow-y-hidden', narrowTeacherLayout && 'hidden')}>
               <span>
                 {worksheetId
                   ? tr('Phiếu bài tập', 'Worksheet', '练习', 'ワークシート', '워크시트')
@@ -4047,10 +4232,7 @@ export default function GiaoVienWorksheetPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setLeftPanelMode('whiteboard')
-                      if (narrowTeacherLayout) setTeacherPhonePane('curriculum')
-                    }}
+                    onClick={() => setLeftPanelMode('whiteboard')}
                     className={['px-3 py-1.5 text-[11px] font-medium transition-colors h-8 flex items-center border-l border-slate-600/70', leftPanelMode === 'whiteboard' ? 'bg-sky-500/30 text-sky-200' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700/50'].join(' ')}
                   >
                     {tr('Bảng trắng', 'Whiteboard', '白板', 'ホワイトボード', '화이트보드')}
@@ -4244,16 +4426,17 @@ export default function GiaoVienWorksheetPage() {
           {/* Phải: Slide – desktop giữ tỷ lệ; mobile: full width phía dưới */}
           <div
             className={cn(
-              'shrink-0 flex flex-col overflow-hidden isolate',
+              'flex min-h-0 flex-col overflow-hidden isolate',
               narrowTeacherLayout
-                ? apple.ios
-                  ? cn('w-full min-h-0', teacherPhonePane === 'curriculum' ? 'hidden' : 'flex-1')
-                  : 'w-full flex-1 min-h-[min(52vh,480px)]'
-                : leftPanelMode === 'visual' ? 'w-[55%]' : 'w-1/2',
+                ? 'w-full min-h-0 flex-1 basis-0'
+                : fullSlide
+                  ? 'w-full'
+                  : leftPanelMode === 'visual' ? 'w-[55%]' : 'w-1/2',
+              !narrowTeacherLayout && 'shrink-0',
               apple.mac && 'min-w-0'
             )}
           >
-            <div className={cn('flex shrink-0 items-center justify-between gap-2 border-b border-slate-700/60 bg-slate-900/30 text-xs font-medium uppercase tracking-wider text-slate-400', apple.ios ? 'h-auto flex-col items-stretch gap-1.5 overflow-visible px-2 py-1.5' : 'h-12 overflow-hidden px-3 md:h-14 md:px-4')}>
+            <div className={cn('flex h-12 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-slate-700/60 bg-slate-900/30 px-3 text-xs font-medium uppercase tracking-wider text-slate-400 md:h-14 md:px-4', narrowTeacherLayout && 'hidden')}>
               <div className="flex min-w-0 flex-1 items-center gap-2 md:gap-3">
                 {!worksheetId && !examCode && slides.length > 0 ? (
                   <div className="flex shrink-0 items-center gap-1 md:gap-1.5" data-control="gv-remote-student-curriculum-mode">
@@ -4305,11 +4488,17 @@ export default function GiaoVienWorksheetPage() {
                     </button>
                   </div>
                 ) : null}
-                <span className="min-w-0 truncate">
-                  {slideViewMode === 'single'
-                    ? tr('Slide đang hiển thị', 'Current slide', '当前幻灯片', '表示中のスライド', '표시 중 슬라이드')
-                    : tr('3 slide: trước · hiện tại · sau', '3 slides: prev · current · next', '3张: 前·当前·后', '3枚: 前·現在·次', '3장: 이전·현재·다음')}
-                </span>
+                <FullSlideToggleButton
+                  full={fullSlide}
+                  onClick={toggleFullSlide}
+                  tr={tr}
+                  className={cn(
+                    'flex h-8 shrink-0 items-center rounded-lg border px-2.5 text-xs font-medium normal-case tracking-normal md:h-9 md:px-3',
+                    fullSlide
+                      ? 'border-sky-400/80 bg-sky-500/25 text-sky-100'
+                      : 'border-slate-500/80 bg-slate-800/70 text-slate-100'
+                  )}
+                />
               </div>
               <div data-control="slide-mode-xem-hoc-sinh" className={cn('flex rounded-lg border border-slate-600/80 overflow-hidden bg-slate-800/50 shrink-0', apple.ios && 'w-full')}>
                 <button type="button" onClick={() => setSlideViewMode('single')} className={cn('px-2.5 py-1.5 text-xs font-medium transition-colors', slideViewMode === 'single' ? 'bg-amber-500/30 text-amber-300' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700/50')} title="1 slide"><Square className="h-3.5 w-3.5 inline mr-1" />1</button>
@@ -4350,7 +4539,7 @@ export default function GiaoVienWorksheetPage() {
                     : slide.content
                       ? parseContentToBlocks(slide.content ?? '')
                       : []
-                const typingBar = slideBlocks.length > 0 ? renderSlideLevelTypingToolbar(currentIndex, slideBlocks, 'comfortable') : null
+                const typingBar = !narrowTeacherLayout && slideBlocks.length > 0 ? renderSlideLevelTypingToolbar(currentIndex, slideBlocks, 'comfortable') : null
                 if (!typingBar) return null
                 return (
                   <div data-teacher-chrome className="shrink-0 border-b border-slate-700/60 bg-slate-950 px-3 py-2">
@@ -4358,7 +4547,7 @@ export default function GiaoVienWorksheetPage() {
                   </div>
                 )
               })()}
-              <div ref={teacherSlideContentPaneRef} className="flex-1 flex items-start justify-start min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain p-2 md:p-3">
+              <div ref={teacherSlideContentPaneRef} data-teacher-phone-slide={narrowTeacherLayout ? '' : undefined} className={cn('flex min-h-0 flex-1 items-start justify-start overflow-y-auto overflow-x-hidden overscroll-y-contain', narrowTeacherLayout ? 'px-2 py-1' : 'p-2 md:p-3')}>
                 {(() => {
                   const s = slides[currentIndex]
                   const blks = !s ? [] : (Array.isArray(s.blocks) && s.blocks.length ? s.blocks : s.content ? parseContentToBlocks(s.content ?? '') : [])
@@ -5307,10 +5496,28 @@ export default function GiaoVienWorksheetPage() {
         </div>
         </div>
       )}
-      {apple.ios && content ? (
-        <div className="flex shrink-0 items-center gap-2 border-t border-slate-700 bg-slate-950 px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+      {renderPhoneReviewDock()}
+      {narrowTeacherLayout && content ? (
+        <div className="flex shrink-0 items-center gap-2 border-t border-slate-700 bg-slate-950 px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           <button
             type="button"
+            data-control="len-tivi"
+            onClick={() => { void shareStudentWindowToDisplay() }}
+            className="flex h-11 min-w-0 shrink items-center justify-center gap-1 rounded-xl bg-violet-600 px-2.5 text-sm font-semibold text-white"
+            title={tr(
+              'Chia sẻ đúng cửa sổ học sinh lên tivi hoặc máy chiếu. Không chia sẻ cửa sổ khác.',
+              'Share only the student window to a TV or projector. No other window is shared.',
+              '只把学生窗口分享到电视或投影仪，不分享其他窗口。',
+              '生徒のウィンドウだけをテレビまたはプロジェクターに共有します。他のウィンドウは共有しません。',
+              '학생 창만 TV나 프로젝터로 공유합니다. 다른 창은 공유하지 않습니다.'
+            )}
+          >
+            <Tv className="h-4 w-4 shrink-0" />
+            <span className="truncate">{tr('Lên tivi', 'To TV', '投到电视', 'テレビへ', 'TV로')}</span>
+          </button>
+          <button
+            type="button"
+            data-control="prev"
             onClick={() => sendSlideControl('slide-prev')}
             disabled={currentIndex <= 0}
             className="flex h-11 shrink-0 items-center justify-center gap-1 rounded-xl bg-amber-400 px-3 text-sm font-semibold text-slate-900 disabled:opacity-35"
@@ -5331,6 +5538,7 @@ export default function GiaoVienWorksheetPage() {
           </div>
           <button
             type="button"
+            data-control="next"
             onClick={() => sendSlideControl('slide-next')}
             disabled={currentIndex >= (slideTitles.length || slides.length) - 1}
             className="flex h-11 shrink-0 items-center justify-center gap-1 rounded-xl bg-amber-400 px-3 text-sm font-semibold text-slate-900 disabled:opacity-35"
@@ -5585,6 +5793,11 @@ export default function GiaoVienWorksheetPage() {
         tr={tr}
       />
       <Toaster />
+      <StudentDisplayShareDialog
+        result={studentDisplayShare}
+        onClose={() => setStudentDisplayShare(null)}
+        tr={tr}
+      />
       <TeacherWorkspaceNotice
         ready={!phoneFollowerId && !narrowTeacherLayout && !!content && slides.length > 0}
         onOpenStudent={() => {
@@ -5595,6 +5808,7 @@ export default function GiaoVienWorksheetPage() {
         onProjectStudent={() => startStudentProjector()}
         tr={tr}
       />
+      {narrowTeacherLayout ? null : (
       <button
         type="button"
         onClick={() => startStudentProjector()}
@@ -5610,6 +5824,7 @@ export default function GiaoVienWorksheetPage() {
         <MonitorPlay className="h-4 w-4" />
         <span className="hidden sm:inline">{tr('Trình chiếu HS', 'Project to student', '投影至学生', '生徒画面投影', '학생 화면 투영')}</span>
       </button>
+      )}
     </div>
   )
 }

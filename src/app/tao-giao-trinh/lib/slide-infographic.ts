@@ -19,12 +19,18 @@ export function infographicBrushSizeNorm(brushPx: number): number {
 export function getInfographicStrokeBucketKey(imageUrl?: string | null): number {
   const raw = String(imageUrl ?? '').trim()
   if (!raw) return CURRICULUM_INFOGRAPHIC_STROKES_SLIDE_KEY
+  let path = raw
+  try {
+    const parsed = new URL(raw, 'http://stroke.local')
+    path = `${parsed.pathname}`
+  } catch {
+    path = raw.split('?')[0]?.split('#')[0] ?? raw
+  }
   let hash = 0
-  for (let i = 0; i < raw.length; i += 1) {
-    hash = ((hash << 5) - hash + raw.charCodeAt(i)) | 0
+  for (let i = 0; i < path.length; i += 1) {
+    hash = ((hash << 5) - hash + path.charCodeAt(i)) | 0
   }
   const normalized = Math.abs(hash)
-  // avoid legacy bucket 0 so old data can coexist
   return Math.max(1, normalized)
 }
 

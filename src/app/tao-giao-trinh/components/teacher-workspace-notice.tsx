@@ -1,10 +1,81 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
-import { MonitorPlay, Presentation } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { CircleHelp, MonitorPlay, MousePointer2, Presentation, X } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
 type Tr = (vi: string, en: string, zh: string, ja: string, ko: string) => string
+
+export function FullSlideToggleButton({
+  full,
+  onClick,
+  tr,
+  className,
+}: {
+  full: boolean
+  onClick: () => void
+  tr: Tr
+  className?: string
+}) {
+  return (
+    <button
+      type="button"
+      data-control="full-slide"
+      onClick={onClick}
+      className={className}
+      title={full
+        ? tr('Hiện ảnh và chữ slide cạnh nhau.', 'Show the image and the slide text together.', '同时显示图片和幻灯片文字。', '画像とスライドの文字を並べて表示。', '이미지와 슬라이드 글을 함께 표시.')
+        : tr('Ẩn cột ảnh. Chữ slide trải hết màn hình trên mọi máy đang chiếu.', 'Hide the image column. Slide text fills every synced screen.', '隐藏图片栏。幻灯片文字铺满所有同步屏幕。', '画像列を隠す。同期中の全画面で文字が広がる。', '이미지 열을 숨깁니다. 동기화된 모든 화면에서 글이 넓어집니다.')}
+    >
+      {full
+        ? tr('Ảnh và slide', 'Image and slide', '图和幻灯片', '画像とスライド', '이미지와 슬라이드')
+        : tr('Full slide', 'Full slide', '全屏幻灯片', '全画面スライド', '전체 슬라이드')}
+    </button>
+  )
+}
+
+export function StudentDisplayShareDialog({
+  result,
+  onClose,
+  tr,
+}: {
+  result: 'shared' | 'no-display' | null
+  onClose: () => void
+  tr: Tr
+}) {
+  return (
+    <Dialog open={result !== null} onOpenChange={(next) => { if (!next) onClose() }}>
+      <DialogContent
+        overlayClassName="z-[230] bg-black/70"
+        className="z-[231] max-w-sm border-slate-600 bg-slate-950 p-6 text-white sm:rounded-xl"
+      >
+        <DialogHeader className="space-y-2 pr-8 text-left">
+          <DialogTitle className="text-lg font-semibold text-amber-50">
+            {result === 'shared'
+              ? tr('Đã chia sẻ thành công', 'Shared successfully', '已成功分享', '共有しました', '공유했습니다')
+              : tr(
+                'Vui lòng kết nối với tivi hoặc máy chiếu',
+                'Please connect a TV or projector',
+                '请连接电视或投影仪',
+                'テレビまたはプロジェクターに接続してください',
+                'TV 또는 프로젝터에 연결해 주세요'
+              )}
+          </DialogTitle>
+        </DialogHeader>
+        <button
+          type="button"
+          onClick={onClose}
+          className="inline-flex h-10 items-center rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-500"
+        >
+          {tr('OK', 'OK', '确定', 'OK', '확인')}
+        </button>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+const TEACHER_BUTTON_SELECTOR = '[data-control="giao-dien-giao-vien"]'
 
 /** Hiện một lần khi cửa sổ giáo viên vừa mở. Hai nút giống nút Học sinh và Trình chiếu HS trên màn hình. */
 export function TeacherWorkspaceNotice({
@@ -19,6 +90,7 @@ export function TeacherWorkspaceNotice({
   tr: Tr
 }) {
   const [open, setOpen] = useState(false)
+  const [whyOpen, setWhyOpen] = useState(false)
   const shownRef = useRef(false)
 
   useEffect(() => {
@@ -31,6 +103,30 @@ export function TeacherWorkspaceNotice({
     setOpen(false)
     action()
   }
+
+  const whyAnswers = [
+    tr(
+      'Cửa sổ giáo viên giống cuốn sổ giáo án, có mọi thông tin.',
+      'The teacher window is like a lesson-plan notebook, with every piece of information.',
+      '教师窗口像一本教案，装着全部信息。',
+      '教師のウィンドウは指導案のノートのように、すべての情報があります。',
+      '교사 창은 교안 노트처럼 모든 정보가 있습니다.'
+    ),
+    tr(
+      'Cửa sổ học sinh giống bảng trắng, chỉ hiện thông tin giáo viên cần truyền đạt để học sinh tập trung.',
+      'The student window is like a whiteboard. It shows only what the teacher needs to convey, so students stay focused.',
+      '学生窗口像一块白板，只显示教师要传达的内容，帮助学生集中注意力。',
+      '生徒のウィンドウは白板のように、教師が伝える内容だけを出して生徒が集中できるようにします。',
+      '학생 창은 칠판처럼, 교사가 전달할 내용만 보여 학생이 집중하게 합니다.'
+    ),
+    tr(
+      'Giáo viên giảng bài không bị gián đoạn mạch, vì phần soạn và ghi chú không hiện lên bảng học sinh.',
+      'The lesson flow is not interrupted, because planning notes do not appear on the student board.',
+      '授课不被打断，因为备课和笔记不会出现在学生的白板上。',
+      '授業の流れが切れません。準備メモは生徒の白板に出ないからです。',
+      '수업 흐름이 끊기지 않습니다. 준비 메모는 학생 칠판에 나오지 않기 때문입니다.'
+    ),
+  ]
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -85,7 +181,162 @@ export function TeacherWorkspaceNotice({
             {tr('Trình chiếu HS', 'Project to student', '投影至学生', '生徒画面投影', '학생 화면 투영')}
           </button>
         </div>
+        <div className="border-t border-white/10 pt-3">
+          <button
+            type="button"
+            onClick={() => setWhyOpen((value) => !value)}
+            className="inline-flex items-center gap-2 text-left text-sm font-medium text-amber-100 hover:text-amber-50"
+            aria-expanded={whyOpen}
+          >
+            <CircleHelp className="h-4 w-4 shrink-0" />
+            {tr(
+              'Tại sao phải có cửa sổ học sinh riêng?',
+              'Why is a separate student window needed?',
+              '为什么要单独的学生窗口？',
+              'なぜ生徒のウィンドウを分けるのですか？',
+              '왜 학생 창을 따로 두나요?'
+            )}
+          </button>
+          {whyOpen ? (
+            <ul className="mt-3 space-y-2 text-sm leading-relaxed text-slate-300">
+              {whyAnswers.map((answer) => (
+                <li key={answer} className="rounded-lg bg-white/5 px-3 py-2">
+                  {answer}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+const RETURN_GUIDE_SEEN_KEY = 'tao-giao-trinh:return-teacher-guide-seen'
+const RETURN_GUIDE_VISIBLE_MS = 8000
+
+function returnGuideAlreadySeen() {
+  try {
+    return window.localStorage.getItem(RETURN_GUIDE_SEEN_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function rememberReturnGuideSeen() {
+  try {
+    window.localStorage.setItem(RETURN_GUIDE_SEEN_KEY, '1')
+  } catch {
+    /* tab không lưu được */
+  }
+}
+
+/** Sau khi cửa sổ học sinh đã hiện: mũi tên chỉ nút về giáo viên, chỉ lần đầu. */
+export function StudentReturnCursorGuide({
+  ready,
+  tr,
+}: {
+  ready: boolean
+  tr: Tr
+}) {
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
+  const shownRef = useRef(false)
+  const buttonRef = useRef<HTMLElement | null>(null)
+  const outlineRef = useRef({ outline: '', offset: '' })
+
+  useLayoutEffect(() => {
+    if (!ready || shownRef.current || returnGuideAlreadySeen()) return
+    if (typeof window === 'undefined' || !window.opener || window.opener.closed) return
+    let stop = false
+    let button: HTMLElement | null = null
+    let hide = () => {}
+    let hideTimer = 0
+    const place = () => {
+      if (!button) return
+      const rect = button.getBoundingClientRect()
+      if (rect.width < 1 || rect.height < 1) return
+      setPos({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
+    }
+    const finish = () => {
+      if (stop) return
+      stop = true
+      shownRef.current = true
+      rememberReturnGuideSeen()
+      if (button) {
+        button.style.outline = outlineRef.current.outline
+        button.style.outlineOffset = outlineRef.current.offset
+        button.removeEventListener('pointerdown', hide)
+      }
+      window.removeEventListener('resize', place)
+      setPos(null)
+    }
+    hide = finish
+    const arm = window.setInterval(() => {
+      if (stop) return
+      const found = document.querySelector(TEACHER_BUTTON_SELECTOR)
+      if (!(found instanceof HTMLElement)) return
+      const rect = found.getBoundingClientRect()
+      if (rect.width < 1 || rect.height < 1) return
+      window.clearInterval(arm)
+      button = found
+      buttonRef.current = found
+      outlineRef.current = { outline: found.style.outline, offset: found.style.outlineOffset }
+      found.style.outline = '2px solid #fbbf24'
+      found.style.outlineOffset = '3px'
+      place()
+      found.addEventListener('pointerdown', hide)
+      window.addEventListener('resize', place)
+      hideTimer = window.setTimeout(finish, RETURN_GUIDE_VISIBLE_MS)
+    }, 200)
+    const giveUp = window.setTimeout(() => window.clearInterval(arm), 6000)
+    return () => {
+      stop = true
+      window.clearInterval(arm)
+      window.clearTimeout(giveUp)
+      window.clearTimeout(hideTimer)
+      if (button) {
+        button.style.outline = outlineRef.current.outline
+        button.style.outlineOffset = outlineRef.current.offset
+        button.removeEventListener('pointerdown', hide)
+      }
+      window.removeEventListener('resize', place)
+    }
+  }, [ready])
+
+  if (!pos || typeof document === 'undefined') return null
+
+  return createPortal(
+    <div className="pointer-events-none fixed z-[230]" style={{ left: pos.x, top: pos.y }}>
+      <MousePointer2 className="h-8 w-8 animate-bounce text-amber-300 drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]" aria-hidden />
+      <div className="pointer-events-auto absolute left-7 top-8 flex w-max max-w-[16rem] items-start gap-2 rounded-lg bg-amber-300 px-3 py-2 text-sm font-semibold leading-snug text-slate-950 shadow-lg">
+        <span>
+          {tr(
+            'Bấm nút này nếu cần về giao diện giáo viên.',
+            'Click this button if you need the teacher window.',
+            '需要教师界面时点这个按钮。',
+            '教師画面に戻るときはこのボタンを押します。',
+            '교사 화면이 필요하면 이 버튼을 누르세요.'
+          )}
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            shownRef.current = true
+            rememberReturnGuideSeen()
+            const button = buttonRef.current
+            if (button) {
+              button.style.outline = outlineRef.current.outline
+              button.style.outlineOffset = outlineRef.current.offset
+            }
+            setPos(null)
+          }}
+          className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-800 hover:bg-black/10"
+          aria-label={tr('Đóng hướng dẫn', 'Dismiss the hint', '关闭提示', '案内を閉じる', '안내 닫기')}
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    </div>,
+    document.body
   )
 }

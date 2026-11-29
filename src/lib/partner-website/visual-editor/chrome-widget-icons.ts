@@ -436,19 +436,48 @@ export function normalizeChromeGlyph(kind: string | null | undefined, raw: unkno
   return list[0]
 }
 
+/**
+ * `3 .5` in a saved path gets glued to `3.5` (the space before a dot-number disappears).
+ * The heart then looks like a pin and the try-on spark like a broken hook.
+ * A comma is the same SVG separator and survives that glue.
+ */
+function shieldSvgPathSeparators(markup: string): string {
+  return markup.replace(/(\d) (\.\d)/g, '$1,$2')
+}
+
 export function chromeGlyphPath(id: ChromeGlyphId): string {
-  return PATHS[id]
+  return shieldSvgPathSeparators(PATHS[id])
 }
 
 export function chromeGlyphSvg(id: ChromeGlyphId | '', className = 'pw-shop-nav-icon'): string {
   if (!id || !PATHS[id]) return ''
-  return `<svg class="${className}" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[id]}</svg>`
+  return `<svg class="${className}" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${chromeGlyphPath(id)}</svg>`
+}
+
+/**
+ * Saved chrome icons keep `data-pw-chrome-glyph` but the path `d` can be glued.
+ * Put the catalog outline back inside that button's icon svg. Idempotent.
+ */
+export function repairChromeGlyphPathsInHtml(html: string): string {
+  if (!html || !html.includes('data-pw-chrome-glyph=')) return html
+  return html.replace(
+    /data-pw-chrome-glyph=(["'])([a-z0-9-]+)\1([\s\S]{0,1600}?)(<svg\b[^>]*\bpw-shop-nav-icon\b[^>]*>)([\s\S]*?)(<\/svg>)/gi,
+    (full, quote: string, id: string, between: string, open: string, inner: string, close: string) => {
+      if (/data-pw-chrome-glyph=/.test(between)) return full
+      if (!PATHS[id as ChromeGlyphId]) return full
+      const canonical = chromeGlyphPath(id as ChromeGlyphId)
+      if (inner === canonical) return full
+      return `data-pw-chrome-glyph=${quote}${id}${quote}${between}${open}${canonical}${close}`
+    },
+  )
 }
 
 /** JS object literal for the visual-editor iframe script. */
 export function chromeGlyphCatalogJs(): string {
+  const paths: Record<string, string> = {}
+  for (const id of CHROME_GLYPH_IDS) paths[id] = chromeGlyphPath(id)
   return JSON.stringify({
-    paths: PATHS,
+    paths,
     kinds: KIND_GLYPHS,
   })
 }

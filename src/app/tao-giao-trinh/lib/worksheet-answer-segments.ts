@@ -266,7 +266,9 @@ export function advanceSlideRevealOneStep(
     const block = blocks[bi]
     if (typeof opts.activeBlockIndex === 'number' && bi > opts.activeBlockIndex) return prev
     if (typeof opts.activeBlockIndex === 'number' && bi < opts.activeBlockIndex) continue
-    const shouldType = opts.worksheetPresentation ? Boolean(block.isAnswer) : opts.hasCurriculumSegmentTyping
+    const shouldType = opts.worksheetPresentation
+      ? worksheetAnswerSegmentCount(block.content ?? '') > 0
+      : opts.hasCurriculumSegmentTyping
     if (!shouldType) continue
     const key = `${slideIndex}-${bi}`
     if (opts.answerVisibility?.[key] === false) continue

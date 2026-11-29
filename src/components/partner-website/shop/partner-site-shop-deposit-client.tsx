@@ -51,6 +51,7 @@ import {
 } from '@/lib/partner-website/shop/partner-site-shop-paths'
 import { getWhyDepositCopy } from '@/lib/partner-website/shop/why-deposit-copy'
 import { PartnerSiteStorefrontProductHits } from '@/components/partner-website/shop/partner-site-product-hit-link'
+import { PartnerSiteDepositReassure } from '@/components/partner-website/shop/partner-site-deposit-reassure'
 import { trackPartnerSiteDepositPage, trackPartnerSitePurchase } from '@/lib/partner-website/shop/partner-site-shop-tracking'
 import type { PartnerSiteShopTrackingLine } from '@/lib/partner-website/shop/partner-site-shop-tracking-types'
 import type { OrderCatalogContentItem } from '@/lib/partner-website/shop/order-catalog-content'
@@ -795,6 +796,7 @@ export function PartnerSiteShopDepositClient({
           </div>
         ) : null}
       </div>
+      <PartnerSiteDepositReassure locale={locale} mode={depositOption === 100 ? 'full' : 'partial'} />
       <div className="pw-shop-deposit-body">
         <div className="pw-shop-deposit-pay">
           <div className="pw-shop-deposit-box pw-shop-deposit-qr">
@@ -805,6 +807,19 @@ export function PartnerSiteShopDepositClient({
               </p>
             ) : null}
             {qr ? <img src={qr} alt="QR" /> : null}
+            {qr && paymentDisplay?.kind !== 'ewallet' ? (
+              <QrPayOpenBank
+                appearance="shop"
+                buttonLabel={t.depositPayViaBank}
+                qrUrl={qr}
+                accountNumber={bank?.account_number}
+                bankCode={bank?.bank_name}
+                amount={required}
+                description={transferMemo}
+                accountName={bank?.account_holder}
+                locale={locale}
+              />
+            ) : null}
             {qr ? (
               <button
                 type="button"
@@ -835,18 +850,6 @@ export function PartnerSiteShopDepositClient({
                   </>
                 )}
               </button>
-            ) : null}
-            {qr && paymentDisplay?.kind !== 'ewallet' ? (
-              <QrPayOpenBank
-                className="mt-3"
-                qrUrl={qr}
-                accountNumber={bank?.account_number}
-                bankCode={bank?.bank_name}
-                amount={required}
-                description={transferMemo}
-                accountName={bank?.account_holder}
-                locale={locale}
-              />
             ) : null}
             <p className="pw-shop-deposit-hint">
               {t.depositPollingHint}

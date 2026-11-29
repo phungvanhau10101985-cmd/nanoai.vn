@@ -5192,7 +5192,7 @@ export default function TaoGiaoTrinhClientPage({
                       {tr('Hủy', 'Cancel', '取消', 'キャンセル', '취소')}
                     </Button>
                   )}
-                  <Button variant="outline" size="sm" onClick={() => void handleOpenSlides()} disabled={slideAnalysisLoading || lessonWindowPreparing} className="border-amber-300 text-amber-700 hover:bg-amber-50 dark:border-amber-600 dark:text-amber-300 dark:hover:bg-amber-950/30">
+                  <Button variant="default" size="sm" onClick={() => void handleOpenSlides()} disabled={slideAnalysisLoading || lessonWindowPreparing} className="h-9 bg-violet-600 px-3.5 text-sm font-semibold text-white shadow-md hover:bg-violet-700 dark:bg-violet-500 dark:text-white dark:hover:bg-violet-400">
                     <Presentation className="h-3.5 w-3.5 mr-1" />
                     {lessonWindowPreparing
                       ? tr('Đang mở tiết...', 'Opening the lesson...', '正在打开课时...', '授業を開いています...', '차시를 여는 중...')

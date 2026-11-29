@@ -44,6 +44,8 @@ export type CurriculumStudentViewData = {
   studentCurriculumRightMode?: 'single-slide' | 'markdown-all'
   /** Cột trái trình chiếu: Visual / Infographic trong khung (wire: `teacherSlideLeftPane` trên `curriculum-data`) */
   teacherSlideLeftPane?: 'visual' | 'infographic' | 'whiteboard'
+  /** Ẩn cột ảnh, chữ trải hết màn hình. Đồng bộ mọi máy. */
+  fullSlide?: boolean
   whiteboard?: { objects?: unknown; camera?: unknown; grid?: unknown }
   /** Một infographic cho cả giáo trình (wire: `curriculum-data`) */
   curriculumInfographic?: SlideInfographic
@@ -64,6 +66,7 @@ type WirePayload = {
   worksheetAnswerTypingEnabled?: Record<string, boolean>
   studentCurriculumRightMode?: string
   teacherSlideLeftPane?: string
+  fullSlide?: boolean
   whiteboard?: unknown
   curriculumInfographic?: unknown
   slideGalleryUrls?: unknown
@@ -199,6 +202,7 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
   const slideHoldRef = useRef<{ index: number; until: number } | null>(null)
   const followedSlideRef = useRef(-1)
   const phoneBoundRef = useRef(false)
+  const pendingFullSlideRef = useRef<boolean | null>(null)
 
   useEffect(() => {
     if (shareCode) {
@@ -306,6 +310,7 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
             if (tls === 'infographic' || tls === 'visual' || tls === 'whiteboard') return tls
             return undefined
           })(),
+          fullSlide: typeof e.fullSlide === 'boolean' ? e.fullSlide : (pendingFullSlideRef.current ?? prev?.fullSlide),
         }
       })
     }
@@ -412,9 +417,23 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
       })
     }
 
+    const applyFullSlide = (raw: { full?: unknown }) => {
+      if (typeof raw.full !== 'boolean') return
+      const full = raw.full
+      pendingFullSlideRef.current = full
+      setData((d) => {
+        if (!d || d.fullSlide === full) return d
+        return { ...d, fullSlide: full }
+      })
+    }
+
     const handler = (ev: MessageEvent) => {
       if (ev.origin !== window.location.origin) return
       if (!acceptWire(seenWireRef.current, ev.data)) return
+      if (ev.data?.type === 'presentation-full-slide') {
+        applyFullSlide(ev.data)
+        return
+      }
       if (ev.data?.type === 'slide-go' && typeof ev.data.index === 'number') {
         const index = ev.data.index
         followedSlideRef.current = index
@@ -445,6 +464,10 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
       channel = new BroadcastChannel(channelName)
       channel.addEventListener('message', (event) => {
         if (!acceptWire(seenWireRef.current, event.data)) return
+        if (event.data?.type === 'presentation-full-slide') {
+          applyFullSlide(event.data)
+          return
+        }
         if (event.data?.type === 'slide-go' && typeof event.data.index === 'number') {
           const index = event.data.index
           followedSlideRef.current = index

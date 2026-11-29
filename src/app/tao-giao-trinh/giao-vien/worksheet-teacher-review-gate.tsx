@@ -197,11 +197,11 @@ export function WorksheetTeacherReviewGate({
           </p>
           <p className="mt-1 text-xs text-slate-400">
             {tr(
-              'Câu còn cả bản gốc và bản sửa thì mỗi lần mở phải chọn một bản. Câu mới chưa xác nhận cũng phải chọn trước khi mở slide.',
-              'A question that still has both versions must be chosen every time you open it. A new question must be confirmed before the slides open.',
-              '仍同时有原版和修改版的题目，每次打开都要先选一版。新题也要先确认再打开幻灯片。',
-              '元の版と修正版が残っている問題は、開くたびにどちらかを選びます。新しい問題も確認してからスライドを開きます。',
-              '원본과 수정본이 함께 있는 문항은 열 때마다 하나를 골라야 합니다. 새 문항도 확인한 뒤 슬라이드를 엽니다.'
+              'Mỗi giáo viên chỉ xác nhận mỗi câu một lần. Đã xác nhận đúng thì lần sau không hỏi lại. Câu mới chưa xác nhận thì chọn trước khi mở slide.',
+              'Each teacher confirms each question once. A question already marked correct is not asked again. A new question must be confirmed before the slides open.',
+              '每位教师每道题只确认一次。已确认正确的下次不再询问。新题要先确认再打开幻灯片。',
+              '各教師は各問題を1回だけ確認します。正しいと確認済みなら次回は聞きません。新しい問題は確認してからスライドを開きます。',
+              '교사마다 문항당 한 번만 확인합니다. 맞다고 확인한 문항은 다시 묻지 않습니다. 새 문항은 확인한 뒤 슬라이드를 엽니다.'
             )}
           </p>
         </div>

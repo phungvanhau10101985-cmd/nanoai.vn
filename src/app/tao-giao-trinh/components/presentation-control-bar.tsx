@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { ChevronLeft, ChevronRight, X, Printer, BarChart2, Play, Pause, Settings2, Timer, RotateCcw, Presentation, Square, LayoutGrid, Monitor, Link2, Smartphone } from 'lucide-react'
+import { ChevronLeft, ChevronRight, X, Printer, BarChart2, Play, Pause, Settings2, Timer, RotateCcw, Presentation, Square, LayoutGrid, Monitor, Link2, Smartphone, Tv } from 'lucide-react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 
@@ -102,10 +102,14 @@ export interface PresentationControlBarProps {
   phoneTeacher?: boolean
   /** MacBook: thanh điều khiển cuộn ngang khi không đủ chỗ. Windows không truyền prop này. */
   appleMacBar?: boolean
+  /** Điện thoại đã có hàng Trước/Tiếp dưới cùng. Không lặp mũi tên trên thanh này. Desktop không truyền. */
+  hideSlideNav?: boolean
   /** Giáo viên, chỉ khi giao diện học sinh đã mở xong: hiện mã QR điều khiển từ điện thoại. */
   onPhoneControl?: () => void
   /** Học sinh: nút điện thoại đứng sát bên trái nút Giao diện giáo viên. */
   phoneControlLeading?: boolean
+  /** Chia sẻ đúng cửa sổ học sinh lên tivi hoặc máy chiếu. */
+  onShareStudentDisplay?: () => void
 }
 
 export function PresentationControlBar({
@@ -157,8 +161,10 @@ export function PresentationControlBar({
   phoneStudent = false,
   phoneTeacher = false,
   appleMacBar = false,
+  hideSlideNav = false,
   onPhoneControl,
   phoneControlLeading = false,
+  onShareStudentDisplay,
 }: PresentationControlBarProps) {
   const isStudent = variant === 'student'
   const isTeacher = variant === 'teacher'
@@ -253,6 +259,26 @@ export function PresentationControlBar({
         </span>
       )}
       <div className={cn(SHARED_LAYOUT.rightGroup, phoneStudent ? 'min-w-0 flex-1 !flex-nowrap justify-start gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden' : phoneTeacher ? 'w-max shrink-0 !flex-nowrap justify-start gap-1.5' : prioritizeRightControls && 'ml-auto w-full md:w-max justify-end', appleMacBar && !phoneStudent && !phoneTeacher && 'ml-0 w-max max-w-none shrink-0 justify-start')}>
+        {onShareStudentDisplay ? (
+          <button
+            type="button"
+            data-control="len-tivi"
+            onClick={onShareStudentDisplay}
+            className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-violet-300/60 bg-violet-600 px-2.5 text-xs font-semibold text-white hover:bg-violet-500"
+            title={tr(
+              'Chia sẻ đúng cửa sổ học sinh lên tivi hoặc máy chiếu. Không chia sẻ cửa sổ khác.',
+              'Share only the student window to a TV or projector. No other window is shared.',
+              '只把学生窗口分享到电视或投影仪，不分享其他窗口。',
+              '生徒のウィンドウだけをテレビまたはプロジェクターに共有します。他のウィンドウは共有しません。',
+              '학생 창만 TV나 프로젝터로 공유합니다. 다른 창은 공유하지 않습니다.'
+            )}
+          >
+            <Tv className="h-4 w-4 shrink-0" />
+            {isTeacher
+              ? tr('Đưa cửa sổ HS lên tivi', 'Student window to TV', '学生窗口投电视', '生徒画面をテレビへ', '학생 창을 TV로')
+              : tr('Lên tivi', 'To TV', '投到电视', 'テレビへ', 'TV로')}
+          </button>
+        ) : null}
         {showLeadingPhone ? phoneButton : null}
         {onOpenTeacherView && (
           <span className={cn(shareButtonClickableWhenParentDisabled && 'pointer-events-auto')}>
@@ -412,13 +438,17 @@ export function PresentationControlBar({
           )}
         </div>
 
-        {/* 5. Prev / Next */}
-        <button data-control="prev" data-pointer-sync-id="ctrl-prev" type="button" onClick={onPrev} disabled={prevDisabled ?? currentIndex === 0} className={cn(SHARED_LAYOUT.btnNav, theme.navBtn, 'disabled:opacity-35 disabled:cursor-not-allowed focus:outline-none focus-visible:outline-none', highlightClass('prev'), press('ctrl-prev'))} title={tr('Đoạn trước', 'Previous part', '上一段', '前の段', '이전 구간')}>
-          <ChevronLeft className="h-5 w-5" />
-        </button>
-        <button data-control="next" data-pointer-sync-id="ctrl-next" type="button" onClick={onNext} disabled={nextDisabled ?? currentIndex >= totalSlides - 1} className={cn(SHARED_LAYOUT.btnNav, theme.navBtn, 'disabled:opacity-35 disabled:cursor-not-allowed focus:outline-none focus-visible:outline-none', highlightClass('next'), press('ctrl-next'))} title={tr('Đoạn sau', 'Next part', '下一段', '次の段', '다음 구간')}>
-          <ChevronRight className="h-5 w-5" />
-        </button>
+        {/* 5. Prev / Next. Điện thoại dùng hàng Trước/Tiếp phía dưới. */}
+        {!hideSlideNav ? (
+          <>
+            <button data-control="prev" data-pointer-sync-id="ctrl-prev" type="button" onClick={onPrev} disabled={prevDisabled ?? currentIndex === 0} className={cn(SHARED_LAYOUT.btnNav, theme.navBtn, 'disabled:opacity-35 disabled:cursor-not-allowed focus:outline-none focus-visible:outline-none', highlightClass('prev'), press('ctrl-prev'))} title={tr('Đoạn trước', 'Previous part', '上一段', '前の段', '이전 구간')}>
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+            <button data-control="next" data-pointer-sync-id="ctrl-next" type="button" onClick={onNext} disabled={nextDisabled ?? currentIndex >= totalSlides - 1} className={cn(SHARED_LAYOUT.btnNav, theme.navBtn, 'disabled:opacity-35 disabled:cursor-not-allowed focus:outline-none focus-visible:outline-none', highlightClass('next'), press('ctrl-next'))} title={tr('Đoạn sau', 'Next part', '下一段', '次の段', '다음 구간')}>
+              <ChevronRight className="h-5 w-5" />
+            </button>
+          </>
+        ) : null}
 
         {/* 6. Student: Chia sẻ link, In, Đóng */}
         {isStudent && (

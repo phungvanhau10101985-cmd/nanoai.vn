@@ -87,6 +87,7 @@ export default function XemSlideStudentCurriculumClient() {
       presentationBroadcastSyncId={presentationBroadcastSyncId}
       syncedStudentCurriculumRightMode={data.studentCurriculumRightMode ?? null}
       syncedStudentCurriculumLeftPane={data.teacherSlideLeftPane ?? null}
+      syncedFullSlide={typeof data.fullSlide === 'boolean' ? data.fullSlide : null}
       curriculumInfographic={data.curriculumInfographic ?? null}
       slideGalleryUrls={data.slideGalleryUrls}
     />

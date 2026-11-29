@@ -75,6 +75,8 @@ const COPY: Record<
     cartGoToCart: string
     cartContinueShopping: string
     cartAddedClose: string
+    cartAddedTrustLabel: string
+    cartAddedTrust: readonly string[]
     variantTitle: string
     variantSku: string
     variantSkuShort: string

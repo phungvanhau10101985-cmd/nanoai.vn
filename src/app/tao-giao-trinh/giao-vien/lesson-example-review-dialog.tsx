@@ -27,8 +27,14 @@ type Props = {
   onCancel: () => void
   onEdit: (before: string, after: string, slideIndex: number) => void
   onPass: (nextMarkdown: string) => void
-  /** Mở từ nút học sinh: slide không còn bản sửa thì vào thẳng. Slide còn cả hai bản thì phải chọn lại. */
+  /** Mở từ nút học sinh: slide giáo viên này đã xác nhận một lần thì vào thẳng. */
   skipIfAlreadyConfirmed?: boolean
+}
+
+function teacherSettledSlide(stat: SlideReviewStat | undefined) {
+  if (!stat) return false
+  if (stat.confirmedByMe || stat.proposalAuthorIsMe) return true
+  return stat.myVote === 'agree' || stat.myVote === 'reject'
 }
 
 export function patchSlidesWithReviewedExercise<T extends {
@@ -140,8 +146,7 @@ export function LessonExampleReviewDialog({ markdown, slides, subjectId, curricu
 
   useEffect(() => {
     if (!skipIfAlreadyConfirmed || continuedRef.current || stats.length === 0 || stats.length < items.length) return
-    if (stats.slice(0, items.length).some((stat) => stat.warn && stat.proposalText)) return
-    if (!stats.slice(0, items.length).every((stat) => stat.confirmedByMe)) return
+    if (!stats.slice(0, items.length).every((stat) => teacherSettledSlide(stat))) return
     continuedRef.current = true
     onPass(source)
   }, [skipIfAlreadyConfirmed, stats, items.length, onPass, source])
@@ -264,8 +269,8 @@ export function LessonExampleReviewDialog({ markdown, slides, subjectId, curricu
   if (total === 0) return null
   const seenCount = items.filter((row, index) => {
     const stat = stats[index]
-    if (stat?.warn && stat.proposalText) return pickedThisOpen.has(index)
-    return (row.status === 'pass' && row.message === 'seen') || Boolean(stat?.confirmedByMe)
+    if (stat?.warn && stat.proposalText && !teacherSettledSlide(stat)) return pickedThisOpen.has(index)
+    return (row.status === 'pass' && row.message === 'seen') || teacherSettledSlide(stat)
   }).length
   const ready = seenCount === total
 
@@ -279,11 +284,11 @@ export function LessonExampleReviewDialog({ markdown, slides, subjectId, curricu
             </p>
             <p className="text-xs text-slate-400">
               {tr(
-                `${total} slide. Slide còn cả bản gốc và bản sửa thì mỗi lần mở phải chọn một bản.`,
-                `${total} slides. A slide that still has both versions must be chosen again every time you open it.`,
-                `共 ${total} 张。仍同时有原版和修改版的幻灯片，每次打开都要先选一版。`,
-                `${total}枚。元の版と修正版が残っているスライドは、開くたびにどちらかを選びます。`,
-                `슬라이드 ${total}장. 원본과 수정본이 함께 있는 슬라이드는 열 때마다 하나를 골라야 합니다.`
+                `${total} slide. Mỗi giáo viên chỉ xác nhận mỗi slide một lần. Đã xác nhận đúng thì lần sau không hỏi lại.`,
+                `${total} slides. Each teacher confirms each slide once. A slide already marked correct is not asked again.`,
+                `共 ${total} 张。每位教师每张幻灯片只确认一次。已确认正确的下次不再询问。`,
+                `${total}枚。各教師は各スライドを1回だけ確認します。正しいと確認済みなら次回は聞きません。`,
+                `슬라이드 ${total}장. 교사마다 슬라이드당 한 번만 확인합니다. 맞다고 확인한 슬라이드는 다시 묻지 않습니다.`
               )}
             </p>
           </div>
@@ -310,8 +315,8 @@ export function LessonExampleReviewDialog({ markdown, slides, subjectId, curricu
               myVote: null,
               confirmedByMe: false,
             }
-            const alreadyMine = seen || stat.confirmedByMe
-            const mustPickVersion = Boolean(stat.warn && stat.proposalText)
+            const alreadyMine = seen || teacherSettledSlide(stat)
+            const mustPickVersion = Boolean(stat.warn && stat.proposalText) && !teacherSettledSlide(stat)
             const pickedNow = pickedThisOpen.has(index)
             return (
               <article

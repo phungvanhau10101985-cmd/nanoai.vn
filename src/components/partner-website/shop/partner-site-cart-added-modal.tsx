@@ -7,6 +7,7 @@ import { shopCardDisplaySrc } from '@/lib/partner-website/shop/inventory-shop-de
 import { ShopCdnImg } from '@/components/ui/shop-cdn-img'
 import { PartnerSiteProductHitLink } from '@/components/partner-website/shop/partner-site-product-hit-link'
 import type { CartAddedModalCopy } from '@/lib/partner-website/shop/partner-site-cart-added-modal'
+import { PartnerSiteTrustConfirmList } from '@/components/partner-website/shop/partner-site-trust-confirm-list'
 
 export type PartnerSiteCartAddedItem = {
   name: string
@@ -101,6 +102,9 @@ export function PartnerSiteCartAddedModal({ open, item, cartHref, copy, onClose 
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
             </svg>
           </button>
+        </div>
+        <div data-pw-cart-added-trust>
+          <PartnerSiteTrustConfirmList items={copy.cartAddedTrust} label={copy.cartAddedTrustLabel} />
         </div>
         <div data-pw-cart-added-actions>
           <a href={cartHref} data-pw-cart-added-go onPointerDown={onClose} onClick={onClose}>

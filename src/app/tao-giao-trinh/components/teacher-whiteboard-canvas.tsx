@@ -3198,12 +3198,12 @@ export function TeacherWhiteboardCanvas({
   }, [color])
 
   const btn = (on: boolean) => cn('shrink-0 touch-manipulation rounded px-2 py-1 text-[11px] max-md:px-2.5 max-md:py-2 max-md:text-[12px]', on ? 'bg-white/30' : 'hover:bg-white/15')
-  const iconBtn = (on: boolean) => cn('inline-flex h-7 w-7 shrink-0 flex-col touch-manipulation items-center justify-center gap-0 rounded leading-none max-md:h-11 max-md:w-11', on ? 'bg-white/30' : 'hover:bg-white/15')
+  const iconBtn = (on: boolean) => cn('inline-flex h-7 w-7 shrink-0 flex-col touch-manipulation items-center justify-center gap-0 rounded leading-none max-md:h-8 max-md:w-8 max-md:[&_svg]:h-3.5 max-md:[&_svg]:w-3.5', on ? 'bg-white/30' : 'hover:bg-white/15')
   const cap = (label: string) => (
-    <span className="pointer-events-none block w-full truncate text-center text-[8px] font-medium leading-[11px] tracking-tight opacity-90 max-md:text-[9px] max-md:leading-3">{label}</span>
+    <span className="pointer-events-none block w-full truncate text-center text-[8px] font-medium leading-[11px] tracking-tight opacity-90 max-md:text-[8px] max-md:leading-[9px]">{label}</span>
   )
-  const glyph = (node: ReactNode) => <span className="flex h-4 shrink-0 items-center justify-center">{node}</span>
-  const dock = 'mx-auto flex w-max max-w-full flex-nowrap items-center justify-center gap-0.5 overflow-visible rounded-xl border border-white/25 bg-black/70 px-1.5 py-1 text-white shadow-lg backdrop-blur-sm max-md:w-full max-md:justify-start max-md:gap-1 max-md:overflow-x-auto max-md:overscroll-x-contain max-md:px-1 max-md:[scrollbar-width:none] max-md:[&::-webkit-scrollbar]:hidden'
+  const glyph = (node: ReactNode) => <span className="flex h-4 shrink-0 items-center justify-center max-md:h-3.5">{node}</span>
+  const dock = 'mx-auto flex w-max max-w-full flex-nowrap items-center justify-center gap-0.5 overflow-visible rounded-xl border border-white/25 bg-black/70 px-1.5 py-1 text-white shadow-lg backdrop-blur-sm max-md:w-full max-md:justify-start max-md:gap-0.5 max-md:overflow-x-auto max-md:overscroll-x-contain max-md:px-0.5 max-md:py-0.5 max-md:[scrollbar-width:none] max-md:[&::-webkit-scrollbar]:hidden'
   const cornerCls = 'absolute z-30 h-8 w-8 touch-none rounded-sm border-2 border-sky-400/90 bg-white/85 shadow'
   const placeMenu = (node: ReactNode) => {
     if (!visibleFrame.narrow || typeof document === 'undefined') return node

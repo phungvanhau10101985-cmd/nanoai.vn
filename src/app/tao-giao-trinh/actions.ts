@@ -1825,11 +1825,15 @@ async function buildTeacherReviewItems(userId: string, ids: string[]) {
   const sharedById = new Map(sharedRows.map((row) => [row.id, row]))
   const personal = personalBodiesForUser(reviewRows, userId)
   const { questionBlockMarkdown } = await import('./lib/questions-to-markdown')
-  const items = ids.filter((questionId) => {
-    const mine = reviewRows.filter((row) => row.question_id === questionId)
-    if (pendingQuestionReview(mine, userId, questionId)) return true
-    return !acked.has(questionId)
-  }).map((questionId) => {
+    const items = ids.filter((questionId) => {
+      const mine = reviewRows.filter((row) => row.question_id === questionId)
+      const pending = pendingQuestionReview(mine, userId, questionId)
+      if (pending) {
+        if (pending.authorIsMe || pending.myVote) return false
+        return true
+      }
+      return !acked.has(questionId)
+    }).map((questionId) => {
     const index = ids.indexOf(questionId)
     const meta = sharedById.get(questionId)
     const shared = meta?.content_json

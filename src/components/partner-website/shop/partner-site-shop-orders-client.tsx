@@ -459,6 +459,8 @@ export function PartnerSiteShopOrdersClient({
                       <img src={qr} alt="QR" className="pw-shop-order-qr" />
                       <QrPayOpenBank
                         className="mt-3"
+                        appearance="shop"
+                        buttonLabel={t.depositPayViaBank}
                         qrUrl={qr}
                         amount={o.required_amount}
                         locale={locale}

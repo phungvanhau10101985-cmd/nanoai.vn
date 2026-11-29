@@ -5,7 +5,7 @@ import { markExamTeacher } from '@/lib/exam-teacher-mark'
 
 import React, { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { RotateCcw, LayoutGrid, Square, Sparkles, Edit3, Plus, Save, FileText, FileEdit, History, Maximize2, MonitorPlay, X, ClipboardList, ClipboardCheck, Flag, Presentation, MoreVertical, Trash2, Eye, EyeOff, Keyboard, KeyboardOff, Pause, Play, Target, ChevronLeft, ChevronRight } from 'lucide-react'
+import { RotateCcw, LayoutGrid, Square, Sparkles, Edit3, Plus, Save, FileText, FileEdit, History, Maximize2, MonitorPlay, X, ClipboardList, ClipboardCheck, Flag, Presentation, MoreVertical, Trash2, Eye, EyeOff, Keyboard, KeyboardOff, Pause, Play, Target, ChevronLeft, ChevronRight, Tv } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { canSplitBlockAtQuiz, splitContentWithEmbeds, splitBlockContentAtQuizBoundary, parseQuizData, parseContentEmbeds, ContentEmbed, type EmbedType } from '../components/content-embed'
 import { parseContentToBlocks } from '../lib/curriculum-to-slides'
@@ -21,7 +21,7 @@ import { PresentationControlBar } from '../components/presentation-control-bar'
 import { TeacherPhoneSandTimerPicker } from '../components/teacher-phone-sand-timer-picker'
 import { TeacherPhoneAutoPlayPicker } from '../components/teacher-phone-autoplay-picker'
 import { TeacherPhoneRemoteDialog } from '../components/teacher-phone-remote-dialog'
-import { TeacherWorkspaceNotice } from '../components/teacher-workspace-notice'
+import { StudentDisplayShareDialog, TeacherWorkspaceNotice, FullSlideToggleButton } from '../components/teacher-workspace-notice'
 import { ExpandedImageNav, ExpandedImageStage, expandedGalleryImageUrl, useExpandedImageSwipe } from '../components/expanded-image-nav'
 import { AnswerScanLaunch, scanQuestionsFromSlide } from '@/components/lop/answer-scan-launch'
 import { openDetachedTeacherSlideWindow } from '@/lib/tao-giao-trinh/teacher-slide-window'
@@ -70,7 +70,7 @@ import {
   worksheetAnswerSegmentCount,
 } from '@/app/tao-giao-trinh/lib/worksheet-answer-segments'
 import { getOrCreatePresentationSyncId, getPresentationBroadcastChannelName } from '../lib/presentation-broadcast'
-import { getStudentSlideWindowConfig, isPathMatchingStudentSlideKind, moveWindowToExternalScreen, studentSlideUrlWithSync } from '../lib/student-slide-window'
+import { getStudentSlideWindowConfig, isPathMatchingStudentSlideKind, moveWindowToExternalScreen, shareStudentWindowOnExternalDisplay, studentSlideUrlWithSync } from '../lib/student-slide-window'
 import { TEACHER_SLIDE_WINDOW_TARGET_NAME } from '@/lib/tao-giao-trinh/teacher-slide-window'
 import { QuizPopupDialog } from '../components/quiz-popup-dialog'
 import { getCurriculumById, getSlideProposalsForCurriculum, readLessonAssistantImagesAction, resetPersonalToOriginal, saveSlidesToCurriculum, saveUserCustomizedSlides, saveWorksheetContent } from '../actions'
@@ -1026,6 +1026,7 @@ function sessionCommandReachesOtherTeacher(type: string): boolean {
     type === 'teacher-timer-sync' ||
     type === 'student-curriculum-right-mode' ||
     type === 'student-curriculum-left-pane' ||
+    type === 'presentation-full-slide' ||
     type === 'worksheet-answer-reveal' ||
     type === 'visual-fullscreen-open' ||
     type === 'visual-fullscreen-close' ||
@@ -1181,6 +1182,9 @@ export default function CurriculumViewPage() {
   const [gvWorksheetEditBlockContent, setGvWorksheetEditBlockContent] = useState('')
   const [gvWorksheetEditSaving, setGvWorksheetEditSaving] = useState(false)
   const [leftPanelMode, setLeftPanelMode] = useState<'curriculum' | 'slide' | 'visual' | 'infographic' | 'whiteboard'>('curriculum')
+  const [fullSlide, setFullSlide] = useState(false)
+  const fullSlideRef = useRef(false)
+  fullSlideRef.current = fullSlide
   const leftPanelModeRef = useRef(leftPanelMode)
   leftPanelModeRef.current = leftPanelMode
   const [whiteboardState, setWhiteboardState] = useState<WhiteboardState>(() => emptyWhiteboardState())
@@ -1536,6 +1540,7 @@ export default function CurriculumViewPage() {
   const studentViewWindowRef = useRef<Window | null>(null)
   /** Nút Trình chiếu HS đang chờ cửa sổ học sinh vừa mở lắng nghe tín hiệu fullscreen. */
   const projectorPendingRef = useRef(false)
+  const [studentDisplayShare, setStudentDisplayShare] = useState<'shared' | 'no-display' | null>(null)
   const projectorBusyRef = useRef(false)
   const flushPendingProjectorRef = useRef<(w: Window | null) => void>(() => {})
   const [studentViewOpened, setStudentViewOpened] = useState(false)
@@ -1746,6 +1751,8 @@ export default function CurriculumViewPage() {
   const teacherInfographicOverlayStageRef = useRef<HTMLDivElement | null>(null)
   const teacherInfographicOverlayCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const [infographicDrawStrokesBySlide, setInfographicDrawStrokesBySlide] = useState<Record<number, InfographicDrawStroke[]>>({})
+  const infographicDrawStrokesRef = useRef(infographicDrawStrokesBySlide)
+  infographicDrawStrokesRef.current = infographicDrawStrokesBySlide
   const [infographicDrawTool, setInfographicDrawTool] = useState<InfographicDrawTool>('pen')
   const [infographicDrawBrushPx, setInfographicDrawBrushPx] = useState(4)
   const [infographicDrawColor, setInfographicDrawColor] = useState<string>(INFOGRAPHIC_DRAW_COLORS[0])
@@ -1882,8 +1889,8 @@ export default function CurriculumViewPage() {
   }, [viewportW])
   /** iPhone/iPad: layout chạm. Windows giữ mốc 768 và neo phải. */
   const apple = useAppleSlideShell()
-  /** Dưới 768px: visual phía trên, chữ slide phía dưới. Desktop giữ hai cột. */
-  const narrowTeacherLayout = viewportW < 768 || apple.ios
+  /** Dưới 768px hoặc điện thoại quét mã: visual phía trên, chữ slide phía dưới, có nút Trước/Tiếp. */
+  const narrowTeacherLayout = viewportW < 768 || apple.ios || Boolean(phoneFollowerId)
   const [phoneRemoteOpen, setPhoneRemoteOpen] = useState(false)
   const [phoneSessionId, setPhoneSessionId] = useState<string | null>(null)
   const phoneSessionIdRef = useRef(phoneSessionId)
@@ -2295,11 +2302,12 @@ export default function CurriculumViewPage() {
     const payload = { ...msg, __syncSeq: syncSeqRef.current++ }
     try {
       const w = studentViewWindowRef.current
-      if (w && !w.closed) {
-        w.postMessage(payload, window.location.origin)
-      } else {
-        syncChannelRef.current?.postMessage(payload)
-      }
+      if (w && !w.closed) w.postMessage(payload, window.location.origin)
+    } catch {
+      /* ignore */
+    }
+    try {
+      syncChannelRef.current?.postMessage(payload)
     } catch {
       /* ignore */
     }
@@ -2347,6 +2355,14 @@ export default function CurriculumViewPage() {
   const claimTypingDriver = useCallback(() => {
     typingClaimedRef.current = true
     typingDriverRef.current = true
+  }, [])
+  const toggleFullSlide = useCallback(() => {
+    setFullSlide((current) => {
+      const next = !current
+      fullSlideRef.current = next
+      publishSessionCommandRef.current({ type: 'presentation-full-slide', full: next })
+      return next
+    })
   }, [])
 
   const buildTypingMessage = useCallback((control: boolean, overrides?: {
@@ -2645,7 +2661,9 @@ export default function CurriculumViewPage() {
       const idx = list.findIndex((s) => s.id === stroke.id)
       const nextList = idx >= 0 ? list.map((s, i) => (i === idx ? stroke : s)) : [...list, stroke]
       const limited = limitInfographicStrokeMemory(nextList)
-      return { ...prev, [slideIndex]: limited }
+      const next = { ...prev, [slideIndex]: limited }
+      infographicDrawStrokesRef.current = next
+      return next
     })
   }, [])
 
@@ -2899,9 +2917,38 @@ export default function CurriculumViewPage() {
   const startInfographicDrawing = useCallback((target: 'pane' | 'fullscreen', e: React.PointerEvent<HTMLDivElement>) => {
     if (!activeVisualInfographic) return
     e.preventDefault()
+    e.stopPropagation()
     infographicDrawingRef.current?.removeListeners?.()
-    const point = resolveInfographicDrawPoint(target, e.clientX, e.clientY)
-    if (!point) return
+    infographicDrawingRef.current = {
+      target,
+      strokeId: 'pending',
+      slideIndex: activeInfographicStrokeKey,
+      pointerId: e.pointerId,
+    }
+    const touched = e.currentTarget as HTMLDivElement
+    const touchedImg = touched.querySelector('img') as HTMLImageElement | null
+    const touchedCanvas = touched.querySelector('canvas') as HTMLCanvasElement | null
+    const touchedRect = touchedImg && touchedImg.complete && touchedImg.naturalWidth > 0
+      ? getVisibleImageBounds(touchedImg)
+      : null
+    const fromTouch = touchedRect && touchedRect.width > 0 && touchedRect.height > 0
+      && e.clientX >= touchedRect.left && e.clientX <= touchedRect.left + touchedRect.width
+      && e.clientY >= touchedRect.top && e.clientY <= touchedRect.top + touchedRect.height
+      ? {
+          u: clamp01((e.clientX - touchedRect.left) / touchedRect.width),
+          v: clamp01((e.clientY - touchedRect.top) / touchedRect.height),
+        }
+      : null
+    const point = fromTouch ?? resolveInfographicDrawPoint(target, e.clientX, e.clientY)
+    if (!point) {
+      infographicDrawingRef.current = null
+      return
+    }
+    if (touchedImg && touchedCanvas) {
+      teacherEmbeddedInfographicStageRef.current = touched
+      teacherEmbeddedInfographicImgRef.current = touchedImg
+      teacherEmbeddedInfographicCanvasRef.current = touchedCanvas
+    }
     const strokeId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
     const sizeNorm = infographicBrushSizeNorm(infographicDrawBrushPx)
     const stroke: InfographicDrawStroke = {
@@ -2922,9 +2969,11 @@ export default function CurriculumViewPage() {
       }
     }
     upsertInfographicStroke(activeInfographicStrokeKey, stroke)
+    sendToStudentView({ type: 'mouse-pos', hide: true })
     sendToStudentView({
       type: 'infographic-draw-start',
       slideIndex: activeInfographicStrokeKey,
+      imageUrl: activeVisualInfographic?.imageUrl ?? '',
       stroke,
     })
     const toPoints = (ev: PointerEvent, d: { target: 'pane' | 'fullscreen' }): InfographicDrawPoint[] => {
@@ -2951,6 +3000,7 @@ export default function CurriculumViewPage() {
       sendToStudentView({
         type: 'infographic-draw-points',
         slideIndex: activeInfographicStrokeKey,
+        imageUrl: activeVisualInfographic?.imageUrl ?? '',
         strokeId,
         points: batch,
       })
@@ -2985,6 +3035,7 @@ export default function CurriculumViewPage() {
       sendToStudentView({
         type: 'infographic-draw-end',
         slideIndex: activeInfographicStrokeKey,
+        imageUrl: activeVisualInfographic?.imageUrl ?? '',
         stroke: {
           id: strokeId,
           tool: infographicDrawTool,
@@ -3256,6 +3307,7 @@ export default function CurriculumViewPage() {
     const wireContent = compactedSlides.length > 0 ? '' : content
     const payload = {
       type: 'curriculum-data',
+      fullSlide: fullSlideRef.current,
       content: wireContent,
       topic,
       currentIndex: Math.max(0, Math.min(idx, compactedSlides.length - 1)),
@@ -3295,6 +3347,7 @@ export default function CurriculumViewPage() {
       hasOriginalSlides ? 1 : 0,
       worksheetId ? 1 : 0,
       fastHashText(String(studentCurriculumRemoteMode)),
+      fullSlideRef.current ? 1 : 0,
       fastHashText(String(leftPanelMode)),
       infographicSourceView === 'slide' ? 1 : 0,
       currentVisualShowsInfographic ? 1 : 0,
@@ -4455,6 +4508,21 @@ export default function CurriculumViewPage() {
       if (event.data?.type === 'student-viewer-ready') {
         setStudentViewerReady(true)
         flushPendingProjectorRef.current(studentViewWindowRef.current)
+        sendToStudentViewRef.current({
+          type: 'infographic-draw-sync',
+          strokesBySlide: infographicDrawStrokesRef.current,
+        })
+        return
+      }
+      if (event.data?.fromStudent === true && typeof event.data?.type === 'string' && event.data.type.startsWith('infographic-draw-')) {
+        window.postMessage(event.data, window.location.origin)
+        return
+      }
+      if (event.data?.type === 'presentation-full-slide' && typeof event.data.full === 'boolean') {
+        if (event.data.full === fullSlideRef.current) return
+        fullSlideRef.current = event.data.full
+        setFullSlide(event.data.full)
+        publishSessionCommandRef.current({ type: 'presentation-full-slide', full: event.data.full })
         return
       }
       if (event.data?.type === 'set-auto-play' && typeof event.data?.value === 'boolean') {
@@ -4474,6 +4542,7 @@ export default function CurriculumViewPage() {
       const wireContent = compactedSlides.length > 0 ? '' : content
       channel.postMessage({
         type: 'curriculum-data',
+        fullSlide: fullSlideRef.current,
         content: wireContent,
         topic,
         currentIndex,
@@ -4541,6 +4610,7 @@ export default function CurriculumViewPage() {
         channel.postMessage({ type: 'student-curriculum-left-pane', pane: 'whiteboard' })
         channel.postMessage({ type: 'whiteboard-sync', objects: wb.objects, camera: wb.camera, grid: wb.grid })
       }
+      channel.postMessage({ type: 'presentation-full-slide', full: fullSlideRef.current })
     }
     channel.addEventListener('message', onMessage)
     return () => {
@@ -4914,7 +4984,9 @@ export default function CurriculumViewPage() {
     }
     const sendPointerMove = (e: MouseEvent | PointerEvent) => {
       studentMouseRef.current?.hide()
-      if ((e.target as HTMLElement | null)?.closest?.('[data-teacher-whiteboard]')) return
+      if (infographicDrawingRef.current) return
+      const hit = e.target as HTMLElement | null
+      if (hit?.closest?.('[data-teacher-infographic-draw-pane-stage], [data-teacher-infographic-draw-fullscreen-stage], [data-teacher-whiteboard]')) return
       // Neo chrome (Chuỗi slide / Slide đơn / ctrl-*) chỉ khi chuột thật đang nằm trên đúng ô đó.
       // Trong chuỗi slide, chỗ trống của slide mới nhất không được kéo chuột ảo lên head.
       const pointInClientRect = (x: number, y: number, r: DOMRect) =>
@@ -6083,6 +6155,13 @@ export default function CurriculumViewPage() {
     return targetWin
   }, [sendCurriculumDataToStudent, content, topic, currentIndex, curriculumId, slideMode, personalViewSubMode, hasOriginalSlides, slides, teacherTimerSeconds, teacherTimerRunning, visualFullscreenOpen, teacherExpandedCellIndex, infographicFullscreenOpen, toast, tr, worksheetId, answerRevealProgress, answerTypingEnabled, toStudentSlidePayload, presentationSyncId, studentCurriculumRemoteMode, activeVisualInfographic, lessonInfographic, leftPanelMode, infographicDrawStrokesBySlide, compactSlidesForStudentWire, flushPendingProjector])
 
+  const shareStudentWindowToDisplay = useCallback(async () => {
+    let target = studentViewWindowRef.current
+    if (!target || target.closed) target = openStudentViewNow()
+    const result = await shareStudentWindowOnExternalDisplay(target)
+    setStudentDisplayShare(result)
+  }, [openStudentViewNow])
+
   const reviewLessonKey = curriculumId && activeLessonNo ? `${curriculumId}:${activeLessonNo}` : ''
 
   useEffect(() => {
@@ -6873,6 +6952,10 @@ export default function CurriculumViewPage() {
         }
         setStudentViewerReady(true)
         flushPendingProjectorRef.current(studentViewWindowRef.current)
+        sendToStudentViewRef.current({
+          type: 'infographic-draw-sync',
+          strokesBySlide: infographicDrawStrokesRef.current,
+        })
       }
       if (e.data?.type === 'request-curriculum' && e.source) {
         try {
@@ -6884,6 +6967,7 @@ export default function CurriculumViewPage() {
           src.postMessage(
             {
               type: 'curriculum-data',
+              fullSlide: fullSlideRef.current,
               content: wireContent,
               topic,
               currentIndex,
@@ -6970,7 +7054,7 @@ export default function CurriculumViewPage() {
           }
         }
       }
-      if (e.data?.type === 'infographic-draw-start' && typeof e.data?.slideIndex === 'number' && e.data?.stroke && e.source === studentViewWindowRef.current) {
+      if (e.data?.type === 'infographic-draw-start' && typeof e.data?.slideIndex === 'number' && e.data?.stroke && (e.source === studentViewWindowRef.current || e.data?.fromStudent === true)) {
         const stroke = e.data.stroke as InfographicDrawStroke
         if (stroke && typeof stroke.id === 'string' && Array.isArray(stroke.points)) {
           upsertInfographicStroke(e.data.slideIndex, {
@@ -6980,6 +7064,7 @@ export default function CurriculumViewPage() {
             sizeNorm: typeof stroke.sizeNorm === 'number' ? Math.max(0.001, stroke.sizeNorm) : 0.004,
             points: stroke.points.map((p) => ({ u: clamp01(Number(p.u) || 0), v: clamp01(Number(p.v) || 0) })),
           })
+          if (e.data.fromStudent === true) publishSessionCommandRef.current({ ...e.data, fromStudent: false })
         }
       }
       if (
@@ -6987,31 +7072,48 @@ export default function CurriculumViewPage() {
         typeof e.data?.slideIndex === 'number' &&
         typeof e.data?.strokeId === 'string' &&
         e.data?.point &&
-        e.source === studentViewWindowRef.current
+        (e.source === studentViewWindowRef.current || e.data?.fromStudent === true)
       ) {
         appendInfographicStrokePoint(e.data.slideIndex, e.data.strokeId, {
           u: clamp01(Number(e.data.point.u) || 0),
           v: clamp01(Number(e.data.point.v) || 0),
         })
+        if (e.data.fromStudent === true) publishSessionCommandRef.current({ ...e.data, fromStudent: false })
       }
       if (
         e.data?.type === 'infographic-draw-points' &&
         typeof e.data?.slideIndex === 'number' &&
         typeof e.data?.strokeId === 'string' &&
         Array.isArray(e.data?.points) &&
-        e.source === studentViewWindowRef.current
+        (e.source === studentViewWindowRef.current || e.data?.fromStudent === true)
       ) {
         const points = (e.data.points as Array<{ u?: number; v?: number }>).map((p) => ({
           u: clamp01(Number(p?.u) || 0),
           v: clamp01(Number(p?.v) || 0),
         }))
         appendInfographicStrokePoints(e.data.slideIndex, e.data.strokeId, points)
+        if (e.data.fromStudent === true) publishSessionCommandRef.current({ ...e.data, fromStudent: false })
       }
-      if (e.data?.type === 'infographic-draw-clear' && typeof e.data?.slideIndex === 'number' && e.source === studentViewWindowRef.current) {
+      if (e.data?.type === 'infographic-draw-end' && typeof e.data?.slideIndex === 'number' && e.data?.stroke && (e.source === studentViewWindowRef.current || e.data?.fromStudent === true)) {
+        const stroke = e.data.stroke as InfographicDrawStroke
+        if (stroke && typeof stroke.id === 'string' && Array.isArray(stroke.points)) {
+          upsertInfographicStroke(e.data.slideIndex, {
+            id: stroke.id,
+            tool: stroke.tool === 'eraser' ? 'eraser' : 'pen',
+            color: typeof stroke.color === 'string' ? stroke.color : '#ef4444',
+            sizeNorm: typeof stroke.sizeNorm === 'number' ? Math.max(0.001, stroke.sizeNorm) : 0.004,
+            points: stroke.points.map((p) => ({ u: clamp01(Number(p.u) || 0), v: clamp01(Number(p.v) || 0) })),
+          })
+          if (e.data.fromStudent === true) publishSessionCommandRef.current({ ...e.data, fromStudent: false })
+        }
+      }
+      if (e.data?.type === 'infographic-draw-clear' && typeof e.data?.slideIndex === 'number' && (e.source === studentViewWindowRef.current || e.data?.fromStudent === true)) {
         clearInfographicStrokes(e.data.slideIndex)
+        if (e.data.fromStudent === true) publishSessionCommandRef.current({ ...e.data, fromStudent: false })
       }
-      if (e.data?.type === 'infographic-draw-undo' && typeof e.data?.slideIndex === 'number' && e.source === studentViewWindowRef.current) {
+      if (e.data?.type === 'infographic-draw-undo' && typeof e.data?.slideIndex === 'number' && (e.source === studentViewWindowRef.current || e.data?.fromStudent === true)) {
         undoInfographicStroke(e.data.slideIndex)
+        if (e.data.fromStudent === true) publishSessionCommandRef.current({ ...e.data, fromStudent: false })
       }
       if (e.data?.type === 'infographic-draw-sync' && e.data?.strokesBySlide && e.source === studentViewWindowRef.current) {
         const incoming = e.data.strokesBySlide as Record<string, InfographicDrawStroke[]>
@@ -7066,6 +7168,13 @@ export default function CurriculumViewPage() {
       ) {
         setStudentCurriculumRemoteMode(e.data.mode)
         publishSessionCommandRef.current({ type: 'student-curriculum-right-mode', mode: e.data.mode })
+      }
+      if (e.data?.type === 'presentation-full-slide' && typeof e.data.full === 'boolean' && e.source === studentViewWindowRef.current) {
+        if (e.data.full !== fullSlideRef.current) {
+          fullSlideRef.current = e.data.full
+          setFullSlide(e.data.full)
+          publishSessionCommandRef.current({ type: 'presentation-full-slide', full: e.data.full })
+        }
       }
       if (
         !worksheetId &&
@@ -7542,117 +7651,117 @@ export default function CurriculumViewPage() {
     typableKeys.push(...typableIdx.map((bi) => `${currentIndex}-${bi}`))
     const typingOn = typableKeys.length > 0 && answerTypingEnabled[typableKeys[0]] !== false
     const slidePaused = typableKeys.length > 0 && typableKeys.every((k) => answerTypingPaused[k] === true)
-    const dockBtn = 'flex h-8 shrink-0 items-center whitespace-nowrap rounded-lg border px-1 text-[11px] font-medium'
-    const dockNav = 'flex h-9 w-8 shrink-0 items-center justify-center rounded-lg border border-white/35 bg-white/10 text-white'
+    const dockBtn = 'flex h-8 shrink-0 items-center whitespace-nowrap rounded-lg border px-2 text-[11px] font-medium'
+    const idle = 'border-white/35 bg-white/10 text-white'
+    const on = 'border-amber-400/70 bg-amber-500/25 text-amber-100'
     return (
       <div
-        className="absolute bottom-2 left-1/2 z-40 flex w-[min(100%,720px)] -translate-x-1/2 flex-col gap-1 px-1"
+        data-control="phone-teacher-dock"
+        className="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-slate-800 bg-slate-950 px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex flex-nowrap items-center gap-0.5 rounded-xl border border-white/25 bg-black/75 px-1 py-1.5 text-white shadow-lg backdrop-blur-sm">
-          <div className="flex flex-1 flex-nowrap items-center gap-0.5">
-            <TeacherPhoneAutoPlayPicker
-              running={remoteAutoPlay}
-              intervalSeconds={remoteAutoPlayIntervalMs / 1000}
-              className={cn(dockBtn, remoteAutoPlay ? 'border-amber-400/70 bg-amber-500/25 text-amber-100' : 'border-white/35 bg-white/10 text-white')}
-              onStop={() => {
-                setRemoteAutoPlay(false)
-                sendToStudentView({ type: 'set-auto-play', value: false })
-              }}
-              onStartSeconds={(seconds) => {
-                const ms = seconds * 1000
-                setRemoteAutoPlayIntervalMs(ms)
-                setRemoteAutoPlay(true)
-                sendToStudentView({ type: 'set-auto-play-interval', ms })
-                sendToStudentView({ type: 'set-auto-play', value: true })
-              }}
-              tr={tr}
-            />
+        <TeacherPhoneAutoPlayPicker
+          running={remoteAutoPlay}
+          intervalSeconds={remoteAutoPlayIntervalMs / 1000}
+          className={cn(dockBtn, remoteAutoPlay ? on : idle)}
+          onStop={() => {
+            setRemoteAutoPlay(false)
+            sendToStudentView({ type: 'set-auto-play', value: false })
+          }}
+          onStartSeconds={(seconds) => {
+            const ms = seconds * 1000
+            setRemoteAutoPlayIntervalMs(ms)
+            setRemoteAutoPlay(true)
+            sendToStudentView({ type: 'set-auto-play-interval', ms })
+            sendToStudentView({ type: 'set-auto-play', value: true })
+          }}
+          tr={tr}
+        />
+        <button
+          type="button"
+          className={cn(dockBtn, typingOn ? on : idle)}
+          onClick={() => {
+            const nextOn = !answerTypingSegmentsGloballyEnabled
+            setAnswerTypingSegmentsGloballyEnabled(nextOn)
+            setAnswerTypingPaused({})
+            publishTypingState(true, { typingOn: nextOn, paused: {} })
+          }}
+        >
+          {typingOn ? tr('Tắt gõ', 'Typing off', '关打字', 'OFF', '끔') : tr('Bật gõ', 'Typing on', '开打字', 'ON', '켬')}
+        </button>
+        <button
+          type="button"
+          disabled={!typingOn}
+          className={cn(dockBtn, idle, 'disabled:opacity-40')}
+          onClick={() => {
+            const nextPaused = !slidePaused
+            const n: Record<string, boolean> = { ...answerTypingPaused }
+            for (const k of typableKeys) {
+              if (nextPaused) n[k] = true
+              else delete n[k]
+            }
+            setAnswerTypingPaused(n)
+            publishTypingState(true, { paused: n })
+          }}
+        >
+          {slidePaused ? tr('Gõ tiếp', 'Resume', '继续', '再開', '재개') : tr('Tạm dừng', 'Pause', '暂停', '停止', '일시정지')}
+        </button>
+        {!worksheetId ? (
+          studentCurriculumRemoteMode === 'markdown-all' ? (
             <button
               type="button"
-              className={cn(dockBtn, typingOn ? 'border-amber-400/70 bg-amber-500/25 text-amber-100' : 'border-white/35 bg-white/10 text-white')}
+              data-pointer-sync-id="student-mode-single-slide"
+              className={cn(dockBtn, idle)}
               onClick={() => {
-                const nextOn = !answerTypingSegmentsGloballyEnabled
-                setAnswerTypingSegmentsGloballyEnabled(nextOn)
-                setAnswerTypingPaused({})
-                publishTypingState(true, { typingOn: nextOn, paused: {} })
+                setStudentCurriculumRemoteMode('single-slide')
+                publishSessionCommand({ type: 'student-curriculum-right-mode', mode: 'single-slide' })
               }}
             >
-              {typingOn ? tr('Tắt gõ', 'Typing off', '关打字', 'OFF', '끔') : tr('Bật gõ', 'Typing on', '开打字', 'ON', '켬')}
+              {tr('Slide đơn', 'Single', '单张', '1枚', '한 장')}
             </button>
+          ) : (
             <button
               type="button"
-              disabled={!typingOn}
-              className={cn(dockBtn, 'border-white/35 bg-white/10 text-white disabled:opacity-40')}
+              data-pointer-sync-id="student-mode-markdown-all"
+              className={cn(dockBtn, idle)}
               onClick={() => {
-                const nextPaused = !slidePaused
-                const n: Record<string, boolean> = { ...answerTypingPaused }
-                for (const k of typableKeys) {
-                  if (nextPaused) n[k] = true
-                  else delete n[k]
-                }
-                setAnswerTypingPaused(n)
-                publishTypingState(true, { paused: n })
+                setStudentCurriculumRemoteMode('markdown-all')
+                publishSessionCommand({ type: 'student-curriculum-right-mode', mode: 'markdown-all' })
               }}
             >
-              {slidePaused ? tr('Gõ tiếp', 'Resume', '继续', '再開', '재개') : tr('Tạm dừng', 'Pause', '暂停', '停止', '일시정지')}
+              {tr('Chuỗi slide', 'Sequence', '连续', '連続', '연속')}
             </button>
-            {studentCurriculumRemoteMode === 'markdown-all' ? (
-              <button
-                type="button"
-                data-pointer-sync-id="student-mode-single-slide"
-                className={cn(dockBtn, 'border-white/35 bg-white/10 text-white')}
-                onClick={() => {
-                  setStudentCurriculumRemoteMode('single-slide')
-                  publishSessionCommand({ type: 'student-curriculum-right-mode', mode: 'single-slide' })
-                }}
-              >
-                {tr('Slide đơn', 'Single', '单张', '1枚', '한 장')}
-              </button>
-            ) : (
-              <button
-                type="button"
-                data-pointer-sync-id="student-mode-markdown-all"
-                className={cn(dockBtn, 'border-white/35 bg-white/10 text-white')}
-                onClick={() => {
-                  setStudentCurriculumRemoteMode('markdown-all')
-                  publishSessionCommand({ type: 'student-curriculum-right-mode', mode: 'markdown-all' })
-                }}
-              >
-                {tr('Chuỗi slide', 'Sequence', '连续', '連続', '연속')}
-              </button>
-            )}
-          </div>
-          <div className="ml-auto flex shrink-0 items-center gap-0.5">
-            {phoneFollowerId ? (
-              <button
-                type="button"
-                aria-pressed={desktopImageOpen}
-                className={cn(dockBtn, 'shrink-0', desktopImageOpen ? 'border-amber-400/70 bg-amber-500/25 text-amber-100' : 'border-white/35 bg-white/10 text-white')}
-                onClick={() => {
-                  const nextOpen = !desktopImageOpen
-                  setDesktopImageOpen(nextOpen)
-                  claimTypingDriver()
-                  const reveal = { ...answerRevealProgressRef.current }
-                  if (nextOpen) {
-                    publishSessionCommand({ type: 'infographic-fullscreen-close' })
-                    publishSessionCommand({ type: 'presentation-mode', mode: 'slide-interaction' })
-                    publishSessionCommand({ type: 'visual-fullscreen-open', worksheetAnswerReveal: reveal })
-                  } else {
-                    publishSessionCommand({ type: 'visual-fullscreen-close', worksheetAnswerReveal: reveal })
-                  }
-                }}
-              >
-                {desktopImageOpen
-                  ? tr('Đóng ảnh', 'Close image', '关闭图片', '画像を閉じる', '이미지 닫기')
-                  : tr('Mở ảnh', 'Open image', '打开图片', '画像を開く', '이미지 열기')}
-              </button>
-            ) : null}
-            <button type="button" className={dockNav} disabled={beatAtStart} onClick={() => sendSlideControl('slide-prev')}><ChevronLeft className="h-5 w-5" /></button>
-            <button type="button" className={dockNav} disabled={beatAtEnd} onClick={() => sendSlideControl('slide-next')}><ChevronRight className="h-5 w-5" /></button>
-          </div>
-        </div>
+          )
+        ) : null}
+        <FullSlideToggleButton
+          full={fullSlide}
+          onClick={toggleFullSlide}
+          tr={tr}
+          className={cn(dockBtn, fullSlide ? on : idle)}
+        />
+        <button
+          type="button"
+          aria-pressed={desktopImageOpen}
+          className={cn(dockBtn, desktopImageOpen ? on : idle)}
+          onClick={() => {
+            const nextOpen = !desktopImageOpen
+            setDesktopImageOpen(nextOpen)
+            claimTypingDriver()
+            const reveal = { ...answerRevealProgressRef.current }
+            if (nextOpen) {
+              publishSessionCommand({ type: 'infographic-fullscreen-close' })
+              publishSessionCommand({ type: 'presentation-mode', mode: 'slide-interaction' })
+              publishSessionCommand({ type: 'visual-fullscreen-open', worksheetAnswerReveal: reveal })
+            } else {
+              publishSessionCommand({ type: 'visual-fullscreen-close', worksheetAnswerReveal: reveal })
+            }
+          }}
+        >
+          {desktopImageOpen
+            ? tr('Đóng ảnh', 'Close image', '关闭图片', '画像を閉じる', '이미지 닫기')
+            : tr('Mở ảnh', 'Open image', '打开图片', '画像を開く', '이미지 열기')}
+        </button>
       </div>
     )
   }
@@ -7685,6 +7794,12 @@ export default function CurriculumViewPage() {
       grid,
       draft: whiteboardStateRef.current.draft,
     })
+    sendToStudentViewRef.current({
+      type: 'whiteboard-sync',
+      objects,
+      camera,
+      grid,
+    })
   }
   const markWhiteboardLinkReady = () => {
     if (whiteboardLinkReadyRef.current) return
@@ -7716,6 +7831,7 @@ export default function CurriculumViewPage() {
     studentCurriculumRightMode: studentCurriculumRemoteMode,
     infographicSourceView,
     leftPanelMode,
+    fullSlide,
     whiteboard: {
       objects: whiteboardState.objects,
       camera: whiteboardState.camera,
@@ -7930,6 +8046,9 @@ export default function CurriculumViewPage() {
         setLeftPanelMode(nextPanel)
       }
       relayStudent()
+    } else if (type === 'presentation-full-slide') {
+      setFullSlide(msg.full === true)
+      relayStudent()
     } else if (type === 'visual-fullscreen-open') {
       setDesktopImageOpen(true)
       if (phoneFollowerIdRef.current) return
@@ -8009,6 +8128,13 @@ export default function CurriculumViewPage() {
         upsertInfographicStroke(msg.slideIndex, stroke)
       }
       relayStudent()
+      queueMicrotask(() => {
+        deliverStudentWindow({
+          type: 'infographic-draw-sync',
+          strokesBySlide: infographicDrawStrokesRef.current,
+          imageUrl: typeof msg.imageUrl === 'string' ? msg.imageUrl : '',
+        })
+      })
     } else if (type === 'infographic-draw-sync' && msg.strokesBySlide && typeof msg.strokesBySlide === 'object') {
       const incoming = msg.strokesBySlide as Record<string, InfographicDrawStroke[]>
       const normalized: Record<number, InfographicDrawStroke[]> = {}
@@ -8054,7 +8180,10 @@ export default function CurriculumViewPage() {
           }
         }
       }
-      if (type === 'whiteboard-sync' && whiteboardDirtyRef.current) return
+      if (type === 'whiteboard-sync' && whiteboardDirtyRef.current) {
+        relayStudent()
+        return
+      }
       whiteboardRemoteApplyRef.current = true
       const next = applyRemoteWhiteboard(whiteboardStateRef.current, msg)
       if (!whiteboardDirtyRef.current) {
@@ -8069,7 +8198,17 @@ export default function CurriculumViewPage() {
         }
       }
       commitWhiteboardRef.current(next)
+      const board = whiteboardStateRef.current
       relayStudent()
+      if (type !== 'whiteboard-draft' && type !== 'whiteboard-camera') {
+        deliverStudentWindow({
+          type: 'whiteboard-sync',
+          objects: board.objects,
+          camera: board.camera,
+          grid: board.grid,
+        })
+        deliverStudentWindow({ type: 'student-curriculum-left-pane', pane: 'whiteboard' })
+      }
     } else {
       relayStudent()
     }
@@ -8312,14 +8451,18 @@ export default function CurriculumViewPage() {
         const restMsgs: Record<string, unknown>[] = []
         for (const msg of fresh) {
           const freshType = typeof msg.type === 'string' ? msg.type : ''
-          if (isWhiteboardWireType(freshType) || freshType === 'whiteboard-sim') boardMsgs.push(msg)
+          const liveDraw = isWhiteboardWireType(freshType)
+            || freshType === 'whiteboard-sim'
+            || freshType.startsWith('infographic-draw-')
+            || freshType === 'student-curriculum-left-pane'
+            || freshType === 'presentation-full-slide'
+          if (liveDraw) boardMsgs.push(msg)
           else restMsgs.push(msg)
         }
         for (const msg of boardMsgs) applyPhoneCommandRef.current(msg)
         if (priming) {
           for (const msg of restMsgs) rememberHostCommand(msg)
           if (lastSlide) primedSlide = lastSlide
-          if (list.length >= 40) return
           priming = false
           for (const msg of primedState.values()) applyPhoneCommandRef.current(msg)
           if (primedSlide) applyPhoneCommandRef.current(primedSlide)
@@ -8461,6 +8604,10 @@ export default function CurriculumViewPage() {
               layoutPaneRef.current = true
               setLeftPanelMode(snap.leftPanelMode)
             }
+          }
+          if (typeof snap.fullSlide === 'boolean' && snap.fullSlide !== fullSlideRef.current) {
+            fullSlideRef.current = snap.fullSlide
+            setFullSlide(snap.fullSlide)
           }
           const incomingBoardGen = typeof body.whiteboardGen === 'number' ? body.whiteboardGen : whiteboardGen
           if (incomingBoardGen > seenWhiteboardGenRef.current) {
@@ -8650,6 +8797,7 @@ export default function CurriculumViewPage() {
         if (snap.leftPanelMode !== leftPanelMode) layoutPaneRef.current = true
         setLeftPanelMode(snap.leftPanelMode)
       }
+      if (typeof snap.fullSlide === 'boolean') setFullSlide(snap.fullSlide)
       if (typeof snap.remoteAutoPlay === 'boolean') setRemoteAutoPlay(snap.remoteAutoPlay)
       if (typeof snap.remoteAutoPlayIntervalMs === 'number' && snap.remoteAutoPlayIntervalMs >= 1000) {
         setRemoteAutoPlayIntervalMs(snap.remoteAutoPlayIntervalMs)
@@ -8754,7 +8902,7 @@ export default function CurriculumViewPage() {
   const quizPopupSlideIndex = quizFocusSlideIndex ?? currentIndex
 
   return (
-    <div key={apple.ios ? 'apple-ios' : apple.mac ? 'apple-mac' : 'win'} {...apple.shellProps} className={cn('fixed inset-0 z-50 flex h-screen w-screen flex-col items-stretch overflow-x-hidden bg-slate-950 text-white', narrowTeacherLayout || apple.mac ? 'overflow-hidden' : 'overflow-y-auto')}>
+    <div key={apple.ios ? 'apple-ios' : apple.mac ? 'apple-mac' : 'win'} {...apple.shellProps} className={cn('fixed inset-0 z-50 flex w-screen flex-col items-stretch overflow-x-hidden bg-slate-950 text-white', narrowTeacherLayout ? '!bottom-auto !h-dvh !max-h-dvh overflow-hidden' : 'h-screen', !narrowTeacherLayout && (apple.mac ? 'overflow-hidden' : 'overflow-y-auto'))}>
       {enterClass && (slides.length === 0 || lessonSlidesPending) ? (
         <div className="absolute inset-0 z-[80] flex items-center justify-center bg-slate-950 px-6 text-center">
           <div>
@@ -8921,6 +9069,7 @@ export default function CurriculumViewPage() {
           onSlideViewModeChange={(m) => setSlideViewMode(m)}
           onOpenStudentView={!phoneFollowerId && slides.length > 0 ? openStudentView : undefined}
           onPhoneControl={!phoneFollowerId && studentViewerReady ? () => setPhoneRemoteOpen(true) : undefined}
+          onShareStudentDisplay={() => { void shareStudentWindowToDisplay() }}
           hideIndex
           hideInsert
           hideTeacherLeftButtons
@@ -9150,10 +9299,14 @@ export default function CurriculumViewPage() {
             className={cn(
               'min-w-0 flex flex-col overflow-hidden isolate bg-slate-900/20 border-slate-700/60',
               narrowTeacherLayout
-                ? 'w-full min-h-0 flex-1 basis-0 border-b border-r-0'
+                ? cn(
+                    'w-full border-b border-r-0',
+                    leftPanelMode === 'whiteboard' ? 'min-h-0 basis-0 flex-[1.25]' : 'h-auto shrink-0',
+                    fullSlide && 'hidden',
+                  )
                 : 'shrink-0 border-r',
               /* Luôn 50% — không đổi 45%/50% theo tab (nguyên nhân cụm Giáo trình|Infographic|Visual bị nhảy) */
-              !narrowTeacherLayout && 'w-1/2'
+              !narrowTeacherLayout && (fullSlide ? 'hidden' : 'w-1/2')
             )}
           >
             {/* Cùng chiều cao với header cột phải (md:h-14). w-full + min-w-0: nội dung markdown không làm giãn cột và đẩy cụm tab. */}
@@ -9279,7 +9432,7 @@ export default function CurriculumViewPage() {
                       tr={tr}
                     />
                   </div>
-                  {narrowTeacherLayout && !worksheetId && slides.length > 0 ? (
+                  {false ? (
                     <div
                       className="flex shrink-0 flex-wrap items-center gap-1 border-t border-slate-700 bg-slate-950 px-2 py-1.5"
                       onPointerDown={(e) => e.stopPropagation()}
@@ -9296,7 +9449,6 @@ export default function CurriculumViewPage() {
                         const typingOn = typableKeys.length > 0 && answerTypingEnabled[typableKeys[0]] !== false
                         const slidePaused = typableKeys.length > 0 && typableKeys.every((k) => answerTypingPaused[k] === true)
                         const dockBtn = 'flex h-8 shrink-0 items-center rounded-lg border px-2 text-[11px] font-medium'
-                        const dockIcon = 'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/25 bg-white/10 text-white disabled:opacity-35'
                         return (
                           <>
                             <TeacherPhoneAutoPlayPicker
@@ -9370,10 +9522,36 @@ export default function CurriculumViewPage() {
                                 {tr('Chuỗi slide', 'Sequence', '连续', '連続', '연속')}
                               </button>
                             )}
-                            <span className="ml-auto flex shrink-0 items-center gap-1">
-                              <button type="button" className={dockIcon} disabled={beatAtStart} onClick={() => sendSlideControl('slide-prev')}><ChevronLeft className="h-4 w-4" /></button>
-                              <button type="button" className={dockIcon} disabled={beatAtEnd} onClick={() => sendSlideControl('slide-next')}><ChevronRight className="h-4 w-4" /></button>
-                            </span>
+                            <FullSlideToggleButton
+                              full={fullSlide}
+                              onClick={toggleFullSlide}
+                              tr={tr}
+                              className={cn(dockBtn, 'border-white/25 bg-white/10 text-white')}
+                            />
+                            {phoneFollowerId ? (
+                              <button
+                                type="button"
+                                aria-pressed={desktopImageOpen}
+                                className={cn(dockBtn, desktopImageOpen ? 'border-amber-400/70 bg-amber-500/25 text-amber-100' : 'border-white/25 bg-white/10 text-white')}
+                                onClick={() => {
+                                  const nextOpen = !desktopImageOpen
+                                  setDesktopImageOpen(nextOpen)
+                                  claimTypingDriver()
+                                  const reveal = { ...answerRevealProgressRef.current }
+                                  if (nextOpen) {
+                                    publishSessionCommand({ type: 'infographic-fullscreen-close' })
+                                    publishSessionCommand({ type: 'presentation-mode', mode: 'slide-interaction' })
+                                    publishSessionCommand({ type: 'visual-fullscreen-open', worksheetAnswerReveal: reveal })
+                                  } else {
+                                    publishSessionCommand({ type: 'visual-fullscreen-close', worksheetAnswerReveal: reveal })
+                                  }
+                                }}
+                              >
+                                {desktopImageOpen
+                                  ? tr('Đóng ảnh', 'Close image', '关闭图片', '画像を閉じる', '이미지 닫기')
+                                  : tr('Mở ảnh', 'Open image', '打开图片', '画像を開く', '이미지 열기')}
+                              </button>
+                            ) : null}
                           </>
                         )
                       })()}
@@ -9548,15 +9726,16 @@ export default function CurriculumViewPage() {
                           </div>
                         </div>
                       )}
-                      <div ref={teacherVisualDrawRootRef} className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-                      <div className="relative min-h-0 flex-1 overflow-hidden">
-                      {renderPhoneTeacherControlBar()}
-                      <div ref={teacherEmbeddedVisualFrameRef} className={cn('absolute inset-0 min-h-0', narrowTeacherLayout ? 'px-2 pb-16 pt-2' : '', layout === 1 ? 'flex flex-col' : gridClass)}>
+                      <div ref={teacherVisualDrawRootRef} className={cn('relative flex min-h-0 flex-col overflow-hidden', narrowTeacherLayout && leftPanelMode !== 'whiteboard' ? 'shrink-0' : 'flex-1')}>
+                      <div className={cn('relative min-h-0', narrowTeacherLayout && leftPanelMode !== 'whiteboard' ? 'shrink-0' : 'flex-1 overflow-hidden')}>
+                      <div ref={teacherEmbeddedVisualFrameRef} className={cn('min-h-0', narrowTeacherLayout && leftPanelMode !== 'whiteboard' ? 'relative w-full' : 'absolute inset-0', layout === 1 ? 'flex flex-col' : gridClass)}>
                         {layout === 1 ? (
-                          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-black/30">
+                          <div className={cn('relative flex min-h-0 flex-col overflow-hidden bg-black/30', narrowTeacherLayout ? 'shrink-0' : 'flex-1')}>
+                            {narrowTeacherLayout ? null : (
                             <span className="absolute top-1 left-1 z-10 px-1.5 py-0.5 rounded bg-black/60 text-white text-xs font-mono">
                               {visualCellLabel(1)}
                             </span>
+                            )}
                             {cells[0]?.visualEmbed ? (
                               (() => {
                                 const embeds = parseContentEmbeds(cells[0].visualEmbed)
@@ -9572,10 +9751,10 @@ export default function CurriculumViewPage() {
                               })()
                             ) : cells[0]?.imageUrl ? (
                               visualImageIsCurriculumInfographic(cells[0].imageUrl, activeVisualInfographic) ? (
-                                <div className="flex min-h-0 w-full flex-1 flex-col">
+                                <div className={cn('flex w-full flex-col', narrowTeacherLayout ? 'shrink-0' : 'min-h-0 flex-1')}>
                                 <div
                                   data-teacher-infographic-draw-pane-stage
-                                  className="relative min-h-0 w-full flex-1 touch-none"
+                                  className={cn('relative w-full touch-none', narrowTeacherLayout ? 'h-auto' : 'min-h-0 flex-1')}
                                   onPointerDown={(e) => {
                                     const stage = e.currentTarget as HTMLDivElement
                                     const img = stage.querySelector('img') as HTMLImageElement | null
@@ -9594,16 +9773,16 @@ export default function CurriculumViewPage() {
                                     alt=""
                                     draggable={false}
                                     onDragStart={(ev) => ev.preventDefault()}
-                                    className="absolute inset-0 h-full w-full select-none object-contain"
+                                    className={cn('select-none', narrowTeacherLayout ? 'relative block h-auto w-full' : 'absolute inset-0 h-full w-full object-contain')}
                                     referrerPolicy="no-referrer"
                                   />
                                   <canvas data-teacher-infographic-draw-pane-canvas className="pointer-events-none absolute" aria-hidden />
                                 </div>
                                 </div>
                               ) : (
-                                <div className="flex h-full min-h-0 w-full items-center justify-center">
+                                <div className="flex h-auto min-h-0 w-full items-center justify-center">
                                   {/* eslint-disable-next-line @next/next/no-img-element -- slide visual imageUrl is dynamic/remote */}
-                                  <img src={cells[0].imageUrl} alt="" className="max-h-full max-w-full object-contain" referrerPolicy="no-referrer" />
+                                  <img src={cells[0].imageUrl} alt="" className={cn('object-contain', narrowTeacherLayout ? 'h-auto max-h-[46dvh] w-full' : 'max-h-full max-w-full')} referrerPolicy="no-referrer" />
                                 </div>
                               )
                             ) : (
@@ -9996,7 +10175,9 @@ export default function CurriculumViewPage() {
               'min-w-0 flex flex-col overflow-hidden isolate',
               narrowTeacherLayout
                 ? 'w-full min-h-0 flex-1 basis-0'
-                : 'w-1/2 shrink-0'
+                : fullSlide
+                  ? 'w-full shrink-0'
+                  : 'w-1/2 shrink-0'
             )}
           >
             <div className={narrowTeacherLayout ? 'hidden' : 'flex h-12 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-slate-700/60 bg-slate-900/30 px-3 text-xs font-medium uppercase tracking-wider text-slate-400 md:h-14 md:px-4'}>
@@ -10053,11 +10234,17 @@ export default function CurriculumViewPage() {
                     </button>
                   </div>
                 ) : null}
-                <span className={cn('min-w-0 truncate', narrowTeacherLayout && 'hidden')}>
-                  {slideViewMode === 'single'
-                    ? tr('Slide đang hiển thị', 'Current slide', '当前幻灯片', '表示中のスライド', '표시 중 슬라이드')
-                    : tr('3 slide: trước · hiện tại · sau', '3 slides: prev · current · next', '3张: 前·当前·后', '3枚: 前·現在·次', '3장: 이전·현재·다음')}
-                </span>
+                <FullSlideToggleButton
+                  full={fullSlide}
+                  onClick={toggleFullSlide}
+                  tr={tr}
+                  className={cn(
+                    'flex h-8 shrink-0 items-center rounded-lg border px-2.5 text-xs font-medium normal-case tracking-normal md:h-9 md:px-3',
+                    fullSlide
+                      ? 'border-sky-400/80 bg-sky-500/25 text-sky-100'
+                      : 'border-slate-500/80 bg-slate-800/70 text-slate-100'
+                  )}
+                />
               </div>
               <div data-control="slide-mode-xem-hoc-sinh" className="flex shrink-0 overflow-hidden rounded-lg border border-slate-600/80 bg-slate-800/50">
                 {narrowTeacherLayout ? null : (
@@ -10141,7 +10328,7 @@ export default function CurriculumViewPage() {
                             <button type="button" onClick={() => setEditingTitle(null)} className="text-xs text-slate-400 hover:text-slate-300 px-2 py-1.5">{tr('Hủy', 'Cancel', '取消', 'キャンセル', '취소')}</button>
                           </div>
                         ) : (
-                          <div className="flex shrink-0 flex-wrap items-center gap-2">
+                          <div className={cn('flex shrink-0 flex-wrap items-center gap-2', narrowTeacherLayout && 'hidden')}>
                                 {(curriculumId || worksheetId) && ((slideMode === 'personal' && personalViewSubMode === 'current') || slideMode === 'shared' || slideMode === 'original') && (currentIndex > 0 || currentIndex < slides.length - 1) && (
                                   <button
                                     type="button"
@@ -11180,10 +11367,28 @@ export default function CurriculumViewPage() {
         </div>
         </div>
       )}
+      {renderPhoneTeacherControlBar()}
       {narrowTeacherLayout && content ? (
-        <div className="flex shrink-0 items-center gap-2 border-t border-slate-700 bg-slate-950 px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        <div className="flex shrink-0 items-center gap-2 border-t border-slate-700 bg-slate-950 px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           <button
             type="button"
+            data-control="len-tivi"
+            onClick={() => { void shareStudentWindowToDisplay() }}
+            className="flex h-11 min-w-0 shrink items-center justify-center gap-1 rounded-xl bg-violet-600 px-2.5 text-sm font-semibold text-white"
+            title={tr(
+              'Chia sẻ đúng cửa sổ học sinh lên tivi hoặc máy chiếu. Không chia sẻ cửa sổ khác.',
+              'Share only the student window to a TV or projector. No other window is shared.',
+              '只把学生窗口分享到电视或投影仪，不分享其他窗口。',
+              '生徒のウィンドウだけをテレビまたはプロジェクターに共有します。他のウィンドウは共有しません。',
+              '학생 창만 TV나 프로젝터로 공유합니다. 다른 창은 공유하지 않습니다.'
+            )}
+          >
+            <Tv className="h-4 w-4 shrink-0" />
+            <span className="truncate">{tr('Lên tivi', 'To TV', '投到电视', 'テレビへ', 'TV로')}</span>
+          </button>
+          <button
+            type="button"
+            data-control="prev"
             onClick={() => sendSlideControl('slide-prev')}
             disabled={beatAtStart}
             className="flex h-11 shrink-0 items-center justify-center gap-1 rounded-xl bg-amber-400 px-3 text-sm font-semibold text-slate-900 disabled:opacity-35"
@@ -11204,6 +11409,7 @@ export default function CurriculumViewPage() {
           </div>
           <button
             type="button"
+            data-control="next"
             onClick={() => sendSlideControl('slide-next')}
             disabled={beatAtEnd}
             className="flex h-11 shrink-0 items-center justify-center gap-1 rounded-xl bg-amber-400 px-3 text-sm font-semibold text-slate-900 disabled:opacity-35"
@@ -11622,6 +11828,11 @@ export default function CurriculumViewPage() {
         tr={tr}
       />
       <Toaster />
+      <StudentDisplayShareDialog
+        result={studentDisplayShare}
+        onClose={() => setStudentDisplayShare(null)}
+        tr={tr}
+      />
       <TeacherWorkspaceNotice
         ready={!phoneFollowerId && !narrowTeacherLayout && !!content && slides.length > 0}
         onOpenStudent={() => {

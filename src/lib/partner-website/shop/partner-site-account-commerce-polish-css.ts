@@ -102,7 +102,7 @@ export const PW_SHOP_ACCOUNT_COMMERCE_POLISH_CSS = `
 
 .pw-shop-deposit{overflow:hidden}
 .pw-shop-deposit-qr{background:linear-gradient(180deg,color-mix(in srgb,var(--pw-primary) 8%,#fff),#fff)}
-.pw-shop-deposit-qr img{box-shadow:0 10px 28px rgba(15,23,42,.1);border:8px solid #fff}
+.pw-shop-deposit-qr > img{box-shadow:0 10px 28px rgba(15,23,42,.1);border:8px solid #fff}
 .pw-shop-deposit-box{transition:border-color .15s ease,box-shadow .15s ease}
 .pw-shop-deposit-success-head .mark{box-shadow:0 8px 18px rgba(15,23,42,.12)}
 .pw-shop-deposit-center .pw-shop-deposit-spin{width:22px;height:22px;border-width:2.5px}

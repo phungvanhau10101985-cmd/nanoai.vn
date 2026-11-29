@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { NanoAISlideViewer } from './nano-ai-slide-viewer'
 import type { AISlideData } from '../lib/curriculum-to-slides'
 import { getWebLocale, tr, useOpenerFullscreenOnMount } from './xem-slide-student-ui-locale'
@@ -31,7 +31,25 @@ export default function XemSlideStudentWorksheetClient() {
     document.title = titlesWorksheet[locale] ?? titlesWorksheet.vi
   }, [locale])
 
-  if (!data || data.slides.length === 0) {
+  const sourceSlides = data?.slides
+  const aiSlides = useMemo<AISlideData[]>(() => (sourceSlides ?? []).map((s) => ({
+    title: s.title ?? '',
+    blocks: (s.blocks ?? []).map((b) => ({
+      ...(b as object),
+      header: (b as { header?: string }).header ?? '',
+      content: (b as { content?: string }).content ?? '',
+    })),
+    imageUrl: s.imageUrl,
+    visualEmbed: s.visualEmbed,
+    visualLayout: s.visualLayout,
+    visualCells: s.visualCells,
+    visualInput1: s.visualInput1,
+    visualInput2: s.visualInput2,
+    visualInput3: s.visualInput3,
+    visualInput4: s.visualInput4,
+  })), [sourceSlides])
+
+  if (!data || aiSlides.length === 0) {
     return (
       <div className="min-h-screen bg-slate-900 text-white flex items-center justify-center px-4 py-8">
         <p className="text-slate-400 text-center text-sm sm:text-base max-w-md">
@@ -47,23 +65,6 @@ export default function XemSlideStudentWorksheetClient() {
       </div>
     )
   }
-
-  const aiSlides: AISlideData[] = data.slides.map((s) => ({
-    title: s.title ?? '',
-    blocks: (s.blocks ?? []).map((b) => ({
-      ...(b as object),
-      header: (b as { header?: string }).header ?? '',
-      content: (b as { content?: string }).content ?? '',
-    })),
-    imageUrl: s.imageUrl,
-    visualEmbed: s.visualEmbed,
-    visualLayout: s.visualLayout,
-    visualCells: s.visualCells,
-    visualInput1: s.visualInput1,
-    visualInput2: s.visualInput2,
-    visualInput3: s.visualInput3,
-    visualInput4: s.visualInput4,
-  }))
 
   return (
     <NanoAISlideViewer
@@ -85,6 +86,7 @@ export default function XemSlideStudentWorksheetClient() {
       presentationBroadcastSyncId={presentationBroadcastSyncId}
       syncedStudentCurriculumRightMode={null}
       syncedStudentCurriculumLeftPane={data.teacherSlideLeftPane ?? null}
+      syncedFullSlide={typeof data.fullSlide === 'boolean' ? data.fullSlide : null}
     />
   )
 }

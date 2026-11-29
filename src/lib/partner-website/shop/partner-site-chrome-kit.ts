@@ -35,6 +35,7 @@ import {
   VISUAL_EDITOR_CHROME_WIDGET_PICKER_KINDS,
   type VisualEditorChromeWidgetKind,
 } from '@/lib/partner-website/visual-editor/chrome-widgets'
+import { repairChromeGlyphPathsInHtml } from '@/lib/partner-website/visual-editor/chrome-widget-icons'
 import { PW_SCENE_MAX_INDEX, pwSceneZ } from '@/lib/partner-website/visual-editor/pw-scene'
 import { stampChromeLogoOffsetInHtml } from '@/lib/partner-website/shop/header-logo-offset'
 import { ensureMobileHeadBackInHtml } from '@/lib/partner-website/shop/mobile-header-back'
@@ -2267,7 +2268,7 @@ export function ensurePartnerSiteChromeKitInHtml(
   if (chatUrl) out = applyChatIconLogoToHtml(out, chatUrl)
   else if (shopLogo) out = applyChatIconLogoToHtml(out, shopLogo)
   if (shopLogo && shopLogo !== chatUrl) out = stampChatLogoFallbackInHtml(out, shopLogo)
-  return out
+  return repairChromeGlyphPathsInHtml(out)
 }
 
 const FLOAT_KIT_HOST_RE =

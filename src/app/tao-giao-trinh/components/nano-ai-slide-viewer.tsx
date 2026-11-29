@@ -3,7 +3,7 @@
 
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { X, ArrowRight, TrendingUp, CalendarCheck, Lightbulb, BookOpen, Target, ClipboardList, Maximize2, MonitorPlay, Timer, Link2, Copy, ExternalLink, FileText, Square, ChevronLeft, ChevronRight } from 'lucide-react'
+import { X, ArrowRight, TrendingUp, CalendarCheck, Lightbulb, BookOpen, Target, ClipboardList, Maximize2, MonitorPlay, Timer, Link2, Copy, ExternalLink, FileText, Square, ChevronLeft, ChevronRight, Tv } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -22,6 +22,7 @@ import { WorksheetBlockContentWithEmbeds } from './worksheet-block-content-with-
 import { EmbedInsertDialog } from './embed-insert-dialog'
 import { PresentationControlBar } from './presentation-control-bar'
 import { TeacherPhoneRemoteDialog } from './teacher-phone-remote-dialog'
+import { StudentDisplayShareDialog, StudentReturnCursorGuide, TeacherWorkspaceNotice, FullSlideToggleButton } from './teacher-workspace-notice'
 import { ExpandedImageNav, ExpandedImageStage, expandedGalleryImageUrl, useExpandedImageSwipe } from './expanded-image-nav'
 import { pickChainImageSlideIndex, resolveStudentImageSlideIndex } from './student-chain-image-index'
 import {
@@ -50,7 +51,7 @@ import {
   visualImageIsCurriculumInfographic,
 } from '../lib/default-visual-image'
 import { getOrCreatePresentationSyncId, getPresentationBroadcastChannelName, LEGACY_PRESENTATION_BROADCAST_CHANNEL } from '../lib/presentation-broadcast'
-import { getStudentSlideWindowConfig, isPathMatchingStudentSlideKind, moveWindowToExternalScreen, studentSlideUrlWithSync, STUDENT_WINDOW_NAME_CURRICULUM, STUDENT_WINDOW_NAME_WORKSHEET } from '../lib/student-slide-window'
+import { getStudentSlideWindowConfig, isPathMatchingStudentSlideKind, moveWindowToExternalScreen, shareStudentWindowOnExternalDisplay, studentSlideUrlWithSync, STUDENT_WINDOW_NAME_CURRICULUM, STUDENT_WINDOW_NAME_WORKSHEET } from '../lib/student-slide-window'
 import { TEACHER_SLIDE_WINDOW_TARGET_NAME } from '@/lib/tao-giao-trinh/teacher-slide-window'
 import { detectAppleSlideDevice, useAppleSlideShell } from '../lib/apple-slide-shell'
 import { TeacherWhiteboardCanvas, applyRemoteWhiteboard, emptyWhiteboardState } from './teacher-whiteboard-canvas'
@@ -736,32 +737,56 @@ function pruneStudentSlidesByChunk(
   })
 }
 
+/** Ảnh đang nằm trên màn hình trong stage. Bỏ lớp trượt ra ngoài và lớp opacity 0. */
+function pickStageDrawImage(stage: HTMLElement): HTMLImageElement | null {
+  const imgs = Array.from(stage.querySelectorAll('img')) as HTMLImageElement[]
+  const ranked = imgs.filter((item) => {
+    if (!item.complete || item.naturalWidth <= 0) return false
+    const rect = item.getBoundingClientRect()
+    if (rect.width <= 20 || rect.height <= 20) return false
+    try {
+      const style = window.getComputedStyle(item)
+      if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false
+    } catch {
+      /* giữ ảnh đã tải */
+    }
+    const stageRect = stage.getBoundingClientRect()
+    const overlapW = Math.min(rect.right, stageRect.right) - Math.max(rect.left, stageRect.left)
+    const overlapH = Math.min(rect.bottom, stageRect.bottom) - Math.max(rect.top, stageRect.top)
+    return overlapW > 20 && overlapH > 20
+  })
+  ranked.sort((a, b) => {
+    const ar = a.getBoundingClientRect()
+    const br = b.getBoundingClientRect()
+    return br.width * br.height - ar.width * ar.height
+  })
+  return ranked[0] ?? imgs.find((item) => item.complete && item.naturalWidth > 0) ?? null
+}
+
 /** Chuẩn hóa điểm vẽ theo vùng ảnh object-contain trong một stage (mọi chỗ hiển thị infographic). */
 function resolveInfographicPointerPointForStage(
   stage: HTMLElement,
   clientX: number,
   clientY: number,
 ): { u: number; v: number; vis: { left: number; top: number; width: number; height: number } } | null {
-  const img = stage.querySelector('img') as HTMLImageElement | null
-  if (!img || !img.complete || img.naturalWidth <= 0) return null
+  const img = pickStageDrawImage(stage)
+  if (!img) return null
   const vis = getVisibleImageBounds(img)
   if (vis.width <= 0 || vis.height <= 0) return null
-  if (
-    clientX < vis.left ||
-    clientX > vis.left + vis.width ||
-    clientY < vis.top ||
-    clientY > vis.top + vis.height
-  ) {
-    return null
+  const stageRect = stage.getBoundingClientRect()
+  const insideStage = clientX >= stageRect.left && clientX <= stageRect.right && clientY >= stageRect.top && clientY <= stageRect.bottom
+  const insideImage = clientX >= vis.left && clientX <= vis.left + vis.width && clientY >= vis.top && clientY <= vis.top + vis.height
+  if (!insideStage && !insideImage) return null
+  return {
+    u: clamp01((clientX - vis.left) / vis.width),
+    v: clamp01((clientY - vis.top) / vis.height),
+    vis,
   }
-  const u = clamp01((clientX - vis.left) / vis.width)
-  const v = clamp01((clientY - vis.top) / vis.height)
-  return { u, v, vis }
 }
 
 /** Vẽ toàn bộ nét slide hiện tại lên một canvas trong stage — gọi cho mọi `[data-infographic-draw-pane-stage]`. */
 function paintInfographicStrokesOnStage(stage: HTMLElement, strokes: InfographicDrawStroke[]): boolean {
-  const img = stage.querySelector('img') as HTMLImageElement | null
+  const img = pickStageDrawImage(stage)
   const canvas = stage.querySelector('[data-infographic-draw-pane-canvas]') as HTMLCanvasElement | null
   if (!img || !canvas) return false
   if (!img.complete || img.naturalWidth <= 0) return false
@@ -776,6 +801,7 @@ function paintInfographicStrokesOnStage(stage: HTMLElement, strokes: Infographic
   canvas.style.top = `${top}px`
   canvas.style.width = `${vis.width}px`
   canvas.style.height = `${vis.height}px`
+  canvas.style.zIndex = '30'
   const rawPixels = Math.max(1, vis.width * vis.height * dpr * dpr)
   const pixelScale = rawPixels > INFOGRAPHIC_MAX_CANVAS_PIXELS
     ? Math.sqrt(INFOGRAPHIC_MAX_CANVAS_PIXELS / rawPixels)
@@ -932,6 +958,8 @@ interface NanoAISlideViewerProps {
   syncedStudentCurriculumRightMode?: 'single-slide' | 'markdown-all' | null
   /** Đồng bộ từ `curriculum-data` (GV) — tab cột trái: Visual / Infographic (trong khung, không fullscreen) */
   syncedStudentCurriculumLeftPane?: 'visual' | 'infographic' | 'whiteboard' | null
+  /** Đồng bộ Full slide: true = ẩn cột ảnh trên mọi màn. */
+  syncedFullSlide?: boolean | null
   /** Một infographic cho cả giáo trình (không gắn từng slide) */
   curriculumInfographic?: SlideInfographic | null
   /** URL ảnh mở rộng từng slide, cùng danh sách với cửa sổ giáo viên. */
@@ -1385,7 +1413,7 @@ function slideProseClientPoint(data: {
   })
 }
 
-export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides, curriculumId, subjectId, gradeLevelId, tr, onSlidesSaved, slideMode, originalSlides, initialSlideIndex, syncedActiveBlockIndex = null, isTeacherView = true, onOpenStudentView: onOpenStudentViewProp, worksheetPresentation = false, worksheetAnswerReveal, worksheetAnswerTypingEnabled, presentationBroadcastSyncId = null, syncedStudentCurriculumRightMode = null, syncedStudentCurriculumLeftPane = null, curriculumInfographic: curriculumInfographicProp, slideGalleryUrls: slideGalleryUrlsProp }: NanoAISlideViewerProps) {
+export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides, curriculumId, subjectId, gradeLevelId, tr, onSlidesSaved, slideMode, originalSlides, initialSlideIndex, syncedActiveBlockIndex = null, isTeacherView = true, onOpenStudentView: onOpenStudentViewProp, worksheetPresentation = false, worksheetAnswerReveal, worksheetAnswerTypingEnabled, presentationBroadcastSyncId = null, syncedStudentCurriculumRightMode = null, syncedStudentCurriculumLeftPane = null, curriculumInfographic: curriculumInfographicProp, slideGalleryUrls: slideGalleryUrlsProp, syncedFullSlide = null }: NanoAISlideViewerProps) {
   const { toast } = useToast()
   const [memoryDebugEnabled, setMemoryDebugEnabled] = useState(false)
   const curriculumPayloadStatsRef = useRef<{
@@ -1407,6 +1435,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
   const lastCurriculumPayloadSentAtRef = useRef(0)
   /** Hiện overlay xác nhận trên cửa sổ HS khi GV bấm "Trình chiếu HS" mà fullscreen API bị chặn vì thiếu user gesture. */
   const [projectorPromptVisible, setProjectorPromptVisible] = useState(false)
+  const [studentDisplayShare, setStudentDisplayShare] = useState<'shared' | 'no-display' | null>(null)
   /** Snapshot trạng thái HS để khôi phục đúng slide/mode/cột sau khi auto-reload do RAM. */
   const memoryReloadStateRef = useRef<{
     currentIndex: number
@@ -1741,6 +1770,8 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
     () => getInfographicStrokeBucketKey(studentDisplayInfographic?.imageUrl ?? curriculumInfographic?.imageUrl),
     [studentDisplayInfographic?.imageUrl, curriculumInfographic?.imageUrl],
   )
+  const activeInfographicStrokeKeyRef = useRef(activeInfographicStrokeKey)
+  activeInfographicStrokeKeyRef.current = activeInfographicStrokeKey
   useEffect(() => {
     if (!isStudentCurriculumSlide) return
     const url = String(curriculumInfographic?.imageUrl ?? '').trim()
@@ -1756,6 +1787,15 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
   }, [isStudentCurriculumSlide, studentGalleryUrlsFromProp])
   /** Điện thoại học sinh: đồ thị, bài, hoặc cả hai. Desktop không đọc state này. */
   const [studentPhonePane, setStudentPhonePane] = useState<'both' | 'visual' | 'lesson'>('both')
+  const [fullSlide, setFullSlide] = useState(false)
+  const publishFullSlideRef = useRef<(full: boolean) => void>(() => {})
+  const toggleFullSlide = useCallback(() => {
+    setFullSlide((current) => {
+      const next = !current
+      publishFullSlideRef.current(next)
+      return next
+    })
+  }, [])
   const notifyTeacherStudentCurriculumMode = useCallback((mode: 'single-slide' | 'markdown-all') => {
     try {
       window.opener?.postMessage({ type: 'student-curriculum-right-mode-changed', mode }, window.location.origin)
@@ -1780,6 +1820,10 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
     if (syncedStudentCurriculumLeftPane !== 'infographic' && syncedStudentCurriculumLeftPane !== 'visual' && syncedStudentCurriculumLeftPane !== 'whiteboard') return
     setStudentCurriculumLeftPaneTab(syncedStudentCurriculumLeftPane)
   }, [syncedStudentCurriculumLeftPane])
+  useEffect(() => {
+    if (typeof syncedFullSlide !== 'boolean') return
+    setFullSlide(syncedFullSlide)
+  }, [syncedFullSlide])
   useEffect(() => {
     if (!isStudentCurriculumSlide) return
     studentChainImageLockRef.current = Date.now() + 750
@@ -2030,6 +2074,8 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
   const highlightClearRef = useRef<number | null>(null)
   /** Nét vẽ infographic theo phiên mở (không lưu DB), key theo slideIndex */
   const [infographicDrawStrokesBySlide, setInfographicDrawStrokesBySlide] = useState<Record<number, InfographicDrawStroke[]>>({})
+  const infographicDrawStrokesRef = useRef(infographicDrawStrokesBySlide)
+  infographicDrawStrokesRef.current = infographicDrawStrokesBySlide
   const [infographicDrawTool, setInfographicDrawTool] = useState<InfographicDrawTool>('pen')
   const [infographicDrawBrushPx, setInfographicDrawBrushPx] = useState(4)
   const [infographicDrawColor, setInfographicDrawColor] = useState<string>(INFOGRAPHIC_DRAW_COLORS[0])
@@ -2316,6 +2362,19 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
   /** Phiếu bài tập: mở giao diện học sinh, sync qua postMessage + BroadcastChannel */
   const studentViewWindowRef = useRef<Window | null>(null)
   const syncChannelRef = useRef<BroadcastChannel | null>(null)
+  publishFullSlideRef.current = (full: boolean) => {
+    const msg = { type: 'presentation-full-slide', full }
+    try {
+      window.opener?.postMessage(msg, window.location.origin)
+    } catch {
+      /* ignore */
+    }
+    try {
+      syncChannelRef.current?.postMessage(msg)
+    } catch {
+      /* ignore */
+    }
+  }
   const syncSeqRef = useRef(0)
   const isWorksheetTeacher = !curriculumId && isTeacherView
 
@@ -2357,20 +2416,32 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
   }, [])
 
   const sendInfographicDrawMessage = useCallback((msg: Record<string, unknown>) => {
+    const payload = {
+      ...msg,
+      fromStudent: !isTeacherView,
+      imageUrl: typeof msg.imageUrl === 'string' && msg.imageUrl
+        ? msg.imageUrl
+        : (studentDisplayInfographic?.imageUrl ?? curriculumInfographic?.imageUrl ?? ''),
+    }
     if (isTeacherView) {
-      sendToStudentView(msg)
+      sendToStudentView(payload)
       return
     }
-    // Học sinh vẽ fullscreen: gửi ngược về cửa sổ giáo viên để đồng bộ hai chiều.
     try {
       const opener = window.opener as Window | null
-      if (opener && !opener.closed) {
-        opener.postMessage({ ...msg, fromStudent: true }, window.location.origin)
+      if (opener && !opener.closed) opener.postMessage(payload, window.location.origin)
+    } catch {
+      /* cửa giáo viên đã đóng */
+    }
+    try {
+      if (!syncChannelRef.current && typeof BroadcastChannel !== 'undefined') {
+        syncChannelRef.current = new BroadcastChannel(presentationBroadcastChannelName)
       }
+      syncChannelRef.current?.postMessage(payload)
     } catch {
       /* ignore */
     }
-  }, [isTeacherView, sendToStudentView])
+  }, [isTeacherView, sendToStudentView, studentDisplayInfographic?.imageUrl, curriculumInfographic?.imageUrl, presentationBroadcastChannelName])
 
   useEffect(() => {
     if (!curriculumInfographic) return
@@ -2465,8 +2536,8 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       const rect = stage.getBoundingClientRect()
       const style = window.getComputedStyle(stage)
       const isVisible =
-        rect.width > 40 &&
-        rect.height > 40 &&
+        rect.width > 8 &&
+        rect.height > 8 &&
         style.display !== 'none' &&
         style.visibility !== 'hidden' &&
         Number(style.opacity || '1') > 0
@@ -2474,11 +2545,12 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
         clearInfographicCanvasOnStage(stage)
         return
       }
-      const img = stage.querySelector('img') as HTMLImageElement | null
+      const img = pickStageDrawImage(stage)
       const src = img?.getAttribute('src') || ''
-      const strokes = !src
-        ? (infographicDrawStrokesBySlide[activeInfographicStrokeKey] ?? [])
-        : (infographicDrawStrokesBySlide[getInfographicStrokeBucketKey(src)] ?? [])
+      const srcKey = src ? getInfographicStrokeBucketKey(src) : activeInfographicStrokeKey
+      const direct = infographicDrawStrokesBySlide[srcKey]
+      const active = infographicDrawStrokesBySlide[activeInfographicStrokeKey]
+      const strokes = direct?.length ? direct : (active?.length ? active : [])
       if (paintInfographicStrokesOnStage(stage, strokes)) paintedCount += 1
     })
     return paintedCount
@@ -2489,7 +2561,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
     const stage = e.currentTarget
     const stageSrc = (stage.querySelector('img') as HTMLImageElement | null)?.getAttribute('src') || ''
     if (!curriculumInfographic?.imageUrl && !studentDisplayInfographic?.imageUrl && !stageSrc) return
-    e.preventDefault()
+    try { if (e.cancelable) e.preventDefault() } catch { /* listener thụ động */ }
     infographicDrawingRef.current?.removeListeners?.()
     const strokeKey = stageSrc ? getInfographicStrokeBucketKey(stageSrc) : activeInfographicStrokeKey
     const resolved = resolveInfographicPointerPointForStage(stage, e.clientX, e.clientY)
@@ -2515,6 +2587,21 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       }
     }
     upsertInfographicStroke(strokeKey, stroke)
+    const paintLive = () => {
+      const existing = infographicDrawStrokesRef.current[strokeKey] ?? []
+      const live: InfographicDrawStroke = {
+        id: strokeId,
+        tool: infographicDrawTool,
+        color: infographicDrawColor,
+        sizeNorm,
+        points: drawn.slice(),
+      }
+      const merged = existing.some((item) => item.id === strokeId)
+        ? existing.map((item) => (item.id === strokeId ? live : item))
+        : [...existing, live]
+      paintInfographicStrokesOnStage(stage, merged)
+    }
+    paintLive()
     sendInfographicDrawMessage({
       type: 'infographic-draw-start',
       slideIndex: strokeKey,
@@ -2541,6 +2628,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       const batch = queuedPoints.splice(0, queuedPoints.length)
       rememberDrawn(batch)
       appendInfographicStrokePoints(strokeKey, strokeId, batch)
+      paintLive()
       sendInfographicDrawMessage({
         type: 'infographic-draw-points',
         slideIndex: strokeKey,
@@ -2589,22 +2677,22 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
     }
     const removeListeners = () => {
       window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerrawupdate' as unknown as keyof WindowEventMap, onMove as unknown as EventListener)
       window.removeEventListener('pointerup', onEnd)
       window.removeEventListener('pointercancel', onEnd)
       if (rafId != null) {
         window.cancelAnimationFrame(rafId)
         rafId = null
       }
+      try {
+        if (stage.hasPointerCapture(e.pointerId)) stage.releasePointerCapture(e.pointerId)
+      } catch {
+        /* pointer đã thả */
+      }
     }
-    const hasPointerRawUpdate = typeof (window as unknown as { onpointerrawupdate?: unknown }).onpointerrawupdate !== 'undefined'
-    if (hasPointerRawUpdate) {
-      window.addEventListener('pointerrawupdate' as unknown as keyof WindowEventMap, onMove as unknown as EventListener, { passive: true })
-    } else {
-      window.addEventListener('pointermove', onMove, { passive: true })
-    }
+    window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onEnd)
     window.addEventListener('pointercancel', onEnd)
+    try { stage.setPointerCapture(e.pointerId) } catch { /* trình duyệt không giữ pointer */ }
     infographicDrawingRef.current = {
       stageEl: stage,
       strokeId,
@@ -2624,6 +2712,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
   }, [
     renderAllInfographicDrawCanvases,
     currentIndex,
+    fullSlide,
     infographicFullscreenOpen,
     visualFullscreenOpen,
     presenterLeftTab,
@@ -3132,43 +3221,6 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
         }
       }
       const t = e.data?.type
-      const syncVirtualCursorFromInfographicUv = (point: { u?: number; v?: number } | null | undefined) => {
-        if (isTeacherView || !point) return
-        const u = clamp01(Number(point.u) || 0)
-        const v = clamp01(Number(point.v) || 0)
-        const pickVisibleImage = (img: HTMLImageElement | null | undefined) => {
-          if (!img) return null
-          const vis = getVisibleImageBounds(img)
-          if (vis.width <= 40 || vis.height <= 40) return null
-          const rect = img.getBoundingClientRect()
-          if (rect.bottom < 0 || rect.right < 0 || rect.top > window.innerHeight || rect.left > window.innerWidth) return null
-          return vis
-        }
-        let vis: { left: number; top: number; width: number; height: number } | null = null
-        if (infographicFullscreenOpen) vis = pickVisibleImage(infographicFullscreenImageRef.current)
-        if (!vis) {
-          let bestArea = 0
-          document.querySelectorAll('[data-infographic-draw-pane-stage]').forEach((node) => {
-            const stage = node as HTMLElement
-            const stageRect = stage.getBoundingClientRect()
-            if (stageRect.width <= 40 || stageRect.height <= 40) return
-            if (stageRect.bottom < 0 || stageRect.right < 0 || stageRect.top > window.innerHeight || stageRect.left > window.innerWidth) return
-            const img = stage.querySelector('img') as HTMLImageElement | null
-            const candidate = pickVisibleImage(img)
-            const area = candidate ? candidate.width * candidate.height : stageRect.width * stageRect.height
-            if (area <= bestArea) return
-            bestArea = area
-            vis = candidate ?? { left: stageRect.left, top: stageRect.top, width: stageRect.width, height: stageRect.height }
-          })
-        }
-        if (!vis) return
-        const nextPos = { x: vis.left + u * vis.width, y: vis.top + v * vis.height }
-        lastMouseScopeRef.current = 'visual'
-        const prev = lastRenderedVirtualMouseRef.current
-        const jumpPx = prev ? Math.hypot(nextPos.x - prev.x, nextPos.y - prev.y) : 0
-        lastRenderedVirtualMouseRef.current = nextPos
-        virtualMouseRef.current?.moveTo(nextPos.x, nextPos.y, { snap: !prev || jumpPx > 120 })
-      }
       if (
         t === 'curriculum-data' &&
         !isTeacherView &&
@@ -3268,6 +3320,9 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
           latestPhoneModeRef.current = { mode: e.data.mode, at: Date.now() }
           setStudentCurriculumRightMode(e.data.mode)
         }
+      }
+      else if (t === 'presentation-full-slide' && typeof e.data?.full === 'boolean') {
+        setFullSlide(e.data.full)
       }
       else if (t === 'student-curriculum-left-pane' && (e.data?.pane === 'infographic' || e.data?.pane === 'visual' || e.data?.pane === 'whiteboard')) {
         if (!isTeacherView && (!worksheetPresentation || e.data.pane !== 'infographic')) {
@@ -3381,16 +3436,19 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
         })
       }
       else if (t === 'infographic-draw-start' && typeof e.data?.slideIndex === 'number' && e.data?.stroke) {
+        virtualMouseRef.current?.hide()
         const stroke = e.data.stroke as InfographicDrawStroke
         if (stroke && typeof stroke.id === 'string' && Array.isArray(stroke.points)) {
-          upsertInfographicStroke(e.data.slideIndex, {
+          const next = {
             id: stroke.id,
             tool: stroke.tool === 'eraser' ? 'eraser' : 'pen',
             color: typeof stroke.color === 'string' ? stroke.color : '#ef4444',
             sizeNorm: typeof stroke.sizeNorm === 'number' ? Math.max(0.001, stroke.sizeNorm) : INFOGRAPHIC_UNIFIED_STROKE_NORM,
             points: stroke.points.map((p) => ({ u: clamp01(Number(p.u) || 0), v: clamp01(Number(p.v) || 0) })),
-          })
-          syncVirtualCursorFromInfographicUv(stroke.points[stroke.points.length - 1])
+          }
+          const keys = new Set<number>([e.data.slideIndex, activeInfographicStrokeKeyRef.current])
+          if (typeof e.data.imageUrl === 'string') keys.add(getInfographicStrokeBucketKey(e.data.imageUrl))
+          keys.forEach((key) => upsertInfographicStroke(key, next))
         }
       }
       else if (
@@ -3403,7 +3461,6 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
           u: clamp01(Number(e.data.point.u) || 0),
           v: clamp01(Number(e.data.point.v) || 0),
         })
-        syncVirtualCursorFromInfographicUv(e.data.point as { u?: number; v?: number })
       }
       else if (
         t === 'infographic-draw-points' &&
@@ -3415,8 +3472,9 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
           u: clamp01(Number(p?.u) || 0),
           v: clamp01(Number(p?.v) || 0),
         }))
-        appendInfographicStrokePoints(e.data.slideIndex, e.data.strokeId, points)
-        syncVirtualCursorFromInfographicUv(points[points.length - 1])
+        const keys = new Set<number>([e.data.slideIndex, activeInfographicStrokeKeyRef.current])
+        if (typeof e.data.imageUrl === 'string') keys.add(getInfographicStrokeBucketKey(e.data.imageUrl))
+        keys.forEach((key) => appendInfographicStrokePoints(key, e.data.strokeId, points))
       }
       else if (t === 'infographic-draw-clear' && typeof e.data?.slideIndex === 'number') {
         clearInfographicStrokes(e.data.slideIndex)
@@ -3424,13 +3482,16 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       else if (t === 'infographic-draw-end' && typeof e.data?.slideIndex === 'number' && e.data?.stroke) {
         const stroke = e.data.stroke as InfographicDrawStroke
         if (stroke && typeof stroke.id === 'string' && Array.isArray(stroke.points)) {
-          upsertInfographicStroke(e.data.slideIndex, {
+          const next = {
             id: stroke.id,
             tool: stroke.tool === 'eraser' ? 'eraser' : 'pen',
             color: typeof stroke.color === 'string' ? stroke.color : '#ef4444',
             sizeNorm: typeof stroke.sizeNorm === 'number' ? Math.max(0.001, stroke.sizeNorm) : INFOGRAPHIC_UNIFIED_STROKE_NORM,
             points: stroke.points.map((p) => ({ u: clamp01(Number(p.u) || 0), v: clamp01(Number(p.v) || 0) })),
-          })
+          }
+          const keys = new Set<number>([e.data.slideIndex, activeInfographicStrokeKeyRef.current])
+          if (typeof e.data.imageUrl === 'string') keys.add(getInfographicStrokeBucketKey(e.data.imageUrl))
+          keys.forEach((key) => upsertInfographicStroke(key, next))
         }
       }
       else if (t === 'infographic-draw-undo' && typeof e.data?.slideIndex === 'number') {
@@ -4140,7 +4201,10 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       }
     }
     const handleMove = bindLatestPointerFrame((e: PointerEvent) => {
-      if ((e.target as HTMLElement | null)?.closest?.('[data-teacher-whiteboard]')) return
+      if (infographicDrawingRef.current) return
+      const targetEl = e.target as HTMLElement | null
+      if (targetEl?.closest?.('[data-teacher-whiteboard]')) return
+      if (targetEl?.closest?.('[data-infographic-draw-pane-stage]')) return
       postOne(e.clientX, e.clientY)
     })
     const onClick = (e: MouseEvent) => {
@@ -5316,7 +5380,17 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
     : gradient
 
   return (
-    <div key={apple.ios ? 'apple-ios' : apple.mac ? 'apple-mac' : 'win'} {...apple.shellProps} className="fixed inset-0 z-[100] bg-black flex flex-col overflow-hidden">
+    <div key={apple.ios ? 'apple-ios' : apple.mac ? 'apple-mac' : 'win'} {...apple.shellProps} className={cn('fixed inset-0 z-[100] bg-black flex flex-col overflow-hidden', studentPhone && '!bottom-auto !h-dvh !max-h-dvh')}>
+      {!isTeacherView ? (
+        <StudentReturnCursorGuide ready={!projectorPromptVisible && slides.length > 0} tr={tr} />
+      ) : null}
+      {!isTeacherView ? (
+        <StudentDisplayShareDialog
+          result={studentDisplayShare}
+          onClose={() => setStudentDisplayShare(null)}
+          tr={tr}
+        />
+      ) : null}
       {!isTeacherView ? (
         <TeacherPhoneRemoteDialog
           open={studentPhoneOpen}
@@ -5334,6 +5408,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       <div
         className={cn(
           'print:hidden box-border',
+          studentPhone && 'shrink-0',
           studentPhone || apple.mac ? 'overflow-x-auto overflow-y-hidden' : 'overflow-hidden [direction:rtl] pr-3 md:pr-0',
           presentationMode === 'slide-interaction' && 'border-b border-slate-700/80 bg-slate-900/80 backdrop-blur-sm',
           presentationMode === 'slide-interaction' && 'pointer-events-auto'
@@ -5395,6 +5470,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
             onShareClick={handleShareClick}
             onOpenTeacherView={openTeacherView}
             onPhoneControl={!isTeacherView && !studentPhone ? askStudentPhoneRemote : undefined}
+            onShareStudentDisplay={!isTeacherView && !studentPhone ? () => { void shareStudentWindowOnExternalDisplay(window).then(setStudentDisplayShare) } : undefined}
             phoneControlLeading
             shareButtonClickableWhenParentDisabled={presentationMode === 'slide-interaction'}
             slideViewMode={undefined}
@@ -5406,6 +5482,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
             hideIndex={presentationMode === 'slide-interaction'}
             printHidden={false}
             phoneStudent={studentPhone && presentationMode !== 'slide-interaction'}
+            hideSlideNav={studentPhone}
             appleMacBar={apple.mac && !studentPhone}
           />
         </div>
@@ -5581,7 +5658,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                   />
                   <canvas
                     data-infographic-draw-pane-canvas
-                    className="pointer-events-none absolute"
+                          className="pointer-events-none absolute z-30"
                     aria-hidden
                   />
                 </div>
@@ -5739,7 +5816,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                           className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain opacity-0"
                           referrerPolicy="no-referrer"
                         />
-                        <canvas data-infographic-draw-pane-canvas className="pointer-events-none absolute" aria-hidden />
+                        <canvas data-infographic-draw-pane-canvas className="pointer-events-none absolute z-30" aria-hidden />
                       </div>
                     </div>
                     <div
@@ -5890,7 +5967,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
               <canvas
                 ref={infographicFullscreenCanvasRef}
                 data-infographic-draw-pane-canvas
-                className="absolute pointer-events-none"
+                className="pointer-events-none absolute z-30"
                 aria-hidden
               />
             </div>
@@ -5985,7 +6062,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
         </div>
       )}
 
-      {studentPhone && (
+      {studentPhone && !fullSlide && (
         <div className="grid shrink-0 grid-cols-3 gap-1 border-b border-slate-200 bg-slate-50 p-1.5">
           {(
             [
@@ -6013,7 +6090,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       )}
 
       {/* Slide - Neo phải: thu nhỏ chỉ cắt bên trái, không co layout */}
-      <div className={cn('flex-1 flex overflow-hidden print:hidden relative justify-end', presentationMode === 'slide-interaction' && 'pointer-events-auto')}>
+      <div className={cn('flex-1 flex overflow-hidden print:hidden relative justify-end', studentPhone && 'min-h-0', presentationMode === 'slide-interaction' && 'pointer-events-auto')}>
         <div
           key={
             !isTeacherView && !worksheetPresentation && studentCurriculumRightMode === 'markdown-all'
@@ -6028,7 +6105,9 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
             narrowSlideLayout ? 'w-full flex-col' : apple.mac ? 'w-full min-w-0 flex-row' : 'flex-row',
           )}
           style={
-            narrowSlideLayout
+            fullSlide
+              ? { width: '100%', minWidth: 0, maxWidth: '100%' }
+              : narrowSlideLayout
               ? undefined
               : apple.mac
                 ? { width: '100%', minWidth: 0, maxWidth: '100%' }
@@ -6042,16 +6121,17 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
         <div
           className={cn(
             'min-h-0 relative overflow-hidden shrink-0',
+            fullSlide && 'hidden',
             narrowSlideLayout
               ? cn(
                   'w-full border-b border-slate-200',
                   studentPhone && studentPhonePane === 'lesson' && 'hidden',
                   studentPhone && studentPhonePane === 'visual' && 'min-h-0 flex-1 border-b-0',
-                  (!studentPhone || studentPhonePane === 'both') && (apple.ios ? 'h-[min(30dvh,220px)] min-h-[140px]' : 'h-[min(32vh,260px)] min-h-[160px]')
+                  (!studentPhone || studentPhonePane === 'both') && 'h-[min(50dvh,460px)] min-h-[240px]'
                 )
               : cn(apple.mac && 'min-w-0', isTeacherView ? 'w-[45%]' : 'w-1/2'),
           )}
-          style={{ background: visualPaneBackground }}
+          style={fullSlide ? { display: 'none' } : { background: visualPaneBackground }}
         >
           {!isTeacherView && studentCurriculumLeftPaneTab === 'whiteboard' ? (
             <div className="absolute inset-0 z-30">
@@ -6316,7 +6396,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                         <canvas
                           ref={infographicPaneCanvasRef}
                           data-infographic-draw-pane-canvas
-                          className="absolute pointer-events-none"
+                          className="pointer-events-none absolute z-30"
                           aria-hidden
                         />
                       )}
@@ -6453,7 +6533,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                           referrerPolicy="no-referrer"
                         />
                         {shouldRenderInlineInfographicCanvas && (
-                          <canvas data-infographic-draw-pane-canvas className="pointer-events-none absolute" aria-hidden />
+                          <canvas data-infographic-draw-pane-canvas className="pointer-events-none absolute z-30" aria-hidden />
                         )}
                       </div>
                         <div
@@ -6551,7 +6631,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                               referrerPolicy="no-referrer"
                             />
                             {shouldRenderInlineInfographicCanvas && (
-                              <canvas data-infographic-draw-pane-canvas className="pointer-events-none absolute" aria-hidden />
+                              <canvas data-infographic-draw-pane-canvas className="pointer-events-none absolute z-30" aria-hidden />
                             )}
                           </div>
                             {idx === firstDrawableVisualIndex ? (
@@ -6604,11 +6684,11 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
           className={cn(
             'flex min-h-0 flex-col bg-white',
             narrowSlideLayout
-              ? cn('w-full min-h-0', studentPhone && studentPhonePane === 'visual' ? 'hidden' : 'flex-1')
-              : cn('shrink-0', apple.mac && 'min-w-0', isTeacherView ? 'w-[55%]' : 'w-1/2'),
+              ? cn('w-full min-h-0', !fullSlide && studentPhone && studentPhonePane === 'visual' ? 'hidden' : 'flex-1')
+              : cn('shrink-0', apple.mac && 'min-w-0', fullSlide ? 'w-full flex-1' : isTeacherView ? 'w-[55%]' : 'w-1/2'),
           )}
         >
-          {!isTeacherView && !worksheetPresentation && slides.length > 0 && (
+          {!isTeacherView && slides.length > 0 && (
             <div
               className={cn(
                 'flex shrink-0 items-center gap-2 overflow-x-auto border-b border-slate-200 bg-white px-3 shadow-sm print:hidden md:h-14 md:px-4',
@@ -6616,7 +6696,9 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
               )}
               data-control="student-curriculum-mode"
             >
-              <div className={cn('flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap md:flex-none md:gap-2.5', studentPhone && 'grid w-full grid-cols-2')}>
+              <div className={cn('flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap md:flex-none md:gap-2.5', studentPhone && 'w-full')}>
+              {!worksheetPresentation && (
+              <>
               <button
                 type="button"
                 data-control="student-curriculum-all"
@@ -6669,6 +6751,19 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                 <Square className="h-3.5 w-3.5 shrink-0 md:h-4 md:w-4" />
                 {tr('Slide đơn', 'Single slide', '单张幻灯片', '1枚のスライド', '슬라이드 한 장')}
               </button>
+              </>
+              )}
+              <FullSlideToggleButton
+                full={fullSlide}
+                onClick={toggleFullSlide}
+                tr={tr}
+                className={cn(
+                  'flex h-8 shrink-0 items-center rounded-lg border px-2.5 text-xs font-medium md:h-9 md:px-3 md:text-sm',
+                  fullSlide
+                    ? 'border-sky-500 bg-sky-50 text-sky-900'
+                    : 'border-slate-200 bg-slate-50 text-slate-700'
+                )}
+              />
               </div>
             </div>
           )}
@@ -7170,9 +7265,26 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       </div>
 
       {studentPhone && (
-        <div className="flex shrink-0 items-center gap-2 border-t border-slate-200 bg-white px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        <div className="relative z-30 flex shrink-0 items-center gap-2 border-t border-slate-200 bg-white px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           <button
             type="button"
+            data-control="len-tivi"
+            onClick={() => { void shareStudentWindowOnExternalDisplay(window).then(setStudentDisplayShare) }}
+            className="flex h-11 shrink-0 items-center justify-center gap-1 rounded-xl bg-violet-600 px-3 text-sm font-semibold text-white"
+            title={tr(
+              'Chia sẻ đúng cửa sổ học sinh lên tivi hoặc máy chiếu. Không chia sẻ cửa sổ khác.',
+              'Share only the student window to a TV or projector. No other window is shared.',
+              '只把学生窗口分享到电视或投影仪，不分享其他窗口。',
+              '生徒のウィンドウだけをテレビまたはプロジェクターに共有します。他のウィンドウは共有しません。',
+              '학생 창만 TV나 프로젝터로 공유합니다. 다른 창은 공유하지 않습니다.'
+            )}
+          >
+            <Tv className="h-4 w-4" />
+            {tr('Lên tivi', 'To TV', '投到电视', 'テレビへ', 'TV로')}
+          </button>
+          <button
+            type="button"
+            data-control="prev"
             onClick={goPrev}
             disabled={currentIndex === 0}
             className="flex h-11 shrink-0 items-center justify-center gap-1 rounded-xl bg-slate-900 px-3 text-sm font-semibold text-white disabled:opacity-35"
@@ -7193,6 +7305,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
           </div>
           <button
             type="button"
+            data-control="next"
             onClick={goNext}
             disabled={currentIndex >= slides.length - 1}
             className="flex h-11 shrink-0 items-center justify-center gap-1 rounded-xl bg-slate-900 px-3 text-sm font-semibold text-white disabled:opacity-35"
@@ -7212,7 +7325,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
         logPeaks={memoryDebugEnabled}
       />
 
-      {isTeacherView && (
+      {isTeacherView && !narrowSlideLayout && (
         <ProjectorRemoteButton
           tr={tr}
           getStudentWindow={() => studentViewWindowRef.current}

@@ -68,6 +68,8 @@ export function PartnerSiteShopOrderConfirmation({ locale, order, chatPath }: Pr
           {!isEwallet ? (
             <QrPayOpenBank
               className="mt-3"
+              appearance="shop"
+              buttonLabel={t.depositPayViaBank}
               qrUrl={qr}
               amount={required}
               description={ref}

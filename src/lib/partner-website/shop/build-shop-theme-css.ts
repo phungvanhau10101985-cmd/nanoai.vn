@@ -315,10 +315,11 @@ const PW_SHOP_DEPOSIT_COMPACT_LAYOUT_CSS = `.pw-shop-account-content:has(.pw-sho
 .pw-shop-deposit-money .v{font-size:13px;line-height:1.2}
 .pw-shop-deposit-money-hint,.pw-shop-deposit-instruct,.pw-shop-deposit-qr>.pw-shop-deposit-hint{display:none}
 .pw-shop-deposit-level{grid-column:1/-1;padding:8px 10px;text-align:left;background:var(--pw-bg,#fff);border-right:none}
+.pw-shop-deposit-reassure{padding:8px 10px 10px}
 .pw-shop-deposit-pay,.pw-shop-deposit-info,.pw-shop-deposit-col{padding:10px 12px}
 .pw-shop-deposit-qr{padding:10px 8px}
-.pw-shop-deposit-qr img{width:min(86vw,300px)}
-.pw-shop-deposit-qr-dl,.pw-shop-deposit-why{max-width:none}
+.pw-shop-deposit-qr > img{width:min(86vw,300px)}
+.pw-shop-deposit-qr-dl,.pw-shop-deposit-why,.pw-shop-deposit-bank-pay{max-width:none}
 .pw-shop-deposit-copy .pw-shop-btn{width:100%}
 .pw-shop-deposit-memo-row{flex-direction:column;align-items:stretch}
 .pw-shop-deposit-extra{padding:8px 12px 12px}
@@ -699,6 +700,25 @@ html[data-pw-listing-category="1"] .pw-shop-category-hub,
 .pw-shop-deposit-money .need .v{color:var(--pw-buy)}
 .pw-shop-deposit-money-hint{margin:2px 0 0;font-size:11px;line-height:1.3;color:var(--pw-muted,#6b7280)}
 .pw-shop-deposit-level{grid-column:1/-1;padding:10px 16px;text-align:left;background:var(--pw-bg,#fff);border-top:1px solid var(--pw-border,#e5e7eb);border-right:none}
+.pw-shop-deposit-reassure{padding:10px 12px 12px;background:#fff;border-bottom:1px solid var(--pw-border,#e5e7eb)}
+.pw-shop-deposit-reassure-card{border-radius:12px;border:1px solid color-mix(in srgb,var(--pw-buy) 22%,#fff);background:linear-gradient(180deg,color-mix(in srgb,var(--pw-buy) 9%,#fff),#fff);padding:10px 12px 12px}
+.pw-shop-deposit-reassure-note{margin:8px 0 0;font-size:11px;line-height:1.4;color:var(--pw-muted,#6b7280)}
+.pw-shop-deposit-reassure-steps{margin-top:10px;padding-top:10px;border-top:1px solid color-mix(in srgb,var(--pw-buy) 18%,#fff)}
+.pw-shop-deposit-reassure-kicker{margin:0 0 8px;font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:color-mix(in srgb,var(--pw-buy) 72%,#111)}
+.pw-shop-deposit-steps{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:0;padding:0;list-style:none}
+.pw-shop-deposit-steps::before{content:'';position:absolute;left:12.5%;right:12.5%;top:11px;height:1px;background:color-mix(in srgb,var(--pw-buy) 28%,#fff)}
+.pw-shop-deposit-steps li{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;text-align:center}
+.pw-shop-deposit-steps .n{width:24px;height:24px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;background:#fff;color:var(--pw-buy);box-shadow:0 0 0 1px color-mix(in srgb,var(--pw-buy) 35%,#fff)}
+.pw-shop-deposit-steps li.is-now .n{background:var(--pw-buy);color:#fff;box-shadow:none}
+.pw-shop-deposit-steps .t{margin-top:4px;font-size:10px;font-weight:700;line-height:1.2;color:var(--pw-text,#111)}
+.pw-shop-deposit-steps .d{margin-top:2px;font-size:10px;line-height:1.2;color:var(--pw-muted,#6b7280)}
+@media(max-width:639px){.pw-shop-deposit-steps .d{display:none}}
+@media(min-width:768px){
+  .pw-shop-deposit-reassure{padding:12px 16px}
+  .pw-shop-deposit-reassure-card{padding:12px 16px}
+  .pw-shop-deposit-reassure-note{font-size:12px}
+  .pw-shop-deposit-steps .t{font-size:12px}
+}
 .pw-shop-deposit-level .lbl{margin:0 0 8px;font-size:14px;font-weight:700}
 @media(min-width:900px){.pw-shop-deposit-level{padding:12px 16px}.pw-shop-deposit-opts{flex-direction:row;flex-wrap:wrap;gap:20px 28px}}
 .pw-shop-deposit-body{display:grid;grid-template-columns:1fr}
@@ -722,9 +742,14 @@ html[data-pw-listing-category="1"] .pw-shop-category-hub,
 .pw-shop-deposit-memo-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .pw-shop-deposit-extra{padding:12px 16px;display:grid;gap:10px;border-top:1px solid var(--pw-border,#e5e7eb)}
 .pw-shop-deposit-qr{display:flex;flex-direction:column;align-items:center;gap:10px;padding:16px}
-.pw-shop-deposit-qr img{width:min(280px,100%);height:auto;border-radius:8px;background:#fff}
+.pw-shop-deposit-qr > img{width:min(280px,100%);height:auto;border-radius:8px;background:#fff}
 .pw-shop-deposit-qr-need{margin:0;font-size:15px;font-weight:800;color:var(--pw-buy);font-variant-numeric:tabular-nums}
-.pw-shop-deposit-qr-dl{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;max-width:280px}
+.pw-shop-deposit-bank-pay-wrap{width:100%;align-self:stretch;display:flex;justify-content:center}
+.pw-shop-deposit-qr-dl,.pw-shop-deposit-bank-pay{display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;width:100%;max-width:280px;min-height:44px}
+.pw-shop-deposit-bank-pay{margin:0;padding:10px 16px;border:none;border-radius:12px;background:var(--pw-buy);color:#fff;font:inherit;font-weight:700;font-size:14px;line-height:1.3;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.pw-shop-deposit-bank-pay:hover{filter:brightness(.96)}
+.pw-shop-deposit-bank-pay:focus-visible{outline:2px solid var(--pw-buy);outline-offset:2px}
+.pw-shop-deposit-bank-pay svg{width:16px;height:16px;flex-shrink:0}
 .pw-shop-deposit-why{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:100%;max-width:280px;border-radius:12px;border:1px solid #d1d5db;background:#fff;color:#1f2937;font-weight:700;font-size:14px;line-height:1.35;padding:10px 16px;text-decoration:none;box-shadow:0 1px 2px rgba(0,0,0,.05);text-align:center}
 .pw-shop-deposit-why:hover{background:#f9fafb}
 .pw-shop-deposit-why:focus-visible{outline:2px solid #9ca3af;outline-offset:2px}
@@ -1128,7 +1153,7 @@ html[data-pw-edit-device="tablet"] .pw-shop-account-content:has(.pw-shop-deposit
 html[data-pw-edit-device="tablet"] .pw-shop-deposit,html[data-pw-scene-lock="tablet"] .pw-shop-deposit{border:1px solid var(--pw-border,#e5e7eb);border-radius:14px}
 html[data-pw-edit-device="tablet"] .pw-shop-deposit-head,html[data-pw-scene-lock="tablet"] .pw-shop-deposit-head{padding:14px 16px}
 html[data-pw-edit-device="tablet"] .pw-shop-deposit-pay,html[data-pw-edit-device="tablet"] .pw-shop-deposit-info,html[data-pw-edit-device="tablet"] .pw-shop-deposit-col,html[data-pw-scene-lock="tablet"] .pw-shop-deposit-pay,html[data-pw-scene-lock="tablet"] .pw-shop-deposit-info,html[data-pw-scene-lock="tablet"] .pw-shop-deposit-col{padding:16px}
-html[data-pw-edit-device="tablet"] .pw-shop-deposit-qr img,html[data-pw-scene-lock="tablet"] .pw-shop-deposit-qr img{width:min(360px,100%)}
+html[data-pw-edit-device="tablet"] .pw-shop-deposit-qr > img,html[data-pw-scene-lock="tablet"] .pw-shop-deposit-qr > img{width:min(360px,100%)}
 html[data-pw-edit-device="tablet"] .pw-shop-deposit-opts,html[data-pw-scene-lock="tablet"] .pw-shop-deposit-opts{flex-direction:row;flex-wrap:wrap}
 .pw-shop-form{display:grid;gap:12px;max-width:480px}
 .pw-shop-form label{display:grid;gap:6px;font-size:15px;font-weight:600;color:var(--pw-text)}

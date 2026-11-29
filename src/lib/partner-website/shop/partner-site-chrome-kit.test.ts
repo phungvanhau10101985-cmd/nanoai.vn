@@ -1265,4 +1265,18 @@ describe('partner-site-chrome-kit', () => {
     const contact = topbar.match(/<a[^>]*data-pw-chrome-btn="contact"[^>]*>/i)?.[0] || ''
     expect(contact).toMatch(/data-pw-hidden="1"/)
   })
+
+  it('restores a dock heart whose path lost the space before .5', () => {
+    const html = `<!DOCTYPE html><html><body>
+<nav class="pw-bottom-nav" data-pw-region="nav">
+  <a data-pw-chrome-btn="wishlist" data-pw-chrome-kit="1" data-pw-chrome-glyph="heart" href="/wishlist">
+    <span class="pw-chrome-icon-wrap"><svg class="pw-shop-nav-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3.5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span>
+    <span>Yêu thích</span>
+  </a>
+</nav>
+</body></html>`
+    const next = ensurePartnerSiteChromeKitInHtml(html, { locale: 'vi', siteSlug: 'demo-shop', device: 'mobile' })
+    expect(next).toContain('0-3,.5-4.5')
+    expect(next).not.toContain('0-3.5-4.5')
+  })
 })

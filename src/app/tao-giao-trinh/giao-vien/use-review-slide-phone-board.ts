@@ -39,12 +39,19 @@ export function mergeReviewTypingReveal(
   exact: boolean,
 ): Record<string, number> {
   if (exact) return { ...incoming }
-  if (Object.keys(incoming).length === 0) return prev
+  const incomingKeys = Object.keys(incoming)
+  if (incomingKeys.length === 0) return prev
+  const slack = 8
+  let changed = false
   const next = { ...prev }
-  for (const key of Object.keys(incoming)) {
-    next[key] = Math.max(prev[key] ?? 0, incoming[key] ?? 0)
+  for (const key of incomingKeys) {
+    const value = incoming[key] ?? 0
+    if (value - (next[key] ?? 0) > slack) {
+      next[key] = value
+      changed = true
+    }
   }
-  return next
+  return changed ? next : prev
 }
 
 export function isReviewTypingHeartbeat(msg: Record<string, unknown>): boolean {
@@ -63,6 +70,7 @@ export function reviewSessionReachesOtherTeacher(type: string): boolean {
     type === 'teacher-timer-sync' ||
     type === 'sand-timer-start' ||
     type === 'student-curriculum-left-pane' ||
+    type === 'presentation-full-slide' ||
     type === 'worksheet-answer-reveal' ||
     type === 'visual-fullscreen-open' ||
     type === 'visual-fullscreen-close' ||
@@ -203,6 +211,7 @@ export function useReviewSlidePhoneBoard(input: {
       typingSource: typeof msg.typingSource === 'string' && msg.typingSource ? msg.typingSource : clientIdRef.current,
     }
     if (phoneFollowerIdRef.current) {
+      deliverRef.current(payload)
       phoneQueueRef.current?.push(payload)
       return
     }
@@ -432,14 +441,18 @@ export function useReviewSlidePhoneBoard(input: {
         const restMsgs: Record<string, unknown>[] = []
         for (const msg of fresh) {
           const freshType = typeof msg.type === 'string' ? msg.type : ''
-          if (isWhiteboardWireType(freshType) || freshType === 'whiteboard-sim') boardMsgs.push(msg)
+          const liveDraw = isWhiteboardWireType(freshType)
+            || freshType === 'whiteboard-sim'
+            || freshType.startsWith('infographic-draw-')
+            || freshType === 'student-curriculum-left-pane'
+            || freshType === 'presentation-full-slide'
+          if (liveDraw) boardMsgs.push(msg)
           else restMsgs.push(msg)
         }
         for (const msg of boardMsgs) applyRef.current(msg)
         if (priming) {
           for (const msg of restMsgs) remember(msg)
           if (lastSlide) primedSlide = lastSlide
-          if (list.length >= 40) return
           priming = false
           for (const msg of primedState.values()) applyRef.current(msg)
           if (primedSlide) applyRef.current(primedSlide)
