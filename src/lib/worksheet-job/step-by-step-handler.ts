@@ -107,6 +107,9 @@ export type StepByStepParams = {
   sessionQuizCountByDiff?: Record<string, number>
   sessionEssayCountByBloom?: Record<string, number>
   createdIn?: 'exam' | 'worksheet'
+  /** Ghi log API riêng cho bộ câu tạo ngầm. */
+  quizUsageFeature?: string
+  essayUsageFeature?: string
 }
 
 export type StepByStepResult = {
@@ -115,7 +118,7 @@ export type StepByStepResult = {
   questionIds: string[]
 }
 
-async function createOneQuiz(
+export async function createOneQuiz(
   userId: string,
   params: StepByStepParams,
   existingQuestions: Array<{ question: string; options?: string[] }>,
@@ -160,7 +163,12 @@ Schema: ${QUIZ_SCHEMA}`
   let last: { question: string; options: string[]; correctIndex: number; thinkingGuide: string; solution: string } | null = null
   for (let attempt = 0; attempt < 2 && !last; attempt++) {
     const promptAttempt = attempt === 0 ? prompt : `${prompt}\n\n${QUIZ_JSON_RETRY}`
-    raw = await geminiProText(model, promptAttempt, userId, 'worksheet-step-quiz-gemini-pro')
+    raw = await geminiProText(
+      model,
+      promptAttempt,
+      userId,
+      params.quizUsageFeature ?? 'worksheet-step-quiz-gemini-pro'
+    )
     try {
       last = readQuizDraft(raw)
     } catch {
@@ -196,7 +204,7 @@ Schema: ${QUIZ_SCHEMA}`
   return { id: row.id }
 }
 
-async function createOneEssay(
+export async function createOneEssay(
   userId: string,
   params: StepByStepParams,
   existingProblems: string[],
@@ -239,7 +247,12 @@ Schema: ${ESSAY_SCHEMA}`
   let parsed: { problem: string; thinkingGuide: unknown; solution: unknown } | null = null
   for (let attempt = 0; attempt < 2 && !parsed; attempt++) {
     const promptAttempt = attempt === 0 ? prompt : `${prompt}\n\n${ESSAY_JSON_RETRY}`
-    const raw = await geminiProText(model, promptAttempt, userId, 'worksheet-step-essay-gemini-pro')
+    const raw = await geminiProText(
+      model,
+      promptAttempt,
+      userId,
+      params.essayUsageFeature ?? 'worksheet-step-essay-gemini-pro'
+    )
     try {
       parsed = readEssayDraft(raw)
     } catch {
@@ -369,6 +382,29 @@ export async function runStepByStep(
   }
 
   const { curriculumId, topic, subjectId, gradeLevelId } = params
+  const saved = await saveQuestionsOntoCurriculumSheet({
+    userId,
+    curriculumId,
+    topic,
+    subjectId,
+    gradeLevelId,
+    newIds: ids,
+  })
+  return { worksheetId: saved.worksheetId, worksheetMarkdown: saved.worksheetMarkdown, questionIds: ids }
+}
+
+/** Ghép câu mới vào phiếu mới nhất của giáo trình, hoặc tạo phiếu nếu chưa có. */
+export async function saveQuestionsOntoCurriculumSheet(input: {
+  userId: string
+  curriculumId: string | null
+  topic: string
+  subjectId: string
+  gradeLevelId: string
+  newIds: string[]
+}): Promise<{ worksheetId: string; worksheetMarkdown: string }> {
+  const { userId, curriculumId, topic, subjectId, gradeLevelId, newIds } = input
+  const ids = newIds.filter(Boolean)
+  if (ids.length === 0) throw new Error('Không có câu để ghi vào phiếu.')
   const newTypes = (await fetchWorksheetQuestionIdTypesPg(ids)) ?? new Map<string, string>()
   const newOrdered = await fetchWorksheetQuestionsMarkdownRowsOrderedFromPg(ids)
   if (!newOrdered || newOrdered.length !== ids.length) {
@@ -397,7 +433,7 @@ export async function runStepByStep(
       )
       const ok = await updateWorksheetSheetMarkdownQuestionIdsPg(existingWs.id, finalIds, contentMarkdown)
       if (!ok) throw new Error('Không cập nhật phiếu giáo trình.')
-      return { worksheetId: existingWs.id, worksheetMarkdown: contentMarkdown, questionIds: ids }
+      return { worksheetId: existingWs.id, worksheetMarkdown: contentMarkdown }
     }
   }
 
@@ -421,5 +457,5 @@ export async function runStepByStep(
     curriculumId: curriculumId || null,
   })
   if (!newSheetId) throw new Error('Không tạo được phiếu bài tập.')
-  return { worksheetId: newSheetId, worksheetMarkdown: contentMarkdown, questionIds: ids }
+  return { worksheetId: newSheetId, worksheetMarkdown: contentMarkdown }
 }

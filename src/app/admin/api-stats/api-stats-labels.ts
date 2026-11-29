@@ -134,6 +134,8 @@ export const STATIC_API_FEATURE_LABELS: Record<string, string> = {
   'worksheet-solve-sgk-essay-solution-pro': 'Phiếu BT — bù lời giải essay SGK (Pro)',
   'worksheet-step-quiz-gemini-pro': 'Phiếu BT — tạo từng bước: trắc nghiệm (Pro)',
   'worksheet-step-essay-gemini-pro': 'Phiếu BT — tạo từng bước: tự luận (Pro)',
+  'worksheet-seed-quiz-gemini-pro': 'Phiếu BT — bộ câu SGK: trắc nghiệm (Pro)',
+  'worksheet-seed-essay-gemini-pro': 'Phiếu BT — bộ câu SGK: tự luận (Pro)',
   'dich-anh-tai-lieu-vision-ocr': 'Dịch ảnh tài liệu — Cloud Vision OCR (hậu kiểm)',
   'hoan-doi-khuon-mat-vision-face': 'Hoán đổi khuôn mặt — Cloud Vision (FACE_DETECTION)',
   'schools-search-canonicalize-gemini-flash': 'Tìm trường — chuẩn hóa tên bằng AI (Flash)',
