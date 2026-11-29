@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { ChevronLeft, ChevronRight, X, Printer, BarChart2, Play, Pause, Settings2, Timer, RotateCcw, Presentation, Square, LayoutGrid, Monitor, Link2, Smartphone, Tv } from 'lucide-react'
+import { ChevronLeft, ChevronRight, X, Printer, BarChart2, Play, Pause, Settings2, Timer, RotateCcw, Presentation, Monitor, Link2, Smartphone, Tv } from 'lucide-react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 
@@ -73,8 +73,6 @@ export interface PresentationControlBarProps {
   onOpenTeacherView?: () => void
   /** Khi true: nút Chia sẻ vẫn click được dù parent có pointer-events-none (chế độ slide-interaction) */
   shareButtonClickableWhenParentDisabled?: boolean
-  slideViewMode?: 'single' | 'triple'
-  onSlideViewModeChange?: (mode: 'single' | 'triple') => void
   onOpenStudentView?: () => void
   /** Giáo viên: chia sẻ màn hình cho học sinh xem */
   onScreenShareStart?: () => void
@@ -92,7 +90,7 @@ export interface PresentationControlBarProps {
   hideInsert?: boolean
   /** Ẩn số slide (dùng khi hiển thị ở header) */
   hideIndex?: boolean
-  /** Ẩn 3 nút: 1/3 slide + Xem như học sinh (chuyển xuống hàng 3) */
+  /** Ẩn nút Xem như học sinh (chuyển xuống hàng dưới). */
   hideTeacherLeftButtons?: boolean
   /** Ẩn toàn bộ (print) */
   printHidden?: boolean
@@ -143,8 +141,6 @@ export function PresentationControlBar({
   onShareClick,
   onOpenTeacherView,
   shareButtonClickableWhenParentDisabled = false,
-  slideViewMode,
-  onSlideViewModeChange,
   onOpenStudentView,
   onScreenShareStart,
   onScreenShareStop,
@@ -302,12 +298,6 @@ export function PresentationControlBar({
         {/* Cụm riêng của giáo viên đặt sát bên trái */}
         {isRealTeacherBar && (
           <>
-            {onSlideViewModeChange && !hideTeacherLeftButtons && (
-              <div data-control="slide-mode" className={cn('flex rounded-lg border border-slate-600/80 overflow-hidden bg-slate-800/50 shrink-0', highlightClass('slide-mode'))}>
-                <button type="button" onClick={() => onSlideViewModeChange('single')} className={cn('px-2.5 py-1.5 text-xs font-medium transition-colors', slideViewMode === 'single' ? 'bg-amber-500/30 text-amber-300' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700/50')} title="1 slide"><Square className="h-3.5 w-3.5 inline mr-1" />1</button>
-                <button type="button" onClick={() => onSlideViewModeChange('triple')} className={cn('px-2.5 py-1.5 text-xs font-medium transition-colors', slideViewMode === 'triple' ? 'bg-amber-500/30 text-amber-300' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700/50')} title="3 slide"><LayoutGrid className="h-3.5 w-3.5 inline mr-1" />3</button>
-              </div>
-            )}
             {onOpenStudentView && !hideTeacherLeftButtons && (
               <button
                 data-control="xem-học-sinh"

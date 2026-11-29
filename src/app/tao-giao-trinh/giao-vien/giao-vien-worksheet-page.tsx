@@ -4,9 +4,9 @@ import { readWebLocaleFromDocumentCookie } from '@/lib/i18n/read-web-locale-cook
 
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { useSearchParams, useParams } from 'next/navigation'
-import { RotateCcw, LayoutGrid, Square, Sparkles, Edit3, Plus, Save, FileText, FileEdit, History, Maximize2, MonitorPlay, X, ClipboardList, Flag, Presentation, MoreVertical, Trash2, Eye, EyeOff, Keyboard, KeyboardOff, Pause, Play, Target, ChevronLeft, ChevronRight, Tv } from 'lucide-react'
+import { RotateCcw, Sparkles, Edit3, Plus, Save, FileText, FileEdit, History, Maximize2, MonitorPlay, X, ClipboardList, Flag, Presentation, MoreVertical, Trash2, Eye, EyeOff, Keyboard, KeyboardOff, Pause, Play, Target, ChevronLeft, ChevronRight, Tv } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { canSplitBlockAtQuiz, splitContentWithEmbeds, splitBlockContentAtQuizBoundary, parseQuizData, parseContentEmbeds, ContentEmbed, type EmbedType } from '../components/content-embed'
+import { splitContentWithEmbeds, parseQuizData, parseContentEmbeds, ContentEmbed, type EmbedType } from '../components/content-embed'
 import { AnswerScanLaunch, scanQuestionsFromSlide } from '@/components/lop/answer-scan-launch'
 import { openDetachedTeacherSlideWindow } from '@/lib/tao-giao-trinh/teacher-slide-window'
 import { parseContentToBlocks } from '../lib/curriculum-to-slides'
@@ -621,9 +621,8 @@ export default function GiaoVienWorksheetPage() {
   const [notesDirty, setNotesDirty] = useState(false)
   const [visualInputsDirty, setVisualInputsDirty] = useState(false)
   const [slideViewMode, setSlideViewMode] = useState<'single' | 'triple'>('single')
-  /** Điều khiển từ xa chế độ cột phải học sinh (một slide / cả khóa) — đồng bộ postMessage + curriculum-data */
-  const [studentCurriculumRemoteMode, setStudentCurriculumRemoteMode] = useState<'single-slide' | 'markdown-all'>('single-slide')
-  const [splitAtBlock, setSplitAtBlock] = useState<number | null>(null)
+  /** Cột phải giáo trình luôn là chuỗi slide. Bản cũ ghi single-slide được kéo về chuỗi. */
+  const [studentCurriculumRemoteMode, setStudentCurriculumRemoteMode] = useState<'single-slide' | 'markdown-all'>('markdown-all')
   const [curriculumId, setCurriculumId] = useState<string | null>(null)
   const [quizGenLoading, setQuizGenLoading] = useState<number | null>(null)
   const [quizDifficultyPopoverSlide, setQuizDifficultyPopoverSlide] = useState<number | null>(null)
@@ -2749,88 +2748,6 @@ export default function GiaoVienWorksheetPage() {
     if (window.opener) window.opener.postMessage({ type: 'update-notes', slideIndex: currentIndex, teacherNotes: value }, window.location.origin)
   }, [currentIndex])
 
-  const sendMergeSlides = useCallback((index: number) => {
-    if (index < 0 || index >= slides.length - 1) return
-    const a = slides[index]
-    const b = slides[index + 1]
-    const merged: SlideItem = {
-      ...a,
-      blocks: [...(a.blocks || []), ...(b.blocks || [])],
-      teacherNotes: (a.teacherNotes || '') + (b.teacherNotes ? '\n\n' + b.teacherNotes : ''),
-    }
-    const next = [...slides.slice(0, index), merged, ...slides.slice(index + 2)]
-    const nextCurrentIndex = currentIndex === index + 1 ? index : currentIndex > index + 1 ? currentIndex - 1 : currentIndex
-
-    setSlides(next)
-    setCurrentIndex(nextCurrentIndex)
-    if (curriculumId) void persistSlidesRef.current(next)
-    if (window.opener) window.opener.postMessage({ type: 'merge-slides', index }, window.location.origin)
-    try {
-      const w = studentViewWindowRef.current
-      if (w && !w.closed) w.postMessage({ type: 'merge-slides', index }, window.location.origin)
-    } catch { /* ignore */ }
-    // Đồng bộ full state sau khi gộp để giao diện học sinh không bị lệch slide.
-    sendCurriculumDataToStudent(next, nextCurrentIndex)
-    toast({ title: tr('Đã gộp 2 slide', 'Merged 2 slides', '已合并2张幻灯片', '2スライドを結合', '2개 슬라이드 병합'), duration: 1500 })
-  }, [slides, currentIndex, curriculumId, sendCurriculumDataToStudent, toast, tr])
-
-  const sendSplitSlide = useCallback((index: number, splitAtBlock: number) => {
-    const s = slides[index]
-    const blks = Array.isArray(s?.blocks) ? s.blocks : (s?.content ? parseContentToBlocks(s.content) : [])
-    let firstBlocks: typeof blks
-    let secondBlocks: typeof blks
-    let secondHeader: string
-    if (splitAtBlock === -1 && blks.length === 1) {
-      const singleBlock = blks[0]
-      const content = singleBlock?.content ?? ''
-      const split = splitBlockContentAtQuizBoundary(content)
-      if (!split) return
-      firstBlocks = [{ header: singleBlock?.header ?? 'Nội dung', content: split.before }]
-      secondBlocks = [{ header: singleBlock?.header ?? s.title, content: split.after }]
-      secondHeader = singleBlock?.header ?? s.title
-    } else if (splitAtBlock >= 0 && splitAtBlock < blks.length - 1) {
-      firstBlocks = blks.slice(0, splitAtBlock + 1)
-      secondBlocks = blks.slice(splitAtBlock + 1)
-      secondHeader = secondBlocks[0]?.header ?? s.title
-    } else {
-      return
-    }
-    const slide1: SlideItem = {
-      ...s,
-      blocks: firstBlocks,
-    }
-    const slide2: SlideItem = {
-      ...s,
-      title: secondHeader,
-      blocks: secondBlocks,
-      teacherNotes: '',
-      imageUrl: undefined,
-      visualEmbed: undefined,
-      visualLayout: undefined,
-      visualCells: undefined,
-    }
-    const next = [...slides.slice(0, index), slide1, slide2, ...slides.slice(index + 1)]
-    const nextCurrentIndex = currentIndex > index ? currentIndex + 1 : currentIndex
-
-    setSlides(next)
-    setCurrentIndex(nextCurrentIndex)
-    if (curriculumId) void persistSlidesRef.current(next)
-    if (window.opener) window.opener.postMessage({ type: 'split-slide', index, splitAtBlock }, window.location.origin)
-    try {
-      const w = studentViewWindowRef.current
-      if (w && !w.closed) w.postMessage({ type: 'split-slide', index, splitAtBlock }, window.location.origin)
-    } catch { /* ignore */ }
-    // Đồng bộ full state sau khi tách để giao diện học sinh cập nhật đúng danh sách slide.
-    sendCurriculumDataToStudent(next, nextCurrentIndex)
-    setSplitAtBlock(null)
-    toast({ title: tr('Đã tách slide', 'Split slide', '已拆分幻灯片', 'スライドを分割', '슬라이드 분할'), duration: 1500 })
-  }, [slides, currentIndex, curriculumId, sendCurriculumDataToStudent, toast, tr])
-
-  /** splitAtBlock: -1 = tách tại ranh giới quiz (khi 1 block có quiz + nội dung sau) */
-  const sendSplitAtQuiz = useCallback((index: number) => {
-    sendSplitSlide(index, -1)
-  }, [sendSplitSlide])
-
   const handleGenerateQuiz = useCallback(async (slideIndex: number, difficulty: 'easy' | 'medium' | 'hard' = 'medium') => {
     const s = slides[slideIndex]
     if (!s) return
@@ -3608,7 +3525,7 @@ export default function GiaoVienWorksheetPage() {
         (e.data?.mode === 'markdown-all' || e.data?.mode === 'single-slide') &&
         e.source === studentViewWindowRef.current
       ) {
-        setStudentCurriculumRemoteMode(e.data.mode)
+        setStudentCurriculumRemoteMode('markdown-all')
       }
       if (e.data?.type === 'presentation-full-slide' && typeof e.data.full === 'boolean' && e.source === studentViewWindowRef.current) {
         if (e.data.full !== fullSlideRef.current) {
@@ -3731,7 +3648,6 @@ export default function GiaoVienWorksheetPage() {
     setNotesValue(slides[currentIndex]?.teacherNotes ?? '')
     setNotesDirty(false)
     setVisualInputsDirty(false)
-    setSplitAtBlock(null)
   }, [currentIndex, slides, curriculumId, visualInputsDirty])
 
   const handleBlur = useCallback(() => {
@@ -3836,9 +3752,6 @@ export default function GiaoVienWorksheetPage() {
     if (fromBlocks.length > 0) return fromBlocks
     return slide.content ? [slide.content.trim()] : []
   })()
-  const tripleIdxPrev = currentIndex - 1
-  const tripleIdxCur = currentIndex
-  const tripleIdxNext = currentIndex + 1
 
   useEffect(() => {
     if (sections.length === 0 || leftPanelMode !== 'curriculum') return
@@ -3999,8 +3912,6 @@ export default function GiaoVienWorksheetPage() {
           onSandTimerStart={(sec) => sendToStudentView({ type: 'sand-timer-start', seconds: sec })}
           onPrev={() => sendSlideControl('slide-prev')}
           onNext={() => sendSlideControl('slide-next')}
-          slideViewMode={slideViewMode}
-          onSlideViewModeChange={(m) => setSlideViewMode(m)}
           onOpenStudentView={!phoneFollowerId && slides.length > 0 ? openStudentView : undefined}
           onPhoneControl={!phoneFollowerId && slides.length > 0 ? () => phoneBoard.setPhoneRemoteOpen(true) : undefined}
           onShareStudentDisplay={apple.ios ? undefined : () => { void shareStudentWindowToDisplay() }}
@@ -4438,56 +4349,6 @@ export default function GiaoVienWorksheetPage() {
           >
             <div className={cn('flex h-12 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-slate-700/60 bg-slate-900/30 px-3 text-xs font-medium uppercase tracking-wider text-slate-400 md:h-14 md:px-4', narrowTeacherLayout && 'hidden')}>
               <div className="flex min-w-0 flex-1 items-center gap-2 md:gap-3">
-                {!worksheetId && !examCode && slides.length > 0 ? (
-                  <div className="flex shrink-0 items-center gap-1 md:gap-1.5" data-control="gv-remote-student-curriculum-mode">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStudentCurriculumRemoteMode('markdown-all')
-                        sendToStudentView({ type: 'student-curriculum-right-mode', mode: 'markdown-all' })
-                      }}
-                      className={cn(
-                        'flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium normal-case tracking-normal transition-colors md:h-9 md:px-3',
-                        studentCurriculumRemoteMode === 'markdown-all'
-                          ? 'border-emerald-400/80 bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/45'
-                          : 'border-slate-600/80 bg-slate-800/50 text-slate-300 hover:bg-slate-700/55'
-                      )}
-                      title={tr(
-                        'HS: chế độ chuỗi slide — giống nút «Chuỗi slide» trên cửa sổ học sinh',
-                        'Student: slide-sequence mode — same as “Slide sequence” on student window',
-                        '学生：连续幻灯片模式 — 与学生端「连续幻灯片」相同',
-                        '生徒：スライド連続モード — 生徒画面の「スライド連続」と同じ',
-                        '학생: 슬라이드 연속 모드 — 학생 창의 «슬라이드 연속»과 동일'
-                      )}
-                    >
-                      <FileText className="h-3.5 w-3.5 shrink-0 md:h-4 md:w-4" />
-                      {tr('Chuỗi slide', 'Slide sequence', '连续幻灯片', 'スライド連続', '슬라이드 연속')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStudentCurriculumRemoteMode('single-slide')
-                        sendToStudentView({ type: 'student-curriculum-right-mode', mode: 'single-slide' })
-                      }}
-                      className={cn(
-                        'flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium normal-case tracking-normal transition-colors md:h-9 md:px-3',
-                        studentCurriculumRemoteMode === 'single-slide'
-                          ? 'border-amber-400/80 bg-amber-500/30 text-amber-200 ring-1 ring-amber-400/45'
-                          : 'border-slate-600/80 bg-slate-800/50 text-slate-300 hover:bg-slate-700/55'
-                      )}
-                      title={tr(
-                        'HS: một slide — giống nút «Slide đơn» trên cửa sổ học sinh',
-                        'Student: single-slide mode — same as “Single slide” on student window',
-                        '学生：单张模式 — 与学生端「单张幻灯片」相同',
-                        '生徒：1枚モード — 生徒画面の「1枚のスライド」と同じ',
-                        '학생: 한 장 모드 — 학생 창의 «슬라이드 한 장»과 동일'
-                      )}
-                    >
-                      <Square className="h-3.5 w-3.5 shrink-0 md:h-4 md:w-4" />
-                      {tr('Slide đơn', 'Single slide', '单张幻灯片', '1枚のスライド', '슬라이드 한 장')}
-                    </button>
-                  </div>
-                ) : null}
                 <FullSlideToggleButton
                   full={fullSlide}
                   onClick={toggleFullSlide}
@@ -4501,8 +4362,6 @@ export default function GiaoVienWorksheetPage() {
                 />
               </div>
               <div data-control="slide-mode-xem-hoc-sinh" className={cn('flex rounded-lg border border-slate-600/80 overflow-hidden bg-slate-800/50 shrink-0', apple.ios && 'w-full')}>
-                <button type="button" onClick={() => setSlideViewMode('single')} className={cn('px-2.5 py-1.5 text-xs font-medium transition-colors', slideViewMode === 'single' ? 'bg-amber-500/30 text-amber-300' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700/50')} title="1 slide"><Square className="h-3.5 w-3.5 inline mr-1" />1</button>
-                <button type="button" onClick={() => setSlideViewMode('triple')} className={cn('px-2.5 py-1.5 text-xs font-medium transition-colors', slideViewMode === 'triple' ? 'bg-amber-500/30 text-amber-300' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700/50')} title="3 slide"><LayoutGrid className="h-3.5 w-3.5 inline mr-1" />3</button>
                 <button
                   data-control="xem-học-sinh"
                   type="button"
@@ -4528,7 +4387,6 @@ export default function GiaoVienWorksheetPage() {
                 </button>
               </div>
             </div>
-            {slideViewMode === 'single' ? (
               <>
               {(() => {
                 const slide = slides[currentIndex]
@@ -4579,22 +4437,6 @@ export default function GiaoVienWorksheetPage() {
                                 </h2>
                               </div>
                               <div data-teacher-chrome className="flex shrink-0 flex-wrap items-center gap-2">
-                                {(curriculumId || worksheetId) && ((slideMode === 'personal' && personalViewSubMode === 'current') || slideMode === 'shared' || slideMode === 'original') && (currentIndex > 0 || currentIndex < slides.length - 1) && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setSlideViewMode('triple')}
-                                    className="text-[11px] text-emerald-400 hover:text-emerald-300 px-2 py-1 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25"
-                                    title={tr(
-                                      'Mở xem 3 slide cạnh nhau để tách hoặc gộp',
-                                      'Open 3-slide view to split or merge',
-                                      '打开三联幻灯片视图以拆分或合并',
-                                      '分割・結合用に3枚表示を開く',
-                                      '분할·병합을 위해 3장 보기'
-                                    )}
-                                  >
-                                    {tr('Tách/Gộp slide', 'Split / merge slide', '拆分/合并幻灯片', '分割・結合', '분할/병합 슬라이드')}
-                                  </button>
-                                )}
                                 {showDirectEdit && (
                                   <button type="button" onClick={() => { setEditingTitle(currentIndex); setEditingTitleValue(s?.title ?? '') }} className="text-xs text-slate-400 hover:text-amber-400 px-2 py-1 rounded-md hover:bg-slate-700/50 transition-colors">{tr('Sửa tiêu đề', 'Edit title', '编辑标题', 'タイトル編集', '제목 편집')}</button>
                                 )}
@@ -5126,372 +4968,6 @@ export default function GiaoVienWorksheetPage() {
                 })()}
               </div>
               </>
-            ) : (
-            <div className="flex-1 min-h-0 flex flex-col gap-1.5 p-3 overflow-hidden">
-              {([tripleIdxPrev, tripleIdxCur, tripleIdxNext] as const).map((idx, step) => {
-                const isCurrent = step === 1
-                const label = `Slide ${idx + 1}`
-                const s = slides[idx]
-                const blks = !s ? [] : (Array.isArray(s.blocks) && s.blocks.length ? s.blocks : s.content ? parseContentToBlocks(s.content ?? '') : [])
-                const canGo = idx >= 0 && idx < slides.length && idx !== currentIndex
-                return (
-                  <div
-                    key={`${idx}-${currentIndex}`}
-                    className={[
-                      'rounded-lg border p-2 min-h-0 flex-1 flex flex-col transition-all overflow-hidden',
-                      isCurrent ? 'bg-amber-500/10 ring-2 ring-amber-400/50 border-amber-400/40 shadow-lg' : 'bg-slate-800/40 border-slate-600/60 opacity-90 hover:opacity-95',
-                    ].join(' ')}
-                  >
-                    <div className="flex items-center justify-between gap-1 mb-1 shrink-0 flex-wrap">
-                      <span className={['truncate', isCurrent ? 'text-amber-300 font-bold text-base md:text-lg' : 'text-slate-500 text-xs font-medium'].join(' ')}>
-                        {idx >= 0 && idx < slides.length ? `${idx + 1}/${slides.length} ${s?.title ?? ''}` : label} {isCurrent && `· ${label}`}
-                      </span>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {canGo && (
-                          <button type="button" onClick={() => window.opener?.postMessage({ type: 'slide-go', index: idx }, window.location.origin)} className="text-[11px] text-amber-400 hover:text-amber-300 px-2 py-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 transition-colors">
-                            {tr('Chuyển đến', 'Go to', '转到', '移動', '이동')}
-                          </button>
-                        )}
-                        {isCurrent && idx > 0 && (
-                          <button type="button" onClick={() => sendMergeSlides(idx - 1)} className="text-[11px] text-emerald-400 hover:text-emerald-300 px-2 py-1 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25" title={tr('Gộp slide trước', 'Merge prev', '合并上一张', '前を結合', '이전 병합')}>
-                            {tr('Gộp trước', 'Merge prev', '合并前', '前を結合', '이전 병합')}
-                          </button>
-                        )}
-                        {isCurrent && idx >= 0 && idx < slides.length - 1 && (
-                          <button type="button" onClick={() => sendMergeSlides(idx)} className="text-[11px] text-emerald-400 hover:text-emerald-300 px-2 py-1 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25" title={tr('Gộp slide sau', 'Merge next', '合并下一张', '次を結合', '다음 병합')}>
-                            {tr('Gộp sau', 'Merge next', '合并后', '次を結合', '다음 병합')}
-                          </button>
-                        )}
-                        {isCurrent && (
-                          getQuizCount(blks) < 1 ? (
-                            <Popover open={quizDifficultyPopoverSlide === idx} onOpenChange={(o) => setQuizDifficultyPopoverSlide(o ? idx : null)}>
-                              <PopoverTrigger asChild>
-                                <button
-                                  type="button"
-                                  disabled={quizGenLoading !== null}
-                                  className="text-xs text-violet-400 hover:text-violet-300 px-1.5 py-0.5 rounded bg-slate-700/50 flex items-center gap-1"
-                                  title={tr('Tạo câu hỏi trắc nghiệm', 'Generate quiz', '生成测验', 'クイズ作成', '퀴즈 생성')}
-                                >
-                                  <Sparkles className="h-3 w-3" />
-                                  {quizGenLoading === idx ? (
-                                    tr('Đang tạo...', 'Creating...', '创建中...', '作成中...', '생성 중...')
-                                  ) : (
-                                    <>
-                                      {tr('Tạo câu hỏi', 'Add quiz', '添加测验', 'クイズ追加', '퀴즈 추가')}
-                                      {slideQuizGenCreditSuffix}
-                                    </>
-                                  )}
-                                </button>
-                              </PopoverTrigger>
-                              <PopoverContent className="w-48 p-2" align="start">
-                                <p className="text-xs font-medium text-foreground mb-2">{tr('Chọn độ khó', 'Select difficulty', '选择难度', '難易度を選択', '난이도 선택')}</p>
-                                <div className="flex flex-col gap-1">
-                                  {QUIZ_DIFFICULTIES.map((d) => (
-                                    <button
-                                      key={d}
-                                      type="button"
-                                      onClick={() => void handleGenerateQuiz(idx, d)}
-                                      className={`text-left text-sm font-medium px-2.5 py-2 rounded-md transition-colors ${
-                                        d === 'easy'
-                                          ? 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20'
-                                          : d === 'medium'
-                                            ? 'text-amber-600 dark:text-amber-400 hover:bg-amber-500/20'
-                                            : 'text-rose-600 dark:text-rose-400 hover:bg-rose-500/20'
-                                      }`}
-                                    >
-                                      {d === 'easy' ? tr('Dễ', 'Easy', '简单', '易しい', '쉬움') : d === 'medium' ? tr('Trung bình', 'Medium', '中等', '普通', '보통') : tr('Khó', 'Hard', '困难', '難しい', '어려움')}
-                                    </button>
-                                  ))}
-                                </div>
-                              </PopoverContent>
-                            </Popover>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={openQuizPopupFresh}
-                              className="text-xs text-violet-400 hover:text-violet-300 px-1.5 py-0.5 rounded bg-slate-700/50 flex items-center gap-1"
-                              title={tr('Xem câu hỏi trắc nghiệm', 'View quiz', '查看测验', 'クイズを見る', '퀴즈 보기')}
-                            >
-                              <ClipboardList className="h-3 w-3" />
-                              {tr('Xem câu hỏi', 'View quiz', '查看测验', 'クイズを見る', '퀴즈 보기')}
-                            </button>
-                          )
-                        )}
-                        {isCurrent && (blks.length >= 2 || (blks.length === 1 && canSplitBlockAtQuiz(blks[0]?.content ?? ''))) && (
-                          splitAtBlock !== null && splitAtBlock >= 0 ? (
-                            <span className="flex items-center gap-1">
-                              <select value={splitAtBlock} onChange={(e) => setSplitAtBlock(Number(e.target.value))} className="text-xs bg-slate-700 text-slate-200 rounded px-1 py-0.5 border border-slate-600">
-                                {blks.slice(0, -1).map((_, i) => (
-                                  <option key={i} value={i}>Sau block {i + 1}</option>
-                                ))}
-                              </select>
-                              <button type="button" onClick={() => sendSplitSlide(idx, splitAtBlock)} className="text-xs text-amber-400 hover:text-amber-300">Tách</button>
-                              <button type="button" onClick={() => setSplitAtBlock(null)} className="text-xs text-slate-400">Hủy</button>
-                            </span>
-                          ) : blks.length === 1 && canSplitBlockAtQuiz(blks[0]?.content ?? '') ? (
-                            <button type="button" onClick={() => sendSplitAtQuiz(idx)} className="text-xs text-amber-400 hover:text-amber-300 px-1.5 py-0.5 rounded bg-slate-700/50" title="Tách slide tại ranh giới câu hỏi trắc nghiệm">
-                              Tách tại câu hỏi
-                            </button>
-                          ) : (
-                            <button type="button" onClick={() => setSplitAtBlock(0)} className="text-xs text-amber-400 hover:text-amber-300 px-1.5 py-0.5 rounded bg-slate-700/50" title="Tách slide tại ranh giới block">
-                              Tách slide
-                            </button>
-                          )
-                        )}
-                      </div>
-                    </div>
-                    {blks.length > 0 ? (
-                      <div data-teacher-chrome className="mb-1 shrink-0">
-                        {renderSlideLevelTypingToolbar(idx, blks, 'compact')}
-                      </div>
-                    ) : null}
-                    <div className="flex-1 min-h-0 overflow-y-auto space-y-1 text-base md:text-lg">
-                      {blks.length > 0 ? (
-                        <>
-                          {blks.map((b, i) => {
-                          const blockProposals = isCurrent && curriculumId ? proposals.filter((p) => p.slide_index === idx && p.block_index === i) : []
-                          const isEditing = isCurrent && editingBlock?.slideIndex === idx && editingBlock?.blockIndex === i
-                        const isBảnChung = slideMode === 'shared' || slideMode === 'original' || slideMode === null
-                        const showProposalUi = Boolean(isCurrent && (curriculumId || worksheetId) && isBảnChung)
-                        const showDirectEdit = Boolean(isCurrent && curriculumId && slideMode === 'personal' && personalViewSubMode === 'current')
-                        const showSolutionTypingToolbar =
-                          (isWorksheetSlideMode && !!(b as { isAnswer?: boolean }).isAnswer) ||
-                          (!isWorksheetSlideMode && !!curriculumId)
-                          return (
-                            <div key={i} className="rounded-lg bg-slate-800/50 p-2 border border-slate-600/50">
-                              {(b.header || (b as { isAnswer?: boolean }).isAnswer || (!!curriculumId && !worksheetId && !examCode)) && (
-                                <div className="flex flex-wrap items-center gap-1 mb-0.5">
-                                  <span className="text-amber-300/90 font-bold text-xs">{b.header || tr('Đáp án', 'Answer', '答案', '解答', '정답')}</span>
-                                  {isWorksheetSlideMode && showSolutionTypingToolbar && (
-                                    <button type="button" onClick={() => setAnswerVisibility((prev) => ({ ...prev, [`${idx}-${i}`]: !(prev[`${idx}-${i}`] !== false) }))} className="text-[10px] px-1.5 py-0.5 rounded bg-slate-600/50 hover:bg-slate-600/70 text-slate-300 flex items-center gap-0.5" title={answerVisibility[`${idx}-${i}`] !== false ? tr('Ẩn đáp án trên màn hình học sinh và tạm dừng hiệu ứng gõ lời giải', 'Hide answer on student view and pause typing', '在学生界面隐藏答案并暂停打字', '生徒画面で解答を非表示・タイピング一時停止', '학생 화면에서 정답 숨기기 및 타이핑 일시정지') : tr('Hiện đáp án trên màn hình học sinh và tiếp tục gõ lời giải', 'Show answer on student view and resume typing', '在学生界面显示答案并继续打字', '生徒画面で解答を表示・タイピング再開', '학생 화면에서 정답 표시 및 타이핑 재개')}>
-                                      {answerVisibility[`${idx}-${i}`] !== false ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
-                                      {answerVisibility[`${idx}-${i}`] !== false ? tr('Ẩn', 'Hide', '隐藏', '非表示', '숨김') : tr('Hiện', 'Show', '显示', '表示', '표시')}
-                                    </button>
-                                  )}
-                                  {showSolutionTypingToolbar && isWorksheetSlideMode && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const key = `${idx}-${i}`
-                                        setAnswerTypingSegmentsPerBlock((prev) => {
-                                          const next = { ...prev }
-                                          next[key] = !(next[key] !== false)
-                                          return next
-                                        })
-                                      }}
-                                      className="text-[10px] px-1.5 py-0.5 rounded bg-slate-600/50 hover:bg-slate-600/70 text-slate-300 flex items-center gap-0.5"
-                                      title={
-                                        answerTypingSegmentsPerBlock[`${idx}-${i}`] !== false
-                                          ? tr(
-                                              'Tắt gõ segment cho khối này',
-                                              'Turn off segment typing for this block',
-                                              '关闭此块的逐段打字',
-                                              'このブロックのセグメント入力をオフ',
-                                              '이 블록 세그먼트 타이핑 끄기'
-                                            )
-                                          : tr(
-                                              'Bật gõ segment cho khối này',
-                                              'Turn on segment typing for this block',
-                                              '开启此块的逐段打字',
-                                              'このブロックのセグメント入力をオン',
-                                              '이 블록 세그먼트 타이핑 켜기'
-                                            )
-                                      }
-                                    >
-                                      {answerTypingEnabled[`${idx}-${i}`] !== false ? <KeyboardOff className="h-3 w-3" /> : <Keyboard className="h-3 w-3" />}
-                                    </button>
-                                  )}
-                                </div>
-                              )}
-                              {isEditing ? (
-                                <div className="space-y-1">
-                                  <textarea value={editingValue} onChange={(e) => setEditingValue(e.target.value)} className="w-full rounded bg-slate-700 p-1.5 text-slate-200 text-xs min-h-[60px]" />
-                                  <div className="flex gap-1">
-                                    <button type="button" onClick={() => {
-                                      const newBlocks = blks.map((bl, j) => j === i ? { ...bl, content: editingValue } : bl)
-                                      updateSlideBlocksAndPersist(idx, newBlocks)
-                                      setEditingBlock(null)
-                                    }} className="text-[10px] text-emerald-400">{tr('Lưu', 'Save', '保存', '保存', '저장')}</button>
-                                    <button type="button" onClick={() => setEditingBlock(null)} className="text-[10px] text-slate-400">{tr('Hủy', 'Cancel', '取消', 'キャンセル', '취소')}</button>
-                                  </div>
-                                </div>
-                              ) : (
-                                <>
-                                  <div className="text-slate-200 text-sm md:text-base whitespace-pre-wrap break-words leading-relaxed min-w-0 text-left space-y-1 [&_ul]:list-disc [&_ul]:pl-4 [&_ul]:space-y-1">
-                                    {asArray(splitContentWithEmbeds(b.content ?? '')).map((p, j) => {
-                                      if (p.type === 'text') return p.value ? <span key={j} className="line-clamp-4">{p.value}</span> : null
-                                      if (p.type === 'embed' && p.embedType === 'quiz') {
-                                        const q = parseQuizData(p.urlOrId)
-                                        if (!q) return null
-                                        return (
-                                          <div key={j} className="rounded bg-violet-500/15 border border-violet-400/30 p-1.5">
-                                            <div className="text-violet-200 font-medium text-xs mb-0.5">{tr('Câu hỏi trắc nghiệm', 'Quiz', '测验', 'クイズ', '퀴즈')}</div>
-                                            <p className="text-slate-200/95 text-sm md:text-base line-clamp-2">{q.question}</p>
-                                          </div>
-                                        )
-                                      }
-                                      if (p.type === 'embed') {
-                                        return (
-                                          <div key={j} className="rounded overflow-hidden border border-slate-600/60">
-                                            <ContentEmbed type={p.embedType} urlOrId={p.urlOrId} width={200} height={120} tr={tr} />
-                                          </div>
-                                        )
-                                      }
-                                      return null
-                                    })}
-                                  </div>
-                                  <div className="mt-1 flex flex-wrap gap-1">
-                                    {(curriculumId || worksheetId) && asArray(splitContentWithEmbeds(b.content ?? '')).filter((p): p is { type: 'embed'; embedType: 'quiz'; urlOrId: string; rawMarker: string } => p.type === 'embed' && p.embedType === 'quiz').map((p, qIdx) => (
-                                      <button key={qIdx} type="button" disabled={!!quizReportLoading || !!worksheetId || !!examCode} title={(worksheetId || examCode) ? tr('Chỉ cho giáo trình đã lưu', 'Only for saved curriculum', '仅限已保存课程', '保存済みカリキュラムのみ', '저장된 교육과정만') : undefined} onClick={() => curriculumId && reportQuizWrong({ curriculumId, slideIndex: idx, blockIndex: i, quizMarker: p.rawMarker, slideTitle: s?.title ?? '', slideContent: (blks ?? []).map((bl) => (bl.header ? `### ${bl.header}\n\n` : '') + (bl.content ?? '')).join('\n\n') })} className={cn('text-[10px] font-medium px-1.5 py-0.5 rounded flex items-center gap-0.5', curriculumId ? 'text-rose-300 hover:text-rose-200 bg-rose-500/20 disabled:opacity-50' : 'text-rose-400/60 bg-rose-500/10 cursor-not-allowed opacity-60')}>
-                                        <Flag className="h-2.5 w-2.5" />{tr('Báo sai', 'Report wrong', '报告错误', '誤り報告', '오류 신고')}
-                                      </button>
-                                    ))}
-                                    {showDirectEdit && (
-                                      <button type="button" onClick={() => { setEditingBlock({ slideIndex: idx, blockIndex: i }); setEditingValue(b.content ?? '') }} className="text-[10px] font-medium text-violet-300 hover:text-violet-200 px-1.5 py-0.5 rounded bg-violet-500/20 flex items-center gap-0.5">
-                                        <Edit3 className="h-2.5 w-2.5" />{tr('Sửa', 'Edit', '编辑', '編集', '편집')}
-                                      </button>
-                                    )}
-                                    {showProposalUi && worksheetId && (
-                                      <button
-                                        type="button"
-                                        onClick={() => void openWorksheetBlockEditorFromSlide(idx)}
-                                        className="text-[10px] font-medium px-1.5 py-0.5 rounded flex items-center gap-0.5 text-amber-300 hover:text-amber-200 bg-amber-500/20"
-                                      >
-                                        <Edit3 className="h-2.5 w-2.5" />
-                                        {tr('Sửa', 'Edit', '编辑', '編集', '편집')}
-                                      </button>
-                                    )}
-                                    {showProposalUi && !worksheetId && (
-                                      <>
-                                        <button type="button" onClick={() => setProposalDialog({ open: true, slideIndex: idx, blockIndex: i, type: 'add', blockHeader: b.header })} className={cn('text-[10px] font-medium px-1.5 py-0.5 rounded flex items-center gap-0.5', curriculumId ? 'text-emerald-300 hover:text-emerald-200 bg-emerald-500/20' : 'text-emerald-400/60 bg-emerald-500/10 cursor-not-allowed opacity-60')}>
-                                          <Plus className="h-2.5 w-2.5" />{tr('Đề xuất thêm', 'Propose add', '建议添加', '追加提案', '추가 제안')}
-                                        </button>
-                                      </>
-                                    )}
-                                  </div>
-                                  {blockProposals.map((p) => (
-                                    <SlideProposalVote key={p.id} proposal={p} currentUserId={currentUserId} tr={tr} onVoted={refreshProposals} onDeleted={refreshProposals} />
-                                  ))}
-                                </>
-                              )}
-                            </div>
-                          )
-                        })}
-                        </>
-                      ) : null}
-                      {blks.length > 0 && isCurrent && slideMode === 'personal' && personalViewSubMode === 'current' && curriculumId && (
-                        <button type="button" onClick={() => {
-                          const newBlocks = [...blks, { header: tr('Nội dung', 'Content', '内容', '内容', '내용'), content: '' }]
-                          updateSlideBlocksAndPersist(idx, newBlocks)
-                        }} className="w-full py-1.5 rounded border border-dashed border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/15 text-[10px] font-medium flex items-center justify-center gap-1 transition-colors">
-                          <Plus className="h-2.5 w-2.5" />{tr('Thêm ý', 'Add', '添加', '追加', '추가')}
-                        </button>
-                      )}
-                      {blks.length === 0 ? (s?.content ? (
-                        <div className="rounded-lg bg-slate-800/50 p-2 border border-slate-600/50">
-                          {(isCurrent && editingBlock?.slideIndex === idx && editingBlock?.blockIndex === 0) ? (
-                            <div className="space-y-1">
-                              <textarea value={editingValue} onChange={(e) => setEditingValue(e.target.value)} className="w-full rounded bg-slate-700 p-1.5 text-slate-200 text-xs min-h-[50px]" />
-                              <div className="flex gap-1">
-                                <button type="button" onClick={() => {
-                                  const newBlocks = parseContentToBlocks(editingValue)
-                                  updateSlideBlocksAndPersist(idx, newBlocks, '')
-                                  setEditingBlock(null)
-                                }} className="text-[10px] text-emerald-400">{tr('Lưu', 'Save', '保存', '保存', '저장')}</button>
-                                <button type="button" onClick={() => setEditingBlock(null)} className="text-[10px] text-slate-400">{tr('Hủy', 'Cancel', '取消', 'キャンセル', '취소')}</button>
-                              </div>
-                            </div>
-                          ) : (
-                            <>
-                              <div className="text-slate-200 text-sm md:text-base whitespace-pre-wrap break-words leading-relaxed min-w-0 text-left space-y-1 [&_ul]:list-disc [&_ul]:pl-4 [&_ul]:space-y-1">
-                                {asArray(splitContentWithEmbeds(s.content ?? '')).map((p, j) => {
-                                  if (p.type === 'text') return p.value ? <span key={j} className="line-clamp-4">{p.value}</span> : null
-                                  if (p.type === 'embed' && p.embedType === 'quiz') {
-                                    const q = parseQuizData(p.urlOrId)
-                                    if (!q) return null
-                                    return (
-                                      <div key={j} className="rounded bg-violet-500/15 border border-violet-400/30 p-1.5">
-                                        <div className="text-violet-200 font-medium text-xs mb-0.5">{tr('Câu hỏi trắc nghiệm', 'Quiz', '测验', 'クイズ', '퀴즈')}</div>
-                                        <p className="text-slate-200/95 text-sm md:text-base line-clamp-2">{q.question}</p>
-                                      </div>
-                                    )
-                                  }
-                                  if (p.type === 'embed') {
-                                    return (
-                                      <div key={j} className="rounded overflow-hidden border border-slate-600/60">
-                                        <ContentEmbed type={p.embedType} urlOrId={p.urlOrId} width={200} height={120} tr={tr} />
-                                      </div>
-                                    )
-                                  }
-                                  return null
-                                })}
-                              </div>
-                              {isCurrent && (curriculumId || worksheetId) && asArray(splitContentWithEmbeds(s.content ?? '')).filter((p): p is { type: 'embed'; embedType: 'quiz'; urlOrId: string; rawMarker: string } => p.type === 'embed' && p.embedType === 'quiz').map((p, qIdx) => (
-                                <button key={qIdx} type="button" disabled={!!quizReportLoading || !!worksheetId || !!examCode} title={(worksheetId || examCode) ? tr('Chỉ cho giáo trình đã lưu', 'Only for saved curriculum', '仅限已保存课程', '保存済みカリキュラムのみ', '저장된 교육과정만') : undefined} onClick={() => curriculumId && reportQuizWrong({ curriculumId, slideIndex: idx, blockIndex: 0, quizMarker: p.rawMarker, slideTitle: s?.title ?? '', slideContent: s.content ?? '' })} className={cn('text-[10px] px-1.5 py-0.5 rounded flex items-center gap-0.5 border border-rose-500/50 mt-1', curriculumId ? 'text-rose-400 hover:text-rose-300 bg-slate-700/50 disabled:opacity-50' : 'text-rose-400/60 bg-slate-700/30 cursor-not-allowed opacity-60')}>
-                                  <Flag className="h-2.5 w-2.5" />{tr('Báo sai', 'Report wrong', '报告错误', '誤り報告', '오류 신고')}
-                                </button>
-                              ))}
-                              {isCurrent && slideMode === 'personal' && personalViewSubMode === 'current' && curriculumId && (
-                                <div className="mt-1">
-                                  <button type="button" onClick={() => { setEditingBlock({ slideIndex: idx, blockIndex: 0 }); setEditingValue(s.content ?? '') }} className="text-[10px] text-violet-400 hover:text-violet-300 px-1.5 py-0.5 rounded bg-slate-700/50 flex items-center gap-0.5 border border-violet-500/50">
-                                    <Edit3 className="h-2.5 w-2.5" />{tr('Sửa', 'Edit', '编辑', '編集', '편집')}
-                                  </button>
-                                </div>
-                              )}
-                              {isCurrent && (slideMode === 'shared' || slideMode === 'original' || slideMode === null) && worksheetId && (
-                                <div className="mt-1.5 flex flex-wrap gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => void openWorksheetBlockEditorFromSlide(idx)}
-                                    className="text-[10px] px-1.5 py-0.5 rounded flex items-center gap-0.5 text-amber-400 hover:text-amber-300 bg-slate-700/50 border border-amber-500/50"
-                                  >
-                                    <Edit3 className="h-2.5 w-2.5" />
-                                    {tr('Sửa', 'Edit', '编辑', '編集', '편집')}
-                                  </button>
-                                </div>
-                              )}
-                              {isCurrent && (slideMode === 'shared' || slideMode === 'original' || slideMode === null) && curriculumId && !worksheetId && !examCode && (
-                                <div className="mt-1.5 flex flex-wrap gap-1">
-                                  <button type="button" onClick={() => setProposalDialog({ open: true, slideIndex: idx, blockIndex: 0, type: 'add' })} className="text-[10px] px-1.5 py-0.5 rounded flex items-center gap-0.5 text-emerald-400 hover:text-emerald-300 bg-slate-700/50 border border-emerald-500/50">
-                                    <Plus className="h-2.5 w-2.5" />{tr('Đề xuất bổ sung', 'Propose addition', '建议补充', '追加提案', '추가 제안')}
-                                  </button>
-                                </div>
-                              )}
-                              {proposals.filter((p) => p.slide_index === idx && p.block_index === 0).map((p) => (
-                                <SlideProposalVote key={p.id} proposal={p} currentUserId={currentUserId} tr={tr} onVoted={refreshProposals} onDeleted={refreshProposals} />
-                              ))}
-                            </>
-                          )}
-                        </div>
-                      ) : (
-                        <p className="text-slate-500 text-xs">{tr('Không có nội dung', 'No content', '无内容', 'コンテンツなし', '내용 없음')}</p>
-                      )) : null}
-                      {blks.length === 0 && s?.content && isCurrent && slideMode === 'personal' && personalViewSubMode === 'current' && curriculumId && (
-                        <button type="button" onClick={() => {
-                          const newBlocks = [...parseContentToBlocks(s.content ?? ''), { header: tr('Nội dung', 'Content', '内容', '内容', '내용'), content: '' }]
-                          updateSlideBlocksAndPersist(idx, newBlocks, '')
-                        }} className="w-full py-1 rounded border border-dashed border-emerald-500/50 text-emerald-400 hover:bg-emerald-500/10 text-[10px] flex items-center justify-center gap-0.5 mt-0.5">
-                          <Plus className="h-3 w-3" />{tr('Thêm ý', 'Add point', '添加要点', '追加', '의견 추가')}
-                        </button>
-                      )}
-                    </div>
-                    {isCurrent && (
-                      <div className="mt-1.5 pt-1.5 border-t border-slate-600/60 shrink-0">
-                        <label className="block text-amber-300/90 font-medium text-[10px] mb-0.5">{tr('Ghi chú', 'Notes', '备注', 'メモ', '메모')}</label>
-                        <textarea
-                          value={notesValue}
-                          onChange={(e) => { setNotesValue(e.target.value); setNotesDirty(true) }}
-                          onBlur={handleBlur}
-                          placeholder={tr('Gợi ý câu hỏi, ví dụ...', 'Question hints, examples...', '问题提示、示例...', '質問のヒント、例...', '질문 힌트, 예시...')}
-                          className="w-full rounded bg-slate-700/50 p-1.5 min-h-[36px] max-h-[64px] text-slate-200 placeholder-slate-500 border border-slate-600 focus:border-amber-500/50 text-xs resize-y transition-colors"
-                        />
-                      </div>
-                    )}
-                  </div>
-                )
-              })}
-              </div>
-            )}
           </div>
         </div>
         </div>

@@ -38,6 +38,7 @@ import { PW_SHOP_CART_PAGE_CSS } from '@/lib/partner-website/shop/partner-site-c
 import { PW_SHOP_ACCOUNT_COMMERCE_POLISH_CSS } from '@/lib/partner-website/shop/partner-site-account-commerce-polish-css'
 import { PW_SHOP_FOOTER_FIT_CSS } from '@/lib/partner-website/shop/partner-site-footer-fit-css'
 import { PW_SHOP_ORDER_STATUS_TABS_CSS } from '@/lib/partner-website/shop/partner-site-order-status-tabs-css'
+import { PW_DEPOSIT_FACE_CSS } from '@/lib/partner-website/shop/partner-site-deposit-face-css'
 import {
   PW_CHROME_BTN_MIN_H,
   PW_CHROME_H_VAR,
@@ -1368,7 +1369,8 @@ ${PW_SHOP_AFFILIATE_CSS}
 ${PW_SHOP_CART_PAGE_CSS}
 ${PW_SHOP_ACCOUNT_COMMERCE_POLISH_CSS}
 ${PW_SHOP_FOOTER_FIT_CSS}
-${PW_SHOP_ORDER_STATUS_TABS_CSS}`
+${PW_SHOP_ORDER_STATUS_TABS_CSS}
+${PW_DEPOSIT_FACE_CSS}`
 }
 
 export const PARTNER_SHOP_THEME_STYLE_ID = 'pw-shop-theme-css'

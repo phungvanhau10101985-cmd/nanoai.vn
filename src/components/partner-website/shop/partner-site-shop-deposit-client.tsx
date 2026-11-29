@@ -52,6 +52,7 @@ import {
 import { getWhyDepositCopy } from '@/lib/partner-website/shop/why-deposit-copy'
 import { isWhyDepositHttpUrl, whyDepositZaloMessage } from '@/lib/partner-website/shop/why-deposit'
 import { PartnerSiteDepositWhyDisclosure } from '@/components/partner-website/shop/partner-site-deposit-why-disclosure'
+import { PW_DEPOSIT_FACE_CSS } from '@/lib/partner-website/shop/partner-site-deposit-face-css'
 import { PartnerSiteStorefrontProductHits } from '@/components/partner-website/shop/partner-site-product-hit-link'
 import { PartnerSiteDepositReassure } from '@/components/partner-website/shop/partner-site-deposit-reassure'
 import { trackPartnerSiteDepositPage, trackPartnerSitePurchase } from '@/lib/partner-website/shop/partner-site-shop-tracking'
@@ -736,6 +737,7 @@ export function PartnerSiteShopDepositClient({
 
   return (
     <>
+    <style>{PW_DEPOSIT_FACE_CSS}</style>
     <div className="pw-shop-deposit">
       {toast ? (
         <div className="pw-shop-deposit-toast" role="status">

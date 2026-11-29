@@ -3,7 +3,7 @@
 
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { X, ArrowRight, TrendingUp, CalendarCheck, Lightbulb, BookOpen, Target, ClipboardList, Maximize2, MonitorPlay, Timer, Link2, Copy, ExternalLink, FileText, Square, ChevronLeft, ChevronRight, Tv } from 'lucide-react'
+import { X, ArrowRight, TrendingUp, CalendarCheck, Lightbulb, BookOpen, Target, ClipboardList, Maximize2, MonitorPlay, Timer, Link2, Copy, ExternalLink, ChevronLeft, ChevronRight, Tv } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -15,7 +15,7 @@ import { parseCurriculumToSlides, parseContentToBlocks, type AISlideData } from 
 import { presentationBeatCount, stepPresentationBeat } from '../lib/presentation-beat'
 import { latexToReadable } from '../lib/latex-to-readable'
 import { buildSpatialGeoGebraUrl } from '../lib/geogebra-spatial'
-import { ContentEmbed, parseContentEmbeds, splitBlockContentAtQuizBoundary } from './content-embed'
+import { ContentEmbed, parseContentEmbeds } from './content-embed'
 import { AnimatedCharReveal } from './animated-char-reveal'
 import { CurriculumBlockContentWithEmbeds } from './curriculum-block-content-with-embeds'
 import { WorksheetBlockContentWithEmbeds } from './worksheet-block-content-with-embeds'
@@ -1445,7 +1445,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
   }>({
     currentIndex: 0,
     presentationMode: 'independent',
-    studentCurriculumRightMode: 'single-slide',
+    studentCurriculumRightMode: 'markdown-all',
     studentCurriculumLeftPaneTab: 'visual',
   })
   const [slides, setSlides] = useState<SlideItem[]>([])
@@ -1463,7 +1463,6 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
   const initialSlideSyncedRef = useRef(false)
   const pendingSlideGoIndexRef = useRef<number | null>(null)
   const latestPhoneSlideRef = useRef<{ index: number; at: number } | null>(null)
-  const latestPhoneModeRef = useRef<{ mode: 'single-slide' | 'markdown-all'; at: number } | null>(null)
   const ignoreChainScrollUntilRef = useRef(0)
   /** Cửa sổ này vừa cuộn bằng tay — lệnh cuộn từ máy khác không được kéo ngược. */
   const localChainScrollHostUntilRef = useRef(0)
@@ -1696,11 +1695,10 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
   const isStudentCurriculumSlide = !isTeacherView && !worksheetPresentation
   const [infographicFullscreenOpen, setInfographicFullscreenOpen] = useState(false)
   const shouldRenderInlineInfographicCanvas = !visualFullscreenOpen && !infographicFullscreenOpen
-  /** Học sinh + giáo trình (không phiếu): cột phải — một slide hoặc toàn bộ slide nối liền (markdown). */
-  const [studentCurriculumRightMode, setStudentCurriculumRightMode] = useState<'single-slide' | 'markdown-all'>('single-slide')
+  /** Học sinh + giáo trình (không phiếu): cột phải luôn là chuỗi slide. */
+  const [studentCurriculumRightMode, setStudentCurriculumRightMode] = useState<'single-slide' | 'markdown-all'>('markdown-all')
   /**
-   * Giống `chainImageSlideIndex` bên giáo viên: khi cột phải ở chế độ Chuỗi slide,
-   * ảnh trái theo slide đang nằm gần đỉnh khung cuộn; Slide đơn thì theo currentIndex.
+   * Giống `chainImageSlideIndex` bên giáo viên: ảnh trái theo slide đang nằm gần đỉnh khung cuộn.
    */
   const [studentChainImageSlideIndex, setStudentChainImageSlideIndex] = useState(0)
   const studentChainImageLockRef = useRef(0)
@@ -1796,13 +1794,6 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       return next
     })
   }, [])
-  const notifyTeacherStudentCurriculumMode = useCallback((mode: 'single-slide' | 'markdown-all') => {
-    try {
-      window.opener?.postMessage({ type: 'student-curriculum-right-mode-changed', mode }, window.location.origin)
-    } catch {
-      /* ignore */
-    }
-  }, [])
   const notifyTeacherStudentCurriculumLeftPane = useCallback((pane: 'visual' | 'infographic' | 'whiteboard') => {
     try {
       window.opener?.postMessage({ type: 'student-curriculum-left-pane-changed', pane }, window.location.origin)
@@ -1812,9 +1803,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
   }, [])
   useEffect(() => {
     if (syncedStudentCurriculumRightMode !== 'markdown-all' && syncedStudentCurriculumRightMode !== 'single-slide') return
-    const recent = latestPhoneModeRef.current
-    if (recent && Date.now() - recent.at < 8000 && recent.mode !== syncedStudentCurriculumRightMode) return
-    setStudentCurriculumRightMode(syncedStudentCurriculumRightMode)
+    setStudentCurriculumRightMode('markdown-all')
   }, [syncedStudentCurriculumRightMode])
   useEffect(() => {
     if (syncedStudentCurriculumLeftPane !== 'infographic' && syncedStudentCurriculumLeftPane !== 'visual' && syncedStudentCurriculumLeftPane !== 'whiteboard') return
@@ -2033,7 +2022,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
         setPresentationMode(data.presentationMode)
       }
       if (data.studentCurriculumRightMode === 'markdown-all' || data.studentCurriculumRightMode === 'single-slide') {
-        setStudentCurriculumRightMode(data.studentCurriculumRightMode)
+        setStudentCurriculumRightMode('markdown-all')
       }
       if (data.studentCurriculumLeftPaneTab === 'visual' || data.studentCurriculumLeftPaneTab === 'infographic' || data.studentCurriculumLeftPaneTab === 'whiteboard') {
         setStudentCurriculumLeftPaneTab(data.studentCurriculumLeftPaneTab)
@@ -3317,8 +3306,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
         (e.data?.mode === 'markdown-all' || e.data?.mode === 'single-slide')
       ) {
         if (!isTeacherView && !worksheetPresentation) {
-          latestPhoneModeRef.current = { mode: e.data.mode, at: Date.now() }
-          setStudentCurriculumRightMode(e.data.mode)
+          setStudentCurriculumRightMode('markdown-all')
         }
       }
       else if (t === 'presentation-full-slide' && typeof e.data?.full === 'boolean') {
@@ -4584,70 +4572,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
   useEffect(() => {
     const handler = (e: MessageEvent) => {
       if (e.origin !== window.location.origin) return
-      if (e.data?.type === 'merge-slides' && typeof e.data?.index === 'number') {
-        const idx = e.data.index
-        setSlides((prev) => {
-          if (idx < 0 || idx >= prev.length - 1) return prev
-          const a = prev[idx]
-          const b = prev[idx + 1]
-          const merged: SlideItem = {
-            ...a,
-            blocks: [...(a.blocks || []), ...(b.blocks || [])],
-            teacherNotes: a.teacherNotes || b.teacherNotes || '',
-          }
-          const next = [...prev.slice(0, idx), merged, ...prev.slice(idx + 2)]
-          queueMicrotask(() => { if (curriculumId) void persistSlidesRef.current(next) })
-          return next
-        })
-        setCurrentIndex((i) => (i === idx + 1 ? idx : i > idx + 1 ? i - 1 : i))
-        toast({ title: tr('Đã gộp 2 slide', 'Merged 2 slides', '已合并2张幻灯片', '2スライドを結合', '2개 슬라이드 병합'), duration: 1500 })
-      }
-      else if (e.data?.type === 'split-slide' && typeof e.data?.index === 'number' && typeof e.data?.splitAtBlock === 'number') {
-        const idx = e.data.index
-        const splitAt = e.data.splitAtBlock
-        setSlides((prev) => {
-          const s = prev[idx]
-          const blks = s?.blocks ?? []
-          let firstBlocks: typeof blks
-          let secondBlocks: typeof blks
-          let secondHeader: string
-          if (splitAt === -1 && blks.length === 1) {
-            const singleBlock = blks[0]
-            const content = singleBlock?.content ?? ''
-            const split = splitBlockContentAtQuizBoundary(content)
-            if (!split) return prev
-            firstBlocks = [{ header: singleBlock?.header ?? 'Nội dung', content: split.before }]
-            secondBlocks = [{ header: singleBlock?.header ?? s.title, content: split.after }]
-            secondHeader = singleBlock?.header ?? s.title
-          } else if (splitAt >= 0 && splitAt < blks.length - 1) {
-            firstBlocks = blks.slice(0, splitAt + 1)
-            secondBlocks = blks.slice(splitAt + 1)
-            secondHeader = secondBlocks[0]?.header ?? s.title
-          } else {
-            return prev
-          }
-          const slide1: SlideItem = {
-            ...s,
-            blocks: firstBlocks,
-          }
-          const slide2: SlideItem = {
-            ...s,
-            title: secondHeader,
-            blocks: secondBlocks,
-            teacherNotes: '',
-            imageUrl: undefined,
-            visualEmbed: undefined,
-            visualLayout: undefined,
-            visualCells: undefined,
-          }
-          const next = [...prev.slice(0, idx), slide1, slide2, ...prev.slice(idx + 1)]
-          queueMicrotask(() => { if (curriculumId) void persistSlidesRef.current(next) })
-          return next
-        })
-        setCurrentIndex((i) => (i > idx ? i + 1 : i))
-        toast({ title: tr('Đã tách slide', 'Split slide', '已拆分幻灯片', 'スライドを分割', '슬라이드 분할'), duration: 1500 })
-      }
-      else if (e.data?.type === 'update-slide-blocks' && typeof e.data?.slideIndex === 'number' && Array.isArray(e.data?.blocks)) {
+      if (e.data?.type === 'update-slide-blocks' && typeof e.data?.slideIndex === 'number' && Array.isArray(e.data?.blocks)) {
         const idx = e.data.slideIndex
         const blocks = e.data.blocks
         setSlides((prev) => {
@@ -5473,8 +5398,6 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
             onShareStudentDisplay={!isTeacherView && !studentPhone ? () => { void shareStudentWindowOnExternalDisplay(window).then(setStudentDisplayShare) } : undefined}
             phoneControlLeading
             shareButtonClickableWhenParentDisabled={presentationMode === 'slide-interaction'}
-            slideViewMode={undefined}
-            onSlideViewModeChange={undefined}
             onOpenStudentView={effectiveOnOpenStudentView}
             highlightedControl={highlightedControl}
             hideTeacherTimer={presentationMode !== 'slide-interaction'}
@@ -6697,62 +6620,6 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
               data-control="student-curriculum-mode"
             >
               <div className={cn('flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap md:flex-none md:gap-2.5', studentPhone && 'w-full')}>
-              {!worksheetPresentation && (
-              <>
-              <button
-                type="button"
-                data-control="student-curriculum-all"
-                data-pointer-sync-id="student-mode-markdown-all"
-                onClick={() => {
-                  setStudentCurriculumRightMode('markdown-all')
-                  notifyTeacherStudentCurriculumMode('markdown-all')
-                }}
-                className={cn(
-                  'flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors md:h-9 md:px-3 md:text-sm',
-                  studentPhone && 'w-full justify-center',
-                  studentCurriculumRightMode === 'markdown-all'
-                    ? 'border-emerald-500 bg-emerald-50 text-emerald-800 ring-1 ring-emerald-400/50'
-                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                )}
-                title={tr(
-                  'Nhiều slide nối liền (markdown), cuộn theo slide đang chiếu',
-                  'Connected slides (markdown), scrolls with the active slide',
-                  '多张幻灯片连贯显示（Markdown），随当前页滚动',
-                  'スライドを連続表示（Markdown）、表示中のスライドに追従',
-                  '슬라이드 연속 보기(Markdown), 현재 슬라이드에 맞춰 스크롤'
-                )}
-              >
-                <FileText className="h-3.5 w-3.5 shrink-0 md:h-4 md:w-4" />
-                {tr('Chuỗi slide', 'Slide sequence', '连续幻灯片', 'スライド連続', '슬라이드 연속')}
-              </button>
-              <button
-                type="button"
-                data-control="student-curriculum-single"
-                data-pointer-sync-id="student-mode-single-slide"
-                onClick={() => {
-                  setStudentCurriculumRightMode('single-slide')
-                  notifyTeacherStudentCurriculumMode('single-slide')
-                }}
-                className={cn(
-                  'flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors md:h-9 md:px-3 md:text-sm',
-                  studentPhone && 'w-full justify-center',
-                  studentCurriculumRightMode === 'single-slide'
-                    ? 'border-amber-400 bg-amber-50 text-amber-900 ring-1 ring-amber-400/50'
-                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                )}
-                title={tr(
-                  'Chỉ xem một slide tại một thời điểm',
-                  'Show one slide at a time',
-                  '一次只查看一张幻灯片',
-                  '一度に1枚のスライドのみ表示',
-                  '한 번에 슬라이드 한 장만 표시'
-                )}
-              >
-                <Square className="h-3.5 w-3.5 shrink-0 md:h-4 md:w-4" />
-                {tr('Slide đơn', 'Single slide', '单张幻灯片', '1枚のスライド', '슬라이드 한 장')}
-              </button>
-              </>
-              )}
               <FullSlideToggleButton
                 full={fullSlide}
                 onClick={toggleFullSlide}

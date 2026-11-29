@@ -228,13 +228,13 @@ export function QrPayOpenBank({
   const label = buttonLabel || (appearance === 'shop' ? copy.payViaBank : copy.openBank)
   const triggerClass =
     appearance === 'shop'
-      ? 'pw-shop-deposit-bank-pay'
+      ? 'pw-shop-btn pw-shop-btn-buy pw-shop-deposit-bank-pay'
       : 'pw-qr-pay-trigger h-11 w-full rounded-xl bg-emerald-600 px-3 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700'
 
   return (
     <div className={[appearance === 'shop' ? 'pw-shop-deposit-bank-pay-wrap' : '', className].filter(Boolean).join(' ') || undefined}>
       <button type="button" className={triggerClass} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
-        <Smartphone className="h-4 w-4" aria-hidden />
+        {appearance === 'shop' ? null : <Smartphone className="h-4 w-4" aria-hidden />}
         {label}
       </button>
       {open ? createPortal(

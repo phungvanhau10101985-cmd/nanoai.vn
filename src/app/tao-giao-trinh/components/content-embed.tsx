@@ -941,26 +941,6 @@ export function splitContentWithEmbeds(content: string): Array<
   return parts
 }
 
-/** Tách nội dung block tại ranh giới quiz: phần trước + quiz → before, phần sau → after.
- * Dùng khi tách slide có 1 block chứa cả quiz và nội dung sau quiz. */
-export function splitBlockContentAtQuizBoundary(content: string): { before: string; after: string } | null {
-  const embeds = parseContentEmbeds(content)
-  const quizEmbeds = embeds.filter((e) => e.type === 'quiz')
-  if (quizEmbeds.length === 0) return null
-  const firstQuiz = quizEmbeds[0]
-  const endOfQuiz = firstQuiz.index + firstQuiz.rawMarker.length
-  const afterContent = content.slice(endOfQuiz)
-  const afterTrimmed = afterContent.replace(/^\s*\n+/, '').trim()
-  if (!afterTrimmed) return null
-  const before = content.slice(0, endOfQuiz).trim()
-  return { before, after: afterTrimmed }
-}
-
-/** Kiểm tra block có quiz và có nội dung sau quiz (có thể tách tại ranh giới quiz) */
-export function canSplitBlockAtQuiz(content: string): boolean {
-  return splitBlockContentAtQuizBoundary(content) !== null
-}
-
 /** Backward compat: MathEmbed cho geogebra/desmos */
 export function MathEmbed(props: { type: 'geogebra' | 'desmos'; urlOrId: string; width?: number; height?: number; className?: string }) {
   return <ContentEmbed {...props} />

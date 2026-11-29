@@ -264,7 +264,7 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
       const sl = Array.isArray(e.slides) ? e.slides : []
       const scmRaw = e.studentCurriculumRightMode
       const studentCurriculumRightMode =
-        scmRaw === 'markdown-all' || scmRaw === 'single-slide' ? scmRaw : undefined
+        scmRaw === 'markdown-all' || scmRaw === 'single-slide' ? 'markdown-all' : undefined
       const wr = e.worksheetAnswerReveal
       const wte = e.worksheetAnswerTypingEnabled
 
@@ -571,7 +571,7 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
             }
             const sl = Array.isArray(snap.slides) ? snap.slides : []
             const mode = snap.studentCurriculumRightMode === 'markdown-all' || snap.studentCurriculumRightMode === 'single-slide'
-              ? snap.studentCurriculumRightMode
+              ? 'markdown-all'
               : undefined
             const bodyGen = typeof body.indexGen === 'number' ? body.indexGen : 0
             const newer = bodyGen > seenGen
