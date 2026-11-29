@@ -3162,6 +3162,7 @@ export default function CurriculumViewPage() {
           return filterSolutionForStudent(b, bi)
         })
       : blocks
+    const assistantUrl = String(s.assistantImage?.imageUrl ?? '').trim()
     return {
       title: s.title,
       blocks: filteredBlocks,
@@ -3174,6 +3175,16 @@ export default function CurriculumViewPage() {
       visualInput2: s.visualInput2,
       visualInput3: s.visualInput3,
       visualInput4: s.visualInput4,
+      ...(assistantUrl
+        ? {
+            assistantImage: {
+              summary: String(s.assistantImage?.summary ?? ''),
+              mermaid: String(s.assistantImage?.mermaid ?? ''),
+              imageUrl: assistantUrl,
+              generatedAt: String(s.assistantImage?.generatedAt ?? ''),
+            },
+          }
+        : {}),
     }
   }, [worksheetId, answerVisibility])
 
