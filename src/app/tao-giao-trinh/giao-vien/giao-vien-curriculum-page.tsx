@@ -1073,6 +1073,9 @@ export default function CurriculumViewPage() {
   const worksheetId = searchParams?.get('worksheetId')
   const enterClass = searchParams?.get('vao-lop') === '1'
   const [studentGateOpen, setStudentGateOpen] = useState(enterClass)
+  const [studentGateWaiting, setStudentGateWaiting] = useState(false)
+  const [studentGateSlow, setStudentGateSlow] = useState(false)
+  const studentOpenAttemptRef = useRef(false)
   /** Điện thoại đã quét QR: id phiên, không phải máy chiếu desktop. */
   const phoneFollowerId = (searchParams?.get('phone') || '').trim()
   /** Một tab GV = một kênh BroadcastChannel riêng — tránh hai cửa sổ HS nhận lẫn dữ liệu. */
@@ -8701,6 +8704,19 @@ export default function CurriculumViewPage() {
     }
   }, [phoneFollowerId, tr])
 
+  useEffect(() => {
+    if (!enterClass || !studentOpenAttemptRef.current || !studentViewerReady) return
+    setStudentGateWaiting(false)
+    setStudentGateSlow(false)
+    setStudentGateOpen(false)
+  }, [enterClass, studentViewerReady])
+
+  useEffect(() => {
+    if (!studentGateWaiting || studentViewerReady) return
+    const timer = window.setTimeout(() => setStudentGateSlow(true), 20000)
+    return () => window.clearTimeout(timer)
+  }, [studentGateWaiting, studentViewerReady])
+
   const quizPopupSlideIndex = quizFocusSlideIndex ?? currentIndex
 
   return (
@@ -8714,19 +8730,41 @@ export default function CurriculumViewPage() {
         </div>
       ) : null}
       {enterClass && studentGateOpen && slides.length > 0 && !lessonSlidesPending ? (
-        <div className="absolute inset-0 z-[80] flex items-center justify-center bg-slate-950/80 px-6">
+        <div className="absolute inset-0 z-[80] flex items-center justify-center bg-slate-950 px-6">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 text-center text-slate-900 shadow-xl">
-            <p className="text-xl font-semibold">{tr('Tiết 1 đã sẵn sàng', 'Lesson 1 is ready', '第 1 课时已准备好', '第1時の準備ができました', '1차시가 준비되었습니다')}</p>
-            <p className="mt-2 text-sm text-slate-600">{tr('Bấm một lần để mở màn học sinh. Màn này chiếu cho lớp. Sau đó bạn dạy trên cửa sổ này.', 'Click once to open the student screen. That screen is for the class. Then teach in this window.', '点一次打开学生屏幕。那一块给学生看。然后在此窗口授课。', '一度押して生徒画面を開きます。その画面をクラスに映し、このウィンドウで教えます。', '한 번 눌러 학생 화면을 여세요. 그 화면을 반에 띄우고, 이 창에서 수업합니다.')}</p>
+            <p className="text-xl font-semibold">
+              {studentGateWaiting
+                ? tr('Đang mở màn học sinh', 'Opening the student screen', '正在打开学生屏幕', '生徒画面を開いています', '학생 화면을 여는 중')
+                : tr('Tiết 1 đã sẵn sàng', 'Lesson 1 is ready', '第 1 课时已准备好', '第1時の準備ができました', '1차시가 준비되었습니다')}
+            </p>
+            <p className="mt-2 text-sm text-slate-600">
+              {studentGateWaiting
+                ? tr('Giữ cửa sổ học sinh. Đợi nó hiện slide rồi bạn mới vào màn dạy.', 'Keep the student window open. Wait until its slides appear, then this screen becomes the teacher view.', '请保持学生窗口打开。等幻灯片出现后，此屏幕才进入授课。', '生徒ウィンドウは開いたままに。スライドが出てから、この画面で教えます。', '학생 창을 닫지 마세요. 슬라이드가 나온 뒤에 이 화면에서 수업합니다.')
+                : tr('Bấm một lần để mở màn học sinh. Màn đó chiếu cho lớp. Xong bạn mới vào màn dạy.', 'Click once to open the student screen for the class. This window becomes the teacher view after that.', '点一次打开给学生看的屏幕。之后此窗口才进入授课。', '一度押してクラス用の画面を開きます。そのあと、このウィンドウで教えます。', '한 번 눌러 반에 보여줄 화면을 여세요. 그 다음 이 창에서 수업합니다.')}
+            </p>
+            {studentGateSlow ? (
+              <p className="mt-3 text-sm font-medium text-amber-700">
+                {tr('Màn học sinh chưa vào kịp. Bấm mở lại và giữ cửa sổ đó.', 'The student screen has not come in yet. Open it again and keep that window.', '学生屏幕还没进来。请再打开并保持该窗口。', '生徒画面がまだ入っていません。もう一度開き、そのウィンドウは残してください。', '학생 화면이 아직 들어오지 않았습니다. 다시 열고 그 창을 유지하세요.')}
+              </p>
+            ) : null}
             <button
               type="button"
-              className="mt-5 h-12 w-full rounded-full bg-violet-600 text-base font-semibold text-white hover:bg-violet-700"
+              disabled={studentGateWaiting && !studentGateSlow}
+              className="mt-5 h-14 w-full rounded-full bg-violet-600 text-lg font-bold text-white shadow-lg hover:bg-violet-700 disabled:opacity-60"
               onClick={() => {
+                setStudentGateSlow(false)
+                setStudentGateWaiting(true)
+                studentOpenAttemptRef.current = true
                 const opened = openStudentViewNow()
-                if (opened) setStudentGateOpen(false)
+                if (!opened) {
+                  studentOpenAttemptRef.current = false
+                  setStudentGateWaiting(false)
+                }
               }}
             >
-              {tr('Mở màn học sinh', 'Open the student screen', '打开学生屏幕', '生徒画面を開く', '학생 화면 열기')}
+              {studentGateWaiting && !studentGateSlow
+                ? tr('Đang mở...', 'Opening...', '正在打开...', '開いています...', '여는 중...')
+                : tr('Mở màn học sinh', 'Open the student screen', '打开学生屏幕', '生徒画面を開く', '학생 화면 열기')}
             </button>
           </div>
         </div>

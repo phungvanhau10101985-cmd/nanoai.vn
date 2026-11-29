@@ -1546,7 +1546,7 @@ export default function TaoGiaoTrinhClientPage({
         setCurriculumMarkdown(result.curriculumMarkdown)
         setCurriculumId(result.curriculumId ?? null)
         setCurriculumSlides(null)
-        if (result.curriculumId && !result.matched) {
+        if (result.curriculumId) {
           await launchFirstLessonRef.current(result.curriculumId)
         } else {
           cancelTeachLaunch()
@@ -1622,12 +1622,15 @@ export default function TaoGiaoTrinhClientPage({
       return
     }
     if (numLessons == null) return
+    const reserved = reserveTeachWindow()
+    setTeachLaunchPhase(reserved ? 'slides' : 'blocked')
     setOpenExistingLoading(true)
     try {
       let targetId = existingCurriculumId
       if (!targetId) {
         const openParsed = parseCurriculumLessonNumber(lessonNumber)
         if (openParsed == null) {
+          cancelTeachLaunch()
           toast({
             title: tr('Thiếu thông tin', 'Missing information', '缺少信息', '情報不足', '정보 누락'),
             description: tr('Vui lòng nhập bài số hợp lệ để mở giáo trình có sẵn.', 'Please enter a valid lesson number to open existing curriculum.', '请输入有效课号后再打开已有课程。', '既存カリキュラムを開くには有効な課番号を入力してください。', '기존 교육과정을 열려면 올바른 차시 번호를 입력해 주세요.'),
@@ -1654,6 +1657,7 @@ export default function TaoGiaoTrinhClientPage({
         }
       }
       if (!targetId) {
+        cancelTeachLaunch()
         toast({
           title: tr('Không tìm thấy', 'Not found', '未找到', '見つかりません', '찾을 수 없음'),
           description: tr('Chưa tìm thấy giáo trình có sẵn phù hợp.', 'No matching existing curriculum found.', '未找到匹配的已有课程。', '一致する既存カリキュラムが見つかりません。', '일치하는 기존 교육과정을 찾지 못했습니다.'),
@@ -1662,8 +1666,16 @@ export default function TaoGiaoTrinhClientPage({
         return
       }
       await handleLoadCurriculum(targetId)
+      await launchFirstLessonRef.current(targetId)
       requestAnimationFrame(() => {
         pageHeaderRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      })
+    } catch (error) {
+      cancelTeachLaunch()
+      toast({
+        title: tr('Lỗi', 'Error', '错误', 'エラー', '오류'),
+        description: error instanceof Error ? error.message : String(error),
+        variant: 'destructive',
       })
     } finally {
       setOpenExistingLoading(false)
@@ -4901,7 +4913,7 @@ export default function TaoGiaoTrinhClientPage({
                     type="button"
                     onClick={() => void handleOpenExistingCurriculum()}
                     disabled={openExistingLoading}
-                    className="h-12 w-full text-base font-semibold bg-violet-600 text-white hover:bg-violet-700"
+                    className="h-14 w-full text-lg font-bold shadow-lg bg-violet-600 text-white hover:bg-violet-700"
                   >
                     {openExistingLoading
                       ? tr('Đang mở...', 'Opening...', '正在打开...', '読み込み中...', '여는 중...')
@@ -4959,7 +4971,7 @@ export default function TaoGiaoTrinhClientPage({
                       isbnScanLoading ||
                       (createMode != null && checkLoading)
                     }
-                    className="w-full bg-violet-600 hover:bg-violet-700 text-white disabled:opacity-50"
+                    className="h-14 w-full text-lg font-bold shadow-lg bg-violet-600 hover:bg-violet-700 text-white disabled:opacity-50"
                   >
                     <Sparkles className="h-4 w-4 mr-2" />
                     {createMode === 'topic' ? (
