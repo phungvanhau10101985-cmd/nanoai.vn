@@ -22,6 +22,12 @@ import { generateGptImage } from '@/lib/ai/gpt-image'
 import { withTransientGeminiRetry } from '@/lib/ai/gemini-transient'
 import { parseFlashJson } from '@/lib/curriculum/infographic-flash-json'
 import { slideImageGradeStylePrompt } from '@/app/tao-giao-trinh/lib/slide-image-grade-style'
+import {
+  SLIDE_IMAGE_FLAT_2D_AXES,
+  SLIDE_IMAGE_FLAT_2D_FORBID,
+  SLIDE_IMAGE_SPATIAL_AXES,
+  SLIDE_IMAGE_SPATIAL_FORBID,
+} from '@/app/tao-giao-trinh/lib/slide-image-axes'
 import { persistGeneratedCurriculumImage } from '@/app/tao-giao-trinh/lib/persist-shared-slide-image'
 
 const MAX_SLIDE_TEXT = 28000
@@ -72,13 +78,13 @@ const SLIDE_IMAGE_INSTRUCTION_PREFIX = `Create ONE teaching-assistant picture (1
 COMBINE in one frame:
 - One illustration of what the slide is teaching: the people, objects, number line, axes, table, groups, or marks in the example. Make the illustration large.
 - The main points written on that same illustration: the title, the short rule or formula, and the label of each point or vector the slide states, placed beside that point or arrow.
-- A flat 2D graph (one plane, Ox and Oy, such as y = f(x)): draw the curve and fill in the coordinates the slide states. Tick numbers on Ox and Oy, such as 0, 1, 2, and −1, and a point label such as A(1; 2) are allowed when those numbers are in the slide.
-- A spatial graph (three axes Oxyz, a surface z = f(x, y), a sphere, a line or a point in space): do not fill in coordinates. Three clean rays with arrowheads and only the letters x, y, and z. No tick, no scale, and no number on Ox, Oy, or Oz.
+${SLIDE_IMAGE_FLAT_2D_AXES}
+${SLIDE_IMAGE_SPATIAL_AXES}
 - Large type, high contrast. No watermark.
 
 DO NOT INCLUDE:
-- On a spatial graph, do not write any number on a coordinate axis. No 0, no 1, no 2, no −1, no tick label, no unit mark, and no coordinate triple such as (1; 2; 3) along Ox, Oy, or Oz. Each axis stays blank except the letter x, y, or z at the arrow. A formula that is a main point may sit beside the figure as text.
-- On a flat 2D graph, coordinate numbers are allowed. Do not invent a tick or a point coordinate the slide does not state.
+${SLIDE_IMAGE_SPATIAL_FORBID}
+${SLIDE_IMAGE_FLAT_2D_FORBID}
 - Do not paste the slide's full sentences. Only the main points, on the illustration.
 - Do not print a spoken line such as "các em nhìn ảnh", "quan sát ảnh", or "phân tích cho cô".
 - Do not make a picture with no words, and do not make a page of text with no illustration.
