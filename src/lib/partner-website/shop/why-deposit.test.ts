@@ -57,6 +57,8 @@ test('zalo message matches 188 wording and uses the shop name', () => {
   for (const locale of ['vi', 'en', 'zh', 'ja', 'ko'] as const) {
     const copy = getWhyDepositCopy(locale)
     assert.ok(copy.askButton.trim())
+    assert.ok(copy.readFullPolicy.trim())
+    assert.ok(copy.zaloShort.trim())
     assert.ok(copy.zaloButton.includes('Zalo'))
     assert.match(copy.zaloMessageWithCode, /\{code\}/)
     assert.match(copy.zaloMessageWithCode, /\{shop\}/)
@@ -86,7 +88,13 @@ test('deposit QR page links to why-deposit', () => {
     new URL('../../../components/partner-website/shop/partner-site-shop-deposit-client.tsx', import.meta.url),
     'utf8'
   )
+  const disclosure = readFileSync(
+    new URL('../../../components/partner-website/shop/partner-site-deposit-why-disclosure.tsx', import.meta.url),
+    'utf8'
+  )
   assert.match(source, /partnerSiteWhyDepositPath/)
-  assert.match(source, /pw-shop-deposit-why/)
-  assert.match(source, /deposit_why_open/)
+  assert.match(source, /PartnerSiteDepositWhyDisclosure/)
+  assert.match(disclosure, /pw-shop-deposit-why/)
+  assert.match(disclosure, /deposit_why_open/)
+  assert.match(disclosure, /readFullPolicy/)
 })

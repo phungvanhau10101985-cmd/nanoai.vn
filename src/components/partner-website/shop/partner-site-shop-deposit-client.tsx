@@ -50,6 +50,8 @@ import {
   partnerSiteWhyDepositPath,
 } from '@/lib/partner-website/shop/partner-site-shop-paths'
 import { getWhyDepositCopy } from '@/lib/partner-website/shop/why-deposit-copy'
+import { isWhyDepositHttpUrl, whyDepositZaloMessage } from '@/lib/partner-website/shop/why-deposit'
+import { PartnerSiteDepositWhyDisclosure } from '@/components/partner-website/shop/partner-site-deposit-why-disclosure'
 import { PartnerSiteStorefrontProductHits } from '@/components/partner-website/shop/partner-site-product-hit-link'
 import { PartnerSiteDepositReassure } from '@/components/partner-website/shop/partner-site-deposit-reassure'
 import { trackPartnerSiteDepositPage, trackPartnerSitePurchase } from '@/lib/partner-website/shop/partner-site-shop-tracking'
@@ -116,6 +118,7 @@ type Props = {
   initialSiblings?: ShopSiblingOrderView[]
   initialShipmentEvents?: ShopShipmentEventView[]
   initialCatalogItems?: OrderCatalogContentItem[]
+  zaloUrl?: string | null
 }
 
 function catalogTrackingLines(
@@ -179,6 +182,7 @@ export function PartnerSiteShopDepositClient({
   initialSiblings = [],
   initialShipmentEvents = [],
   initialCatalogItems = [],
+  zaloUrl = '',
 }: Props) {
   const t = getPartnerSiteShopCopy(locale)
   const whyCopy = getWhyDepositCopy(locale)
@@ -808,63 +812,101 @@ export function PartnerSiteShopDepositClient({
             ) : null}
             {qr ? <img src={qr} alt="QR" /> : null}
             {qr && paymentDisplay?.kind !== 'ewallet' ? (
-              <QrPayOpenBank
-                appearance="shop"
-                buttonLabel={t.depositPayViaBank}
-                qrUrl={qr}
-                accountNumber={bank?.account_number}
-                bankCode={bank?.bank_name}
-                amount={required}
-                description={transferMemo}
-                accountName={bank?.account_holder}
-                locale={locale}
-              />
+              <>
+                <p className="pw-shop-deposit-qr-note">{t.depositOpenAppHint}</p>
+                <QrPayOpenBank
+                  appearance="shop"
+                  buttonLabel={t.depositPayViaBank}
+                  qrUrl={qr}
+                  accountNumber={bank?.account_number}
+                  bankCode={bank?.bank_name}
+                  amount={required}
+                  description={transferMemo}
+                  accountName={bank?.account_holder}
+                  locale={locale}
+                />
+                <p className="pw-shop-deposit-qr-note">{t.depositMemoFastHint}</p>
+              </>
             ) : null}
             {qr ? (
-              <button
-                type="button"
-                className="pw-shop-btn pw-shop-btn-outline pw-shop-btn-sm pw-shop-deposit-qr-dl"
-                onClick={() => void handleDownloadQr()}
-                disabled={qrDownloading || !qrBlobReady}
-              >
-                {qrDownloading ? (
-                  <>
-                    <span className="pw-shop-deposit-spin" aria-hidden />
-                    {t.depositDownloadQrBusy}
-                  </>
-                ) : !qrBlobReady ? (
-                  <>
-                    <span className="pw-shop-deposit-spin" aria-hidden />
-                    {t.depositDownloadQrPreparing}
-                  </>
-                ) : (
-                  <>
-                    <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden>
-                      <path
-                        fillRule="evenodd"
-                        d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z"
-                        clipRule="evenodd"
-                      />
+              <div className="pw-shop-deposit-qr-actions">
+                <button
+                  type="button"
+                  className="pw-shop-btn pw-shop-btn-outline pw-shop-btn-sm pw-shop-deposit-qr-dl"
+                  onClick={() => void handleDownloadQr()}
+                  disabled={qrDownloading || !qrBlobReady}
+                >
+                  {qrDownloading ? (
+                    <>
+                      <span className="pw-shop-deposit-spin" aria-hidden />
+                      {t.depositDownloadQrBusy}
+                    </>
+                  ) : !qrBlobReady ? (
+                    <>
+                      <span className="pw-shop-deposit-spin" aria-hidden />
+                      {t.depositDownloadQrPreparing}
+                    </>
+                  ) : (
+                    <>
+                      <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden>
+                        <path
+                          fillRule="evenodd"
+                          d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z"
+                          clipRule="evenodd"
+                        />
+                      </svg>
+                      <span>{inAppKind ? t.depositSaveQr : t.depositDownloadQr}</span>
+                    </>
+                  )}
+                </button>
+                {paymentDisplay?.kind !== 'ewallet' ? (
+                  <button
+                    type="button"
+                    className="pw-shop-deposit-zalo"
+                    onClick={() => {
+                      const message = whyDepositZaloMessage(locale, code, shopName || shopTitle)
+                      const gtag = (window as Window & { gtag?: (...args: unknown[]) => void }).gtag
+                      gtag?.('event', 'deposit_why_zalo_click', { order_id: orderId, has_order_code: Boolean(code) })
+                      if (isWhyDepositHttpUrl(zaloUrl)) {
+                        window.open(String(zaloUrl).trim(), '_blank', 'noopener,noreferrer')
+                      }
+                      const clipboard = navigator.clipboard
+                      if (!clipboard?.writeText) {
+                        setToastKind('info')
+                        setToast(isWhyDepositHttpUrl(zaloUrl) ? whyCopy.zaloOpenedTitle : whyCopy.zaloMissingTitle)
+                        return
+                      }
+                      void clipboard.writeText(message).then(
+                        () => {
+                          setToastKind('info')
+                          setToast(code ? whyCopy.zaloCopiedWithCode : whyCopy.zaloCopiedPlain)
+                        },
+                        () => {
+                          setToastKind('info')
+                          setToast(isWhyDepositHttpUrl(zaloUrl) ? whyCopy.zaloOpenedTitle : whyCopy.zaloMissingTitle)
+                        }
+                      )
+                    }}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                      <path d="M12 3C6.5 3 2 6.8 2 11.5c0 2.7 1.5 5.1 3.8 6.7L5 22l4.4-2.4c.8.2 1.7.3 2.6.3 5.5 0 10-3.8 10-8.4S17.5 3 12 3z" />
                     </svg>
-                    {inAppKind ? t.depositSaveQr : t.depositDownloadQr}
-                  </>
-                )}
-              </button>
+                    <span>{whyCopy.zaloShort}</span>
+                  </button>
+                ) : null}
+              </div>
             ) : null}
             <p className="pw-shop-deposit-hint">
               {t.depositPollingHint}
               {inAppKind ? ` ${t.depositQrInAppHoldHint.replace('{app}', getInAppBrowserShortName(inAppKind))}` : ''}
             </p>
-            <a
-              className="pw-shop-deposit-why"
-              href={whyHref}
-              onClick={() => {
-                const gtag = (window as Window & { gtag?: (...args: unknown[]) => void }).gtag
-                gtag?.('event', 'deposit_why_open', { order_id: orderId })
-              }}
-            >
-              {whyCopy.askButton}
-            </a>
+            {paymentDisplay?.kind !== 'ewallet' ? (
+              <PartnerSiteDepositWhyDisclosure
+                locale={locale}
+                href={whyHref}
+                mode={depositOption === 100 ? 'full' : 'partial'}
+              />
+            ) : null}
           </div>
         </div>
         <div className="pw-shop-deposit-info">
@@ -940,6 +982,9 @@ export function PartnerSiteShopDepositClient({
             fallback={[]}
           />
         ) : null}
+      </div>
+      <div className="pw-shop-deposit-back">
+        <Link href={ordersHref}>{t.depositBackToOrders}</Link>
       </div>
     </div>
     {qrSavePreviewUrl ? (

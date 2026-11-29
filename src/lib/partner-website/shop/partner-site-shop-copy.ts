@@ -347,6 +347,8 @@ export type PartnerSiteShopCopy = {
   depositQrHint: string
   depositQrTitle: string
   depositPayViaBank: string
+  depositOpenAppHint: string
+  depositMemoFastHint: string
   depositDownloadQr: string
   depositSaveQr: string
   depositDownloadQrPreparing: string
@@ -1061,6 +1063,8 @@ const COPY: Record<WebLocale, PartnerSiteShopCopy> = {
     depositQrHint: 'Quét QR rồi đối chiếu STK và nội dung CK. SePay xác nhận nhanh; không thì shop đối soát tay.',
     depositQrTitle: 'Mã QR chuyển khoản',
     depositPayViaBank: 'Thanh toán cọc qua ngân hàng',
+    depositOpenAppHint: 'Bấm thanh toán để mở app ngân hàng. Số tiền và nội dung đã điền sẵn.',
+    depositMemoFastHint: 'Đúng nội dung chuyển khoản thì hệ thống xác nhận nhanh, không cần chờ tin nhắn.',
     depositDownloadQr: 'Tải mã QR',
     depositSaveQr: 'Lưu mã QR',
     depositDownloadQrPreparing: 'Đang chuẩn bị…',
@@ -1772,6 +1776,8 @@ const COPY: Record<WebLocale, PartnerSiteShopCopy> = {
     depositQrHint: 'Scan the QR, then check the account and transfer memo. SePay confirms quickly; otherwise the shop matches it manually.',
     depositQrTitle: 'Transfer QR code',
     depositPayViaBank: 'Pay the deposit in a bank app',
+    depositOpenAppHint: 'Pay to open your bank app with the amount and memo already filled in.',
+    depositMemoFastHint: 'The exact transfer memo confirms the deposit quickly, without waiting for a message.',
     depositDownloadQr: 'Download QR',
     depositSaveQr: 'Save QR',
     depositDownloadQrPreparing: 'Preparing…',
@@ -2480,6 +2486,8 @@ const COPY: Record<WebLocale, PartnerSiteShopCopy> = {
     depositQrHint: '扫描二维码并核对账号与转账备注。SePay 会尽快确认；否则由店铺人工核对。',
     depositQrTitle: '转账二维码',
     depositPayViaBank: '用银行应用支付定金',
+    depositOpenAppHint: '点支付即可打开银行应用，金额和备注已填好。',
+    depositMemoFastHint: '转账备注正确时系统会很快确认，不必等消息。',
     depositDownloadQr: '下载二维码',
     depositSaveQr: '保存二维码',
     depositDownloadQrPreparing: '正在准备…',
@@ -3186,6 +3194,8 @@ const COPY: Record<WebLocale, PartnerSiteShopCopy> = {
     depositQrHint: 'QRを読み取り、口座と振込内容を確認してください。SePay が速やかに確認します。',
     depositQrTitle: '振込QRコード',
     depositPayViaBank: '銀行アプリでデポジットを支払う',
+    depositOpenAppHint: '支払いを押すと銀行アプリが開き、金額と内容は入力済みです。',
+    depositMemoFastHint: '振込内容が正しければ、メッセージを待たずにすぐ確認されます。',
     depositDownloadQr: 'QRを保存',
     depositSaveQr: 'QRを保存',
     depositDownloadQrPreparing: '準備中…',
@@ -3894,6 +3904,8 @@ const COPY: Record<WebLocale, PartnerSiteShopCopy> = {
     depositQrHint: 'QR을 스캔한 뒤 계좌와 이체 내용을 확인하세요. SePay가 빠르게 확인합니다.',
     depositQrTitle: '이체 QR 코드',
     depositPayViaBank: '은행 앱으로 보증금 결제',
+    depositOpenAppHint: '결제를 누르면 은행 앱이 열리고 금액과 내용이 채워져 있습니다.',
+    depositMemoFastHint: '이체 내용이 맞으면 메시지를 기다리지 않고 바로 확인됩니다.',
     depositDownloadQr: 'QR 저장',
     depositSaveQr: 'QR 저장',
     depositDownloadQrPreparing: '준비 중…',

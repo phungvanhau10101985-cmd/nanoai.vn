@@ -147,7 +147,8 @@ const INFOGRAPHIC_MAX_POINTS_PER_STROKE = 2500
 const INFOGRAPHIC_MAX_TOTAL_POINTS = 90000
 const INFOGRAPHIC_MAX_CANVAS_PIXELS = 2_400_000
 const STUDENT_WIRE_SLIDE_CHUNK_SIZE = 2
-const STUDENT_WIRE_SLIDE_CHUNK_RADIUS = 0
+/** Giữ thêm một cụm trước/sau để slide kế đã có chữ trước khi điện thoại bấm sang. */
+const STUDENT_WIRE_SLIDE_CHUNK_RADIUS = 1
 
 function dedupeInfographicStrokesById(strokes: InfographicDrawStroke[]): InfographicDrawStroke[] {
   const byId = new Map<string, InfographicDrawStroke>()
@@ -3260,7 +3261,7 @@ export default function CurriculumViewPage() {
 
   const compactSlidesForStudentWire = useCallback((slidesToSend: SlideItem[], currentIdx: number) => {
     const keepFullTextForAllSlides = studentCurriculumRemoteMode === 'markdown-all'
-    const keepFullTextThroughIndex = keepFullTextForAllSlides ? Math.max(0, currentIdx) : -1
+    const keepFullTextThroughIndex = keepFullTextForAllSlides ? Math.max(0, currentIdx) + 1 : -1
     if (!Array.isArray(slidesToSend) || slidesToSend.length <= 0) return []
     const chunkSize = STUDENT_WIRE_SLIDE_CHUNK_SIZE
     const radius = STUDENT_WIRE_SLIDE_CHUNK_RADIUS
@@ -3685,11 +3686,13 @@ export default function CurriculumViewPage() {
     slideFollowHoldRef.current = { index: stepped.index, until: Date.now() + 900 }
     claimTypingDriver()
     if (stepped.index !== fromIndex) blockNavRef.current = true
+    activeBlockIndexRef.current = stepped.blockIndex
     setActiveBlockIndex(stepped.blockIndex)
     setCurrentIndex(stepped.index)
+    if (stepped.index !== fromIndex) sendCurriculumDataToStudent(list, stepped.index)
     if (window.opener) window.opener.postMessage({ type: action, blockIndex: stepped.blockIndex }, window.location.origin)
     publishSessionCommand({ type: 'slide-go', index: stepped.index, blockIndex: stepped.blockIndex })
-  }, [claimTypingDriver, commitCurrentSlideDraft, publishSessionCommand, worksheetId])
+  }, [claimTypingDriver, commitCurrentSlideDraft, publishSessionCommand, sendCurriculumDataToStudent, worksheetId])
   const goExpandedImage = useCallback((direction: -1 | 1) => {
     const list = slidesRef.current
     const from = currentIndexRef.current
@@ -3699,11 +3702,13 @@ export default function CurriculumViewPage() {
     slideFollowHoldRef.current = { index: next, until: Date.now() + 1200 }
     claimTypingDriver()
     blockNavRef.current = true
+    activeBlockIndexRef.current = 0
     setTeacherExpandedCellIndex(null)
     setActiveBlockIndex(0)
     setCurrentIndex(next)
+    sendCurriculumDataToStudent(list, next)
     publishSessionCommand({ type: 'slide-go', index: next, blockIndex: 0 })
-  }, [claimTypingDriver, commitCurrentSlideDraft, publishSessionCommand])
+  }, [claimTypingDriver, commitCurrentSlideDraft, publishSessionCommand, sendCurriculumDataToStudent])
   const expandedImageSwipe = useExpandedImageSwipe(
     () => goExpandedImage(-1),
     () => goExpandedImage(1),
@@ -7996,10 +8001,13 @@ export default function CurriculumViewPage() {
       const block = typeof msg.blockIndex === 'number'
         ? Math.max(0, Math.floor(msg.blockIndex))
         : (idx === currentIndexRef.current ? activeBlockIndexRef.current : 0)
+      const indexChanged = idx !== currentIndexRef.current
       slideFollowHoldRef.current = { index: idx, until: Date.now() + 900 }
-      if (idx !== currentIndexRef.current) blockNavRef.current = true
+      if (indexChanged) blockNavRef.current = true
+      activeBlockIndexRef.current = block
       setActiveBlockIndex(block)
       setCurrentIndex(idx)
+      if (indexChanged) sendCurriculumDataToStudent(slidesRef.current, idx)
       relayStudent()
     } else if (type === 'set-auto-play') {
       setRemoteAutoPlay(Boolean(msg.value))
@@ -11036,8 +11044,12 @@ export default function CurriculumViewPage() {
                           <button type="button" onClick={() => {
                             slideFollowHoldRef.current = { index: idx, until: Date.now() + 900 }
                             claimTypingDriver()
+                            blockNavRef.current = true
+                            activeBlockIndexRef.current = 0
+                            setActiveBlockIndex(0)
                             setCurrentIndex(idx)
-                            publishSessionCommand({ type: 'slide-go', index: idx })
+                            sendCurriculumDataToStudent(slidesRef.current, idx)
+                            publishSessionCommand({ type: 'slide-go', index: idx, blockIndex: 0 })
                           }} className="text-[11px] text-amber-400 hover:text-amber-300 px-2 py-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 transition-colors">
                             {tr('Chuyển đến', 'Go to', '转到', '移動', '이동')}
                           </button>

@@ -27,6 +27,7 @@ export type WhyDepositCopy = {
   backToPay: string
   backToOrders: string
   zaloButton: string
+  zaloShort: string
   zaloHours: string
   zaloPasteHint: string
   zaloOpenedTitle: string
@@ -35,6 +36,7 @@ export type WhyDepositCopy = {
   zaloCopiedPlain: string
   zaloMissingTitle: string
   howToBuy: string
+  readFullPolicy: string
   zaloMessageWithCode: string
   zaloMessagePlain: string
 }
@@ -77,6 +79,7 @@ const vi: WhyDepositCopy = {
   backToPay: 'Quay lại thanh toán cọc',
   backToOrders: 'Xem đơn hàng của tôi',
   zaloButton: 'Nhắn Zalo cho shop',
+  zaloShort: 'Nhắn Zalo',
   zaloHours: 'Giờ trả lời Zalo: 8h00–16h30, thứ Hai đến thứ Bảy.',
   zaloPasteHint: 'Bấm nút sẽ chép sẵn câu hỏi kèm mã đơn để dán vào chat.',
   zaloOpenedTitle: 'Đã mở Zalo',
@@ -85,6 +88,7 @@ const vi: WhyDepositCopy = {
   zaloCopiedPlain: 'Dán vào ô chat Zalo rồi gửi.',
   zaloMissingTitle: 'Shop chưa gắn Zalo',
   howToBuy: 'Xem hướng dẫn mua hàng',
+  readFullPolicy: 'Đọc chính sách đầy đủ',
   zaloMessageWithCode:
     'Em cần hỏi về đặt cọc đơn #{code}. Em đang xem trang thanh toán cọc trên {shop}.',
   zaloMessagePlain: 'Em cần hỏi về chính sách đặt cọc trên {shop}.',
@@ -128,6 +132,7 @@ const en: WhyDepositCopy = {
   backToPay: 'Back to deposit payment',
   backToOrders: 'View my orders',
   zaloButton: 'Message the shop on Zalo',
+  zaloShort: 'Zalo',
   zaloHours: 'Zalo replies: 8:00–16:30, Monday to Saturday.',
   zaloPasteHint: 'The button copies a question that includes your order code so you can paste it into the chat.',
   zaloOpenedTitle: 'Zalo opened',
@@ -136,6 +141,7 @@ const en: WhyDepositCopy = {
   zaloCopiedPlain: 'Paste it into the Zalo chat and send.',
   zaloMissingTitle: 'This shop has no Zalo link yet',
   howToBuy: 'See how to buy',
+  readFullPolicy: 'Read the full policy',
   zaloMessageWithCode:
     'I need to ask about the deposit for order #{code}. I am on the deposit payment page at {shop}.',
   zaloMessagePlain: 'I need to ask about the deposit policy at {shop}.',
@@ -172,6 +178,7 @@ const zh: WhyDepositCopy = {
   backToPay: '返回定金付款',
   backToOrders: '查看我的订单',
   zaloButton: '用 Zalo 联系店铺',
+  zaloShort: 'Zalo',
   zaloHours: 'Zalo 回复时间：8:00–16:30，周一至周六。',
   zaloPasteHint: '点击按钮会复制带订单号的问题，方便粘贴到聊天里。',
   zaloOpenedTitle: '已打开 Zalo',
@@ -180,6 +187,7 @@ const zh: WhyDepositCopy = {
   zaloCopiedPlain: '粘贴到 Zalo 聊天后发送。',
   zaloMissingTitle: '店铺还没有设置 Zalo',
   howToBuy: '查看购买指南',
+  readFullPolicy: '阅读完整说明',
   zaloMessageWithCode: '我想咨询订单 #{code} 的定金。我正在 {shop} 的定金付款页。',
   zaloMessagePlain: '我想咨询 {shop} 的定金政策。',
 }
@@ -221,6 +229,7 @@ const ja: WhyDepositCopy = {
   backToPay: 'デポジット支払いに戻る',
   backToOrders: '自分の注文を見る',
   zaloButton: 'Zaloでショップに連絡',
+  zaloShort: 'Zalo',
   zaloHours: 'Zaloの返信時間: 8:00–16:30、月曜から土曜。',
   zaloPasteHint: 'ボタンを押すと、注文番号入りの質問がコピーされ、チャットに貼れます。',
   zaloOpenedTitle: 'Zaloを開きました',
@@ -229,6 +238,7 @@ const ja: WhyDepositCopy = {
   zaloCopiedPlain: 'Zaloのチャットに貼り付けて送信してください。',
   zaloMissingTitle: 'ショップのZaloリンクがまだありません',
   howToBuy: '購入ガイドを見る',
+  readFullPolicy: '方針の全文を読む',
   zaloMessageWithCode:
     '注文 #{code} のデポジットについて質問があります。{shop} のデポジット支払いページを見ています。',
   zaloMessagePlain: '{shop} のデポジット方針について質問があります。',
@@ -271,6 +281,7 @@ const ko: WhyDepositCopy = {
   backToPay: '보증금 결제로 돌아가기',
   backToOrders: '내 주문 보기',
   zaloButton: 'Zalo로 가게에 메시지',
+  zaloShort: 'Zalo',
   zaloHours: 'Zalo 답변 시간: 8:00–16:30, 월요일–토요일.',
   zaloPasteHint: '버튼을 누르면 주문 번호가 포함된 질문이 복사되어 채팅에 붙여 넣을 수 있습니다.',
   zaloOpenedTitle: 'Zalo를 열었습니다',
@@ -279,6 +290,7 @@ const ko: WhyDepositCopy = {
   zaloCopiedPlain: 'Zalo 채팅에 붙여 넣고 보내세요.',
   zaloMissingTitle: '가게에 Zalo 링크가 아직 없습니다',
   howToBuy: '구매 안내 보기',
+  readFullPolicy: '전체 정책 읽기',
   zaloMessageWithCode:
     '주문 #{code} 보증금에 대해 문의합니다. {shop} 보증금 결제 페이지를 보고 있습니다.',
   zaloMessagePlain: '{shop} 보증금 정책에 대해 문의합니다.',

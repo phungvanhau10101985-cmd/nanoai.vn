@@ -8,7 +8,8 @@ import { advanceSlideRevealOneStep } from '../lib/worksheet-answer-segments'
 import { tr } from './xem-slide-student-ui-locale'
 
 const STUDENT_RUNTIME_CHUNK_SIZE = 2
-const STUDENT_RUNTIME_CHUNK_RADIUS = 0
+/** Khớp cửa sổ giáo viên: giữ cụm bên cạnh, không để slide vừa sang chỉ còn tiêu đề. */
+const STUDENT_RUNTIME_CHUNK_RADIUS = 1
 
 /** Slide payload trình chiếu học sinh — chỉ luồng giáo trình (không trộn model phiếu). */
 export type CurriculumStudentViewData = {
@@ -122,6 +123,12 @@ function sameSlideList(a: CurriculumStudentViewData['slides'], b: CurriculumStud
   return a.length === b.length && slideListSig(a) === slideListSig(b)
 }
 
+function slideHasTypedBody(slide: CurriculumStudentViewData['slides'][number] | undefined): boolean {
+  if (!slide) return false
+  if (Array.isArray(slide.blocks) && slide.blocks.length > 0) return true
+  return Boolean((slide.content ?? '').trim())
+}
+
 function mergeRevealForward(
   prev: Record<string, number> | undefined,
   incoming: unknown
@@ -188,6 +195,8 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
   const shareCode = searchParams.get('share')
   const presentationBroadcastSyncId = searchParams.get(PRESENTATION_SYNC_QUERY_KEY)
   const [data, setData] = useState<CurriculumStudentViewData | null>(null)
+  const dataRef = useRef(data)
+  dataRef.current = data
   const [shareError, setShareError] = useState<string | null>(null)
   const [shareLoading, setShareLoading] = useState(() => !!searchParams.get('share'))
   const [typingSpeedMs, setTypingSpeedMs] = useState(55)
@@ -613,11 +622,20 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
         }
         const liveGen = typeof live.indexGen === 'number' ? live.indexGen : 0
         if (liveGen > seenGen && typeof live.index === 'number' && live.index !== followedSlideRef.current) {
-          seenGen = liveGen
           const index = live.index
+          const prev = dataRef.current
+          if (prev && prev.currentIndex !== index) {
+            const deckHasBody = prev.slides.some((row) => slideHasTypedBody(row))
+            if (deckHasBody && !slideHasTypedBody(prev.slides[index])) return
+          }
+          seenGen = liveGen
           followedSlideRef.current = index
-          setData((prev) => (prev && prev.currentIndex !== index ? { ...prev, currentIndex: index } : prev))
-          window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin, data: { type: 'slide-go', index } }))
+          setData((current) => (
+            current && current.currentIndex !== index
+              ? { ...current, currentIndex: index, activeBlockIndex: 0 }
+              : current
+          ))
+          window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin, data: { type: 'slide-go', index, blockIndex: 0 } }))
         }
       } catch {
         /* lần sau */

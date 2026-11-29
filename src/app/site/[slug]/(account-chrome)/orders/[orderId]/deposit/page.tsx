@@ -4,7 +4,9 @@ import { buildMetadata } from '@/lib/seo'
 import { loadGuestOrderPageForCookies } from '@/lib/messaging/load-guest-order-page'
 import { buildPartnerSiteGuestOrderBootScript } from '@/lib/partner-website/shop/partner-site-guest-order-page-boot'
 import { buildPartnerSiteMetadata } from '@/lib/partner-website/shop/partner-site-seo-metadata'
+import { fetchMessagingPartnerContactChannelsBySiteSlugFromPg } from '@/lib/db/messaging-partners-pg'
 import { loadPartnerSiteShopContext } from '@/lib/partner-website/shop/load-partner-site-shop-context'
+import { resolvePartnerShopZaloClickUrl } from '@/lib/partner-website/shop/partner-shop-chat-widgets'
 import { PartnerSiteShopDepositClient } from '@/components/partner-website/shop/partner-site-shop-deposit-client'
 
 type Props = {
@@ -40,7 +42,16 @@ export default async function PartnerSiteOrderDepositPage({ params }: Props) {
   if (!shop) notFound()
   const id = String(orderId ?? '').trim()
   if (!id) notFound()
-  const initial = await loadGuestOrderPageForCookies(shop.partnerSlug, id)
+  const [initial, channels] = await Promise.all([
+    loadGuestOrderPageForCookies(shop.partnerSlug, id),
+    fetchMessagingPartnerContactChannelsBySiteSlugFromPg(shop.site.siteSlug),
+  ])
+  const zaloUrl = resolvePartnerShopZaloClickUrl({
+    zaloOpen: shop.site.zaloOpen,
+    zaloPersonalUrl: shop.site.zaloPersonalUrl,
+    zaloOaId: shop.site.zaloOaId,
+    contactZaloUrl: channels?.contact_zalo_url,
+  })
 
   return (
     <>
@@ -65,6 +76,7 @@ export default async function PartnerSiteOrderDepositPage({ params }: Props) {
         initialSiblings={initial?.sibling_orders ?? []}
         initialShipmentEvents={initial?.shipment_events ?? []}
         initialCatalogItems={initial?.catalog_items ?? []}
+        zaloUrl={zaloUrl}
       />
     </>
   )
