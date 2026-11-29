@@ -1,12 +1,13 @@
 /**
  * Hạn mức tạo phiếu bằng AI, tính theo giáo trình.
- * - 5 trắc nghiệm và 5 tự luận đầu của giáo trình miễn phí, dùng chung mọi giáo viên.
+ * - 10 trắc nghiệm và 10 tự luận đầu của giáo trình miễn phí, dùng chung mọi giáo viên.
+ * - Bộ tạo ngầm của SGK đại trà nằm trong suất này và không trừ credit.
  * - Câu thêm: 0,5 credit, trừ người bấm.
  * - Tách ảnh SGK: một lần miễn phí trên giáo trình. Tách lại: 1 credit.
  * Đếm số lần tạo thành công, kể cả câu đã xóa. Không tách theo độ khó hay theo giáo viên.
  */
 
-export const WORKSHEET_FREE_PER_SCOPE = 5
+export const WORKSHEET_FREE_PER_SCOPE = 10
 export const WORKSHEET_EXTRA_QUESTION_CREDIT = 0.5
 export const SGK_EXTRACT_REPEAT_CREDIT = 1
 

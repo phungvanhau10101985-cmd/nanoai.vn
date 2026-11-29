@@ -47,8 +47,8 @@ function essayPromptRows(rows: StoredQuestion[]): string[] {
 }
 
 /**
- * Tạo phần còn thiếu của bộ 6 trắc nghiệm + 5 tự luận.
- * Không trừ credit giáo viên. Bộ đếm suất của giáo trình vẫn tăng để câu tạo thêm sau đó tính phí.
+ * Tạo phần còn thiếu của bộ 6 trắc nghiệm + 5 tự luận, mỗi mức tự luận một bài.
+ * Không trừ credit. Bộ đếm suất vẫn tăng, nên phần còn lại trong 10 câu miễn phí giáo viên bấm tạo, hết suất thì tính phí.
  */
 export async function runOfficialQuestionBankSeed(
   userId: string,

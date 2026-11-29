@@ -5,6 +5,7 @@ import {
   isMassTextbookCurriculum,
   missingQuestionSlots,
 } from './official-question-bank'
+import { WORKSHEET_FREE_PER_SCOPE } from './worksheet-ai-quota'
 
 test('chỉ ba bộ sách đại trà có số bài mới tạo bộ câu', () => {
   assert.equal(isMassTextbookCurriculum({ textbookSetId: 'ket-noi-tri-thuc', lessonNumber: 8 }), true)
@@ -20,6 +21,10 @@ test('bộ câu là 6 trắc nghiệm và 5 tự luận', () => {
   const essay = OFFICIAL_QUESTION_BANK_PLAN.filter((item) => item.kind === 'essay').reduce((sum, item) => sum + item.count, 0)
   assert.equal(quiz, 6)
   assert.equal(essay, 5)
+  assert.ok(quiz <= WORKSHEET_FREE_PER_SCOPE)
+  assert.ok(essay <= WORKSHEET_FREE_PER_SCOPE)
+  const essayCounts = OFFICIAL_QUESTION_BANK_PLAN.filter((item) => item.kind === 'essay').map((item) => item.count)
+  assert.deepEqual(essayCounts, [1, 1, 1, 1, 1])
 })
 
 test('chỉ tạo phần còn thiếu so với bộ chuẩn', () => {

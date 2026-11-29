@@ -61,7 +61,7 @@ import { getDictionary } from '@/lib/i18n/dictionaries'
 import { useHubPrefill } from '@/lib/hub-chat/use-hub-prefill'
 import { HubPlanStepBanner } from '@/components/hub-chat/hub-plan-step-banner'
 import { CURRICULUM_UI_CREDITS, formatCurriculumCredits } from './lib/curriculum-credit-costs'
-import { quoteSgkExtract, quoteWorksheetQuestionBatch } from './lib/worksheet-ai-quota'
+import { WORKSHEET_FREE_PER_SCOPE, quoteSgkExtract, quoteWorksheetQuestionBatch } from './lib/worksheet-ai-quota'
 import { AttachExamToClassDialog } from '@/components/exam/attach-exam-to-class-dialog'
 import {
   AlertDialog,
@@ -5225,11 +5225,11 @@ export default function TaoGiaoTrinhClientPage({
                             '주제 교육과정과 다른 출판사 교과서: 퀴즈와 서술형 모두 문항당 0.5크레딧입니다. 무료 문항은 없습니다.',
                           )
                         : tr(
-                            'Giáo trình này được 5 câu trắc nghiệm và 5 bài tự luận miễn phí. Câu thêm 0,5 credit.',
-                            'This curriculum includes 5 free quiz questions and 5 free essays. Extra questions cost 0.5 credit.',
-                            '本课程含 5 道免费选择题和 5 道免费主观题。超出每题 0.5 积分。',
-                            'このカリキュラムはクイズ5問と記述5問が無料。追加は1問0.5クレジット。',
-                            '이 교육과정은 퀴즈 5문항과 서술형 5문항이 무료입니다. 추가 문항은 0.5크레딧입니다.',
+                            `Giáo trình này được ${WORKSHEET_FREE_PER_SCOPE} câu trắc nghiệm và ${WORKSHEET_FREE_PER_SCOPE} bài tự luận miễn phí. Câu thêm 0,5 credit.`,
+                            `This curriculum includes ${WORKSHEET_FREE_PER_SCOPE} free quiz questions and ${WORKSHEET_FREE_PER_SCOPE} free essays. Extra questions cost 0.5 credit.`,
+                            `本课程含 ${WORKSHEET_FREE_PER_SCOPE} 道免费选择题和 ${WORKSHEET_FREE_PER_SCOPE} 道免费主观题。超出每题 0.5 积分。`,
+                            `このカリキュラムはクイズ${WORKSHEET_FREE_PER_SCOPE}問と記述${WORKSHEET_FREE_PER_SCOPE}問が無料。追加は1問0.5クレジット。`,
+                            `이 교육과정은 퀴즈 ${WORKSHEET_FREE_PER_SCOPE}문항과 서술형 ${WORKSHEET_FREE_PER_SCOPE}문항이 무료입니다. 추가 문항은 0.5크레딧입니다.`,
                           )}
                     </p>
                     <p className="text-xs text-muted-foreground">
