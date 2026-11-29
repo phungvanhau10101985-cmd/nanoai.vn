@@ -3,7 +3,7 @@
 import { readWebLocaleFromDocumentCookie } from '@/lib/i18n/read-web-locale-cookie'
 import { markExamTeacher } from '@/lib/exam-teacher-mark'
 
-import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react'
+import React, { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { RotateCcw, LayoutGrid, Square, Sparkles, Edit3, Plus, Save, FileText, FileEdit, History, Maximize2, MonitorPlay, X, ClipboardList, ClipboardCheck, Flag, Presentation, MoreVertical, Trash2, Eye, EyeOff, Keyboard, KeyboardOff, Pause, Play, Target, ChevronLeft, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -1688,6 +1688,7 @@ export default function CurriculumViewPage() {
   const teacherVisualOverlayRef = useRef<HTMLDivElement | null>(null)
   /** Cột trái tab Visual (chưa fullscreen): cùng cấu trúc ô con như fullscreen để map chuột ảo theo ảnh */
   const teacherEmbeddedVisualFrameRef = useRef<HTMLDivElement | null>(null)
+  const teacherVisualDrawRootRef = useRef<HTMLDivElement | null>(null)
   /** Ảnh infographic trong tab Infographic (chưa fullscreen) */
   const teacherEmbeddedInfographicImgRef = useRef<HTMLImageElement | null>(null)
   const teacherEmbeddedInfographicStageRef = useRef<HTMLDivElement | null>(null)
@@ -3060,6 +3061,22 @@ export default function CurriculumViewPage() {
       for (const id of timers) clearTimeout(id)
     }
   }, [renderInfographicDrawCanvas, currentIndex, leftPanelMode, infographicFullscreenOpen, visualFullscreenOpen, infographicSourceView, activeVisualInfographic?.imageUrl, infographicDrawStrokesBySlide])
+
+  // Ảnh slide từng gắn một thanh vẽ trên mỗi ô. Chỉ giữ thanh đầu trong khung trái.
+  useLayoutEffect(() => {
+    const root = teacherVisualDrawRootRef.current
+    if (!root) return
+    const keepSingleDrawToolbar = () => {
+      const bars = Array.from(root.querySelectorAll('[data-infographic-toolbar="teacher-pane"]')) as HTMLElement[]
+      bars.forEach((el, index) => {
+        if (index === 0) el.style.removeProperty('display')
+        else el.style.display = 'none'
+      })
+    }
+    keepSingleDrawToolbar()
+    const raf = window.requestAnimationFrame(keepSingleDrawToolbar)
+    return () => window.cancelAnimationFrame(raf)
+  }, [leftPanelMode, infographicSourceView, currentIndex, activeVisualInfographic?.imageUrl, visualFullscreenOpen, infographicFullscreenOpen, slides.length])
 
   useEffect(() => {
     const binds: Array<() => void> = []
@@ -9448,6 +9465,7 @@ export default function CurriculumViewPage() {
                           </div>
                         </div>
                       )}
+                      <div ref={teacherVisualDrawRootRef} className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
                       <div className="relative min-h-0 flex-1 overflow-hidden">
                       {renderPhoneTeacherControlBar()}
                       <div ref={teacherEmbeddedVisualFrameRef} className={cn('absolute inset-0 min-h-0', narrowTeacherLayout ? 'px-2 pb-16 pt-2' : '', layout === 1 ? 'flex flex-col' : gridClass)}>
@@ -9498,23 +9516,6 @@ export default function CurriculumViewPage() {
                                   />
                                   <canvas data-teacher-infographic-draw-pane-canvas className="pointer-events-none absolute" aria-hidden />
                                 </div>
-                                  <div
-                                    data-infographic-toolbar="teacher-pane"
-                                    className="z-20 flex w-full shrink-0 flex-wrap items-center justify-center gap-1 border-t border-white/20 bg-black/80 px-2 py-1 text-white"
-                                    onPointerDown={(e) => e.stopPropagation()}
-                                    onClick={(e) => e.stopPropagation()}
-                                  >
-                                    <button type="button" onClick={() => setInfographicDrawTool('pen')} className={cn('rounded px-2 py-1 text-[11px]', infographicDrawTool === 'pen' ? 'bg-white/30' : 'hover:bg-white/15')}>{tr('Vẽ', 'Draw', '画笔', '描画', '그리기')}</button>
-                                    <button type="button" onClick={() => setInfographicDrawTool('eraser')} className={cn('rounded px-2 py-1 text-[11px]', infographicDrawTool === 'eraser' ? 'bg-white/30' : 'hover:bg-white/15')}>{tr('Tẩy', 'Erase', '橡皮', '消しゴム', '지우기')}</button>
-                                    <button type="button" onClick={() => setInfographicDrawBrushPx(3)} className={cn('rounded px-2 py-1 text-[11px]', infographicDrawBrushPx === 3 ? 'bg-white/30' : 'hover:bg-white/15')}>{tr('S', 'S', '细', '細', '얇게')}</button>
-                                    <button type="button" onClick={() => setInfographicDrawBrushPx(5)} className={cn('rounded px-2 py-1 text-[11px]', infographicDrawBrushPx === 5 ? 'bg-white/30' : 'hover:bg-white/15')}>{tr('M', 'M', '中', '中', '중간')}</button>
-                                    <button type="button" onClick={() => setInfographicDrawBrushPx(7)} className={cn('rounded px-2 py-1 text-[11px]', infographicDrawBrushPx === 7 ? 'bg-white/30' : 'hover:bg-white/15')}>{tr('L', 'L', '粗', '太', '굵게')}</button>
-                                    {INFOGRAPHIC_DRAW_COLORS.map((color) => (
-                                      <button key={`gv-v1-${color}`} type="button" onClick={() => setInfographicDrawColor(color)} className={cn('h-3.5 w-3.5 rounded-full border', infographicDrawColor === color ? 'border-white' : 'border-white/40')} style={{ backgroundColor: color }} />
-                                    ))}
-                                    <button type="button" onClick={() => { undoInfographicStroke(activeInfographicStrokeKey); sendToStudentView({ type: 'infographic-draw-undo', slideIndex: activeInfographicStrokeKey }) }} className="rounded px-2 py-1 text-[11px] hover:bg-white/15">{tr('Undo', 'Undo', '撤销', '元に戻す', '실행 취소')}</button>
-                                    <button type="button" onClick={() => { clearInfographicStrokes(activeInfographicStrokeKey); sendToStudentView({ type: 'infographic-draw-clear', slideIndex: activeInfographicStrokeKey }) }} className="rounded px-2 py-1 text-[11px] hover:bg-white/15">{tr('Clear', 'Clear', '清除', 'クリア', '지우기')}</button>
-                                  </div>
                                 </div>
                               ) : (
                                 <div className="flex h-full min-h-0 w-full items-center justify-center">
@@ -9617,23 +9618,6 @@ export default function CurriculumViewPage() {
                                       />
                                       <canvas data-teacher-infographic-draw-pane-canvas className="pointer-events-none absolute" aria-hidden />
                                     </div>
-                                      <div
-                                        data-infographic-toolbar="teacher-pane"
-                                        className="z-20 flex w-full shrink-0 flex-wrap items-center justify-center gap-1 border-t border-white/20 bg-black/80 px-2 py-1 text-white"
-                                        onPointerDown={(e) => e.stopPropagation()}
-                                        onClick={(e) => e.stopPropagation()}
-                                      >
-                                        <button type="button" onClick={() => setInfographicDrawTool('pen')} className={cn('rounded px-2 py-1 text-[11px]', infographicDrawTool === 'pen' ? 'bg-white/30' : 'hover:bg-white/15')}>{tr('Vẽ', 'Draw', '画笔', '描画', '그리기')}</button>
-                                        <button type="button" onClick={() => setInfographicDrawTool('eraser')} className={cn('rounded px-2 py-1 text-[11px]', infographicDrawTool === 'eraser' ? 'bg-white/30' : 'hover:bg-white/15')}>{tr('Tẩy', 'Erase', '橡皮', '消しゴム', '지우기')}</button>
-                                        <button type="button" onClick={() => setInfographicDrawBrushPx(3)} className={cn('rounded px-2 py-1 text-[11px]', infographicDrawBrushPx === 3 ? 'bg-white/30' : 'hover:bg-white/15')}>{tr('S', 'S', '细', '細', '얇게')}</button>
-                                        <button type="button" onClick={() => setInfographicDrawBrushPx(5)} className={cn('rounded px-2 py-1 text-[11px]', infographicDrawBrushPx === 5 ? 'bg-white/30' : 'hover:bg-white/15')}>{tr('M', 'M', '中', '中', '중간')}</button>
-                                        <button type="button" onClick={() => setInfographicDrawBrushPx(7)} className={cn('rounded px-2 py-1 text-[11px]', infographicDrawBrushPx === 7 ? 'bg-white/30' : 'hover:bg-white/15')}>{tr('L', 'L', '粗', '太', '굵게')}</button>
-                                        {INFOGRAPHIC_DRAW_COLORS.map((color) => (
-                                          <button key={`gv-vm-${idx}-${color}`} type="button" onClick={() => setInfographicDrawColor(color)} className={cn('h-3.5 w-3.5 rounded-full border', infographicDrawColor === color ? 'border-white' : 'border-white/40')} style={{ backgroundColor: color }} />
-                                        ))}
-                                        <button type="button" onClick={() => { undoInfographicStroke(activeInfographicStrokeKey); sendToStudentView({ type: 'infographic-draw-undo', slideIndex: activeInfographicStrokeKey }) }} className="rounded px-2 py-1 text-[11px] hover:bg-white/15">{tr('Undo', 'Undo', '撤销', '元に戻す', '실행 취소')}</button>
-                                        <button type="button" onClick={() => { clearInfographicStrokes(activeInfographicStrokeKey); sendToStudentView({ type: 'infographic-draw-clear', slideIndex: activeInfographicStrokeKey }) }} className="rounded px-2 py-1 text-[11px] hover:bg-white/15">{tr('Clear', 'Clear', '清除', 'クリア', '지우기')}</button>
-                                      </div>
                                     </div>
                                   ) : (
                                     <div className="flex min-h-0 flex-1 items-center justify-center">
@@ -9679,6 +9663,26 @@ export default function CurriculumViewPage() {
                           </>
                         )}
                       </div>
+                      </div>
+                      {visualUsesCurriculumInfographic ? (
+                        <div
+                          data-infographic-toolbar="teacher-pane"
+                          className="z-20 flex w-full shrink-0 flex-nowrap items-center justify-center gap-1 overflow-x-auto border-t border-white/20 bg-black/80 px-2 py-1 text-white [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button type="button" onClick={() => setInfographicDrawTool('pen')} className={cn('rounded px-2 py-1 text-[11px]', infographicDrawTool === 'pen' ? 'bg-white/30' : 'hover:bg-white/15')}>{tr('Vẽ', 'Draw', '画笔', '描画', '그리기')}</button>
+                          <button type="button" onClick={() => setInfographicDrawTool('eraser')} className={cn('rounded px-2 py-1 text-[11px]', infographicDrawTool === 'eraser' ? 'bg-white/30' : 'hover:bg-white/15')}>{tr('Tẩy', 'Erase', '橡皮', '消しゴム', '지우기')}</button>
+                          <button type="button" onClick={() => setInfographicDrawBrushPx(3)} className={cn('rounded px-2 py-1 text-[11px]', infographicDrawBrushPx === 3 ? 'bg-white/30' : 'hover:bg-white/15')}>{tr('S', 'S', '细', '細', '얇게')}</button>
+                          <button type="button" onClick={() => setInfographicDrawBrushPx(5)} className={cn('rounded px-2 py-1 text-[11px]', infographicDrawBrushPx === 5 ? 'bg-white/30' : 'hover:bg-white/15')}>{tr('M', 'M', '中', '中', '중간')}</button>
+                          <button type="button" onClick={() => setInfographicDrawBrushPx(7)} className={cn('rounded px-2 py-1 text-[11px]', infographicDrawBrushPx === 7 ? 'bg-white/30' : 'hover:bg-white/15')}>{tr('L', 'L', '粗', '太', '굵게')}</button>
+                          {INFOGRAPHIC_DRAW_COLORS.map((color) => (
+                            <button key={`gv-pane-${color}`} type="button" onClick={() => setInfographicDrawColor(color)} className={cn('h-3.5 w-3.5 shrink-0 rounded-full border', infographicDrawColor === color ? 'border-white' : 'border-white/40')} style={{ backgroundColor: color }} />
+                          ))}
+                          <button type="button" onClick={() => { undoInfographicStroke(activeInfographicStrokeKey); sendToStudentView({ type: 'infographic-draw-undo', slideIndex: activeInfographicStrokeKey }) }} className="rounded px-2 py-1 text-[11px] hover:bg-white/15">{tr('Undo', 'Undo', '撤销', '元に戻す', '실행 취소')}</button>
+                          <button type="button" onClick={() => { clearInfographicStrokes(activeInfographicStrokeKey); sendToStudentView({ type: 'infographic-draw-clear', slideIndex: activeInfographicStrokeKey }) }} className="rounded px-2 py-1 text-[11px] hover:bg-white/15">{tr('Clear', 'Clear', '清除', 'クリア', '지우기')}</button>
+                        </div>
+                      ) : null}
                       </div>
                     </div>
                   )

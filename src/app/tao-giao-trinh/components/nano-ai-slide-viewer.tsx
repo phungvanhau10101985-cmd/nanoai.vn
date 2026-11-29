@@ -4746,6 +4746,9 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
     if (!curriculumInfographic?.imageUrl) return false
     return visualCells.some((c) => c.imageUrl && visualImageIsCurriculumInfographic(c.imageUrl, curriculumInfographic))
   }, [visualCells, curriculumInfographic])
+  const firstDrawableVisualIndex = visualCells.findIndex(
+    (cell) => Boolean(cell.imageUrl && visualImageIsCurriculumInfographic(cell.imageUrl, curriculumInfographic))
+  )
   const visualGridClass =
     visualLayout === 2 ? 'grid min-h-0 grid-rows-2 gap-1' : visualLayout === 4 ? 'grid min-h-0 grid-cols-2 grid-rows-2 gap-1' : ''
 
@@ -6339,9 +6342,10 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                               <canvas data-infographic-draw-pane-canvas className="pointer-events-none absolute" aria-hidden />
                             )}
                           </div>
+                            {idx === firstDrawableVisualIndex ? (
                             <div
                               data-infographic-toolbar="student-pane"
-                              className="z-20 flex w-full shrink-0 flex-wrap items-center justify-center gap-1 border-t border-white/20 bg-black/80 px-2 py-1 text-white"
+                              className="z-20 flex w-full shrink-0 flex-nowrap items-center justify-center gap-1 overflow-x-auto border-t border-white/20 bg-black/80 px-2 py-1 text-white [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                               onPointerDown={(e) => e.stopPropagation()}
                               onClick={(e) => e.stopPropagation()}
                             >
@@ -6351,11 +6355,12 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                               <button type="button" onClick={() => setInfographicDrawBrushPx(5)} className={cn('rounded px-2 py-1 text-[11px]', infographicDrawBrushPx === 5 ? 'bg-white/30' : 'hover:bg-white/15')}>{tr('M', 'M', '中', '中', '중간')}</button>
                               <button type="button" onClick={() => setInfographicDrawBrushPx(7)} className={cn('rounded px-2 py-1 text-[11px]', infographicDrawBrushPx === 7 ? 'bg-white/30' : 'hover:bg-white/15')}>{tr('L', 'L', '粗', '太', '굵게')}</button>
                               {INFOGRAPHIC_DRAW_COLORS.map((color) => (
-                                <button key={`vism-${idx}-${color}`} type="button" onClick={() => setInfographicDrawColor(color)} className={cn('h-3.5 w-3.5 rounded-full border', infographicDrawColor === color ? 'border-white' : 'border-white/40')} style={{ backgroundColor: color }} />
+                                <button key={`vism-${idx}-${color}`} type="button" onClick={() => setInfographicDrawColor(color)} className={cn('h-3.5 w-3.5 shrink-0 rounded-full border', infographicDrawColor === color ? 'border-white' : 'border-white/40')} style={{ backgroundColor: color }} />
                               ))}
                               <button type="button" onClick={() => { undoInfographicStroke(activeInfographicStrokeKey); sendInfographicDrawMessage({ type: 'infographic-draw-undo', slideIndex: activeInfographicStrokeKey }) }} className="rounded px-2 py-1 text-[11px] hover:bg-white/15">{tr('Undo', 'Undo', '撤销', '元に戻す', '실행 취소')}</button>
                               <button type="button" onClick={() => { clearInfographicStrokes(activeInfographicStrokeKey); sendInfographicDrawMessage({ type: 'infographic-draw-clear', slideIndex: activeInfographicStrokeKey }) }} className="rounded px-2 py-1 text-[11px] hover:bg-white/15">{tr('Clear', 'Clear', '清除', 'クリア', '지우기')}</button>
                             </div>
+                            ) : null}
                           </div>
                         ) : (
                           <div className="relative min-h-0 w-full flex-1">
