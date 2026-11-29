@@ -30,6 +30,13 @@ import { isValidBookIsbn, normalizeBookIsbn } from './lib/book-isbn'
 import { saveCurriculumToClass } from '@/app/lop/class-curriculum-actions'
 import { attachLessonToClass, listClassesForTeaching } from '@/app/lop/class-lesson-actions'
 import { TeachClassDialog } from '@/components/lop/teach-class-dialog'
+import {
+  initialTeachClassDialogState,
+  isTeachClassDialogOpen,
+  reduceTeachClassDialog,
+  type TeachClassDialogEvent,
+  type TeachClassDialogState,
+} from '@/components/lop/teach-class-dialog-state'
 import type { TeachClassOption } from '@/lib/db/class-taught-lessons-pg'
 import { createCurriculum, saveCurriculum, saveTextbookLessonFromImage, listCurricula, getCurriculumById, getWorksheetById, getWorksheetsByCurriculumId, deleteCurriculum, saveSlidesToCurriculum, saveUserCustomizedSlides, checkCurriculumExists, recordCurriculumOpen, clearCurriculumDerivedData, saveWorksheetContent } from './actions'
 import { appendCurriculumBuyerSource, rememberCurriculumBuyerSource } from '@/lib/curriculum/curriculum-buyer-source'
@@ -469,11 +476,20 @@ export default function TaoGiaoTrinhClientPage({
   const [lessonMetaByMode, setLessonMetaByMode] = useState<Partial<Record<SlideVersionChoice, LessonSlideGroup[]>>>({})
   const [, setLessonTotalSlidesByMode] = useState<Partial<Record<SlideVersionChoice, number>>>({})
   const [lessonSelectOpen, setLessonSelectOpen] = useState(false)
-  const [teachClassOpen, setTeachClassOpen] = useState(false)
+  const [teachDialog, setTeachDialog] = useState<TeachClassDialogState>(initialTeachClassDialogState)
+  const teachDialogRef = useRef<TeachClassDialogState>(initialTeachClassDialogState())
   const [teachClassLoading, setTeachClassLoading] = useState(false)
   const [teachClasses, setTeachClasses] = useState<TeachClassOption[]>([])
   const pendingTeachOpenRef = useRef<(() => void) | null>(null)
   const teachOpenOnceRef = useRef(false)
+  const applyTeachDialog = useCallback((event: TeachClassDialogEvent) => {
+    const prev = teachDialogRef.current
+    const next = reduceTeachClassDialog(prev, event)
+    if (next === prev) return prev
+    teachDialogRef.current = next
+    setTeachDialog(next)
+    return next
+  }, [])
   const [lessonGroups, setLessonGroups] = useState<LessonSlideGroup[]>([])
   const [lessonPreparingGroupId, setLessonPreparingGroupId] = useState<string | null>(null)
   const [lessonPreparingLessonNo, setLessonPreparingLessonNo] = useState<number | null>(null)
@@ -2083,6 +2099,13 @@ export default function TaoGiaoTrinhClientPage({
     [curriculumMarkdown, displayTopic, curriculumId, subjectId, gradeLevelId, hasOriginalOrSharedVersion, infographicShared, infographicOriginal, infographicPersonal, toast, tr, createMode, textbookSetId]
   )
 
+  const hideTeachClassDialog = useCallback((generation: number) => {
+    teachOpenOnceRef.current = true
+    pendingTeachOpenRef.current = null
+    setTeachClassLoading(false)
+    applyTeachDialog({ type: 'dismiss', generation })
+  }, [applyTeachDialog])
+
   const launchFirstLesson = useCallback(async (id: string) => {
     setTeachLaunchPhase('slides')
     selectedLessonNoRef.current = 1
@@ -2153,29 +2176,35 @@ export default function TaoGiaoTrinhClientPage({
   }, [openGiaoVienWindow, toast, tr])
   launchFirstLessonRef.current = launchFirstLesson
 
-  const beginTeachOpen = useCallback((open: () => void) => {
+  const beginTeachOpen = useCallback((open: () => void): number => {
     const lessonNo = selectedLessonNoRef.current
     const grade = normalizeGradeLevelId(gradeLevelId)
     if (!curriculumId || !subjectId || !lessonNo || !grade) {
       open()
-      return
+      return teachDialogRef.current.generation
     }
     pendingTeachOpenRef.current = open
     teachOpenOnceRef.current = false
     setTeachClasses([])
     setTeachClassLoading(true)
-    setTeachClassOpen(false)
+    const generation = applyTeachDialog({ type: 'start' }).generation
     void listClassesForTeaching(subjectId, grade)
       .then((rows) => {
         if (teachOpenOnceRef.current) return
+        if (teachDialogRef.current.generation !== generation) return
         if (rows.length === 0) {
+          const prev = teachDialogRef.current
+          const after = applyTeachDialog({ type: 'empty-or-failed', generation })
+          if (after === prev) return
           teachOpenOnceRef.current = true
           pendingTeachOpenRef.current = null
           setTeachClassLoading(false)
-          setTeachClassOpen(false)
           open()
           return
         }
+        const prev = teachDialogRef.current
+        const after = applyTeachDialog({ type: 'classes-ready', generation })
+        if (after === prev) return
         const preferred = typeof window !== 'undefined'
           ? new URLSearchParams(window.location.search).get('classId')?.trim() ?? ''
           : ''
@@ -2184,25 +2213,28 @@ export default function TaoGiaoTrinhClientPage({
           : rows
         setTeachClasses(sorted)
         setTeachClassLoading(false)
-        setTeachClassOpen(true)
       })
       .catch(() => {
         if (teachOpenOnceRef.current) return
+        if (teachDialogRef.current.generation !== generation) return
+        const prev = teachDialogRef.current
+        const after = applyTeachDialog({ type: 'empty-or-failed', generation })
+        if (after === prev) return
         teachOpenOnceRef.current = true
         pendingTeachOpenRef.current = null
         setTeachClassLoading(false)
-        setTeachClassOpen(false)
         open()
       })
-  }, [curriculumId, subjectId, gradeLevelId])
+    return generation
+  }, [applyTeachDialog, curriculumId, subjectId, gradeLevelId])
 
   const finishTeachOpen = useCallback((classId: string | null) => {
     if (teachOpenOnceRef.current) return
     teachOpenOnceRef.current = true
     const open = pendingTeachOpenRef.current
     pendingTeachOpenRef.current = null
-    setTeachClassOpen(false)
     setTeachClassLoading(false)
+    applyTeachDialog({ type: 'dismiss', generation: teachDialogRef.current.generation })
     const lessonNo = selectedLessonNoRef.current
     if (classId && curriculumId && subjectId && lessonNo) {
       void attachLessonToClass({
@@ -2224,7 +2256,7 @@ export default function TaoGiaoTrinhClientPage({
       })
     }
     open?.()
-  }, [curriculumId, subjectId, toast, tr])
+  }, [applyTeachDialog, curriculumId, subjectId, toast, tr])
 
   const clearSlideVersionCaches = useCallback(() => {
     // Giải phóng các mảng version lớn khi không còn cần cho popup chọn phiên bản.
@@ -2617,7 +2649,7 @@ export default function TaoGiaoTrinhClientPage({
         teacherNotes: PENDING_LESSON_SLIDES_NOTE,
       }] as AISlideData[]
       openGiaoVienWindow(waitingSlides, choice, infForChoice, null, undefined, popup)
-      beginTeachOpen(() => {})
+      const teachGeneration = beginTeachOpen(() => {})
       window.setTimeout(() => {
         try {
           if (!popup.closed) popup.focus()
@@ -2695,6 +2727,9 @@ export default function TaoGiaoTrinhClientPage({
             variant: 'destructive',
           })
         } finally {
+          // Slide tiết đã được đưa sang cửa sổ giáo viên, hoặc lần mở đã kết thúc.
+          // Modal chọn lớp không được ở lại trên trang giáo trình.
+          hideTeachClassDialog(teachGeneration)
           lessonWindowPreparingRef.current = false
           setLessonWindowPreparing(false)
         }
@@ -4072,7 +4107,7 @@ export default function TaoGiaoTrinhClientPage({
         </DialogContent>
       </Dialog>
       <TeachClassDialog
-        open={teachClassOpen}
+        open={isTeachClassDialogOpen(teachDialog)}
         loading={teachClassLoading}
         classes={teachClasses}
         locale={uiLocale}
