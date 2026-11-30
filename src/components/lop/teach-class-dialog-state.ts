@@ -38,7 +38,7 @@ export function reduceTeachClassDialog(
   }
 }
 
-/** Hiện modal chỉ khi giáo viên đang chọn lớp. Slide đã mở xong thì phase là closed. */
+/** Hiện modal khi đang tải lớp hoặc đang chọn lớp. Slide mở sau khi chọn lớp, lúc đó phase là closed. */
 export function isTeachClassDialogOpen(state: TeachClassDialogState): boolean {
-  return state.phase === 'choosing'
+  return state.phase === 'loading' || state.phase === 'choosing'
 }

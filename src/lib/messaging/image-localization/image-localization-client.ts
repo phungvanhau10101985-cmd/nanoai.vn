@@ -9,6 +9,43 @@ import type {
   ImageLocSummary,
 } from './image-localization-types'
 
+type CounterfeitOverview = {
+  counts: { total: number; unchecked: number; checked: number; clean: number; flagged: number; batchable: number }
+  batch: {
+    queued: number
+    running: boolean
+    paused: boolean
+    retry_at?: string
+    building: { product_count: number; started_at: string } | null
+    inflight: { name: string; product_count: number; submitted_at: string }[]
+  }
+}
+
+type CounterfeitReportPage = {
+  total: number
+  page: number
+  page_size: number
+  status: string
+  items: {
+    id: string
+    sku: string
+    name: string
+    price: number | null
+    is_active: boolean
+    image_url: string
+    brands: string[]
+    checked: boolean
+    risk: boolean
+    in_batch: boolean
+  }[]
+}
+
+type CounterfeitBatchAccept = {
+  accepted: boolean
+  message: string
+  batch: CounterfeitOverview['batch']
+}
+
 function base(partnerId: string): string {
   return `/api/messaging/partners/${encodeURIComponent(partnerId)}/image-localization`
 }
@@ -72,6 +109,25 @@ export const imageLocalizationClient = {
     return json<{ items: { id: string; sku: string; name: string; image_url: string; brands: string[] }[] }>(
       `${base(partnerId)}/counterfeit`
     )
+  },
+  counterfeitOverview(partnerId: string) {
+    return json<CounterfeitOverview>(`${base(partnerId)}/counterfeit/overview`)
+  },
+  counterfeitReport(partnerId: string, params: { status?: string; page?: number; q?: string } = {}) {
+    const u = new URL(base(partnerId) + '/counterfeit/report', window.location.origin)
+    u.searchParams.set('status', params.status || 'unchecked')
+    u.searchParams.set('page', String(params.page || 1))
+    if (params.q) u.searchParams.set('q', params.q)
+    return json<CounterfeitReportPage>(u.pathname + u.search)
+  },
+  sendCounterfeitBatch(partnerId: string) {
+    return json<CounterfeitBatchAccept>(`${base(partnerId)}/counterfeit/batch`, { method: 'POST', body: '{}' })
+  },
+  deleteCounterfeit(partnerId: string, body: { ids?: string[]; all_flagged?: boolean; q?: string }) {
+    return json<{ deleted_count: number }>(`${base(partnerId)}/counterfeit/delete`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    })
   },
   startJob(partnerId: string, payload: ImageLocStartPayload) {
     return json<{ job_id: string; status: string }>(`${base(partnerId)}/jobs`, {

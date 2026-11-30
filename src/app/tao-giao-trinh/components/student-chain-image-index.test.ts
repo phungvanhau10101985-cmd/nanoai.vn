@@ -3,36 +3,50 @@ import { describe, it } from 'node:test'
 import { pickChainImageSlideIndex, resolveStudentImageSlideIndex } from './student-chain-image-index'
 
 describe('pickChainImageSlideIndex', () => {
-  it('picks the card that contains the read line', () => {
+  it('keeps the slide on screen until the next one shows 60% of its data', () => {
     const cards = [
-      { index: 0, top: 0, bottom: 200 },
-      { index: 1, top: 220, bottom: 420 },
-      { index: 2, top: 440, bottom: 640 },
+      { index: 0, top: 0, bottom: 400 },
+      { index: 1, top: 420, bottom: 620 },
     ]
-    assert.equal(pickChainImageSlideIndex(cards, 28), 0)
-    assert.equal(pickChainImageSlideIndex(cards, 250), 1)
-    assert.equal(pickChainImageSlideIndex(cards, 500), 2)
+    assert.equal(pickChainImageSlideIndex(cards, 0, 500), 0)
   })
 
-  it('switches to the next slide once its top reaches the read line', () => {
-    // Slide 4 còn dài trong khung, nhưng tiêu đề slide 5 đã lên gần đỉnh.
+  it('switches when the next slide has 60% of its data inside the pane', () => {
     const cards = [
-      { index: 3, top: -280, bottom: 80 },
-      { index: 4, top: 100, bottom: 420 },
+      { index: 0, top: -80, bottom: 320 },
+      { index: 1, top: 340, bottom: 540 },
     ]
-    assert.equal(pickChainImageSlideIndex(cards, 120), 4)
+    assert.equal(pickChainImageSlideIndex(cards, 0, 500), 1)
   })
 
-  it('keeps the last card that has passed the line when focus is in a gap', () => {
+  it('does not switch for a sliver of the next slide', () => {
     const cards = [
-      { index: 3, top: -40, bottom: 40 },
-      { index: 4, top: 160, bottom: 400 },
+      { index: 0, top: 0, bottom: 480 },
+      { index: 1, top: 490, bottom: 690 },
     ]
-    assert.equal(pickChainImageSlideIndex(cards, 80), 3)
+    assert.equal(pickChainImageSlideIndex(cards, 0, 500), 0)
   })
 
-  it('returns null when there are no usable cards', () => {
-    assert.equal(pickChainImageSlideIndex([], 28), null)
+  it('accepts a slide taller than the pane once it covers 60% of the screen', () => {
+    const cards = [{ index: 2, top: 0, bottom: 1200 }]
+    assert.equal(pickChainImageSlideIndex(cards, 0, 500), 2)
+  })
+
+  it('waits until a tall next slide covers 60% of the screen', () => {
+    const cards = [
+      { index: 0, top: -100, bottom: 300 },
+      { index: 1, top: 320, bottom: 1520 },
+    ]
+    assert.equal(pickChainImageSlideIndex(cards, 0, 500), 0)
+  })
+
+  it('returns null when no slide has 60% of its data on screen', () => {
+    const cards = [
+      { index: 0, top: -390, bottom: 10 },
+      { index: 1, top: 480, bottom: 680 },
+    ]
+    assert.equal(pickChainImageSlideIndex(cards, 0, 500), null)
+    assert.equal(pickChainImageSlideIndex([], 0, 500), null)
   })
 })
 

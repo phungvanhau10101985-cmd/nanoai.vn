@@ -114,6 +114,31 @@ export async function GET(req: NextRequest, ctx: Ctx) {
     return NextResponse.json({ items: await listCounterfeitProducts(partnerId, limit) })
   }
 
+  if (p === 'counterfeit/overview' || p === 'counterfeit/report') {
+    const report = await import('@/lib/messaging/image-localization/counterfeit-report')
+    try {
+      if (p === 'counterfeit/overview') {
+        return NextResponse.json(await report.counterfeitReportOverview(partnerId))
+      }
+      const status = String(url.searchParams.get('status') || 'unchecked')
+      const allowed = ['unchecked', 'checked', 'clean', 'flagged'] as const
+      const listStatus = (allowed as readonly string[]).includes(status) ? (status as (typeof allowed)[number]) : 'unchecked'
+      return NextResponse.json(
+        await report.counterfeitReportList(partnerId, {
+          status: listStatus,
+          page: Number(url.searchParams.get('page') || '1'),
+          q: String(url.searchParams.get('q') || ''),
+        })
+      )
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error ? String((error as { code?: string }).code) : ''
+      if (code === '42703') {
+        return jsonError('Chưa có cột batch hàng giả. Chạy migration 20261130173000_partner_counterfeit_batch.sql.', 503)
+      }
+      throw error
+    }
+  }
+
   if (p === 'jobs') {
     const limit = Number(url.searchParams.get('limit') || '40')
     const activeOnly = boolParam(url.searchParams.get('active_only'), false)
@@ -142,6 +167,40 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   const auth = await authorize(partnerId)
   if (!auth.ok) return jsonError(auth.error, auth.status)
   const p = joinPath(path)
+
+  if (p === 'counterfeit/batch') {
+    const { enqueueCounterfeitBatch } = await import('@/lib/messaging/image-localization/counterfeit-report')
+    try {
+      return NextResponse.json(await enqueueCounterfeitBatch(partnerId))
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error ? String((error as { code?: string }).code) : ''
+      if (code === '42703') {
+        return jsonError('Chưa có cột batch hàng giả. Chạy migration 20261130173000_partner_counterfeit_batch.sql.', 503)
+      }
+      const message = error instanceof Error ? error.message : 'Không gửi được batch'
+      return jsonError(message, 502)
+    }
+  }
+
+  if (p === 'counterfeit/delete') {
+    const body = (await req.json().catch(() => ({}))) as { ids?: unknown; all_flagged?: unknown; q?: unknown }
+    const ids = Array.isArray(body.ids) ? body.ids.map((item) => String(item || '').trim()).filter(Boolean) : []
+    const allFlagged = body.all_flagged === true
+    if (!allFlagged && !ids.length) return jsonError('Chọn sản phẩm cần xóa hoặc xóa tất cả hàng giả.')
+    const { deleteFlaggedCounterfeitProducts } = await import('@/lib/messaging/image-localization/counterfeit-report')
+    try {
+      return NextResponse.json(
+        await deleteFlaggedCounterfeitProducts(partnerId, {
+          ids,
+          allFlagged,
+          q: String(body.q || ''),
+        })
+      )
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Không xóa được'
+      return jsonError(message, 502)
+    }
+  }
 
   if (p === 'probes') {
     let form: FormData

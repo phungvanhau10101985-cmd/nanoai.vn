@@ -40,10 +40,27 @@ export function StudentDisplayShareDialog({
   onClose,
   tr,
 }: {
-  result: 'shared' | 'no-display' | null
+  result: 'shared' | 'no-display' | 'no-link' | null
   onClose: () => void
   tr: Tr
 }) {
+  const title = result === 'shared'
+    ? tr('Đã chia sẻ thành công', 'Shared successfully', '已成功分享', '共有しました', '공유했습니다')
+    : result === 'no-link'
+      ? tr(
+        'Chưa kết nối được máy tính',
+        'The computer is not connected',
+        '还没连上电脑',
+        'パソコンに接続できていません',
+        '컴퓨터에 연결되지 않았습니다'
+      )
+      : tr(
+        'Vui lòng kết nối với tivi hoặc máy chiếu',
+        'Please connect a TV or projector',
+        '请连接电视或投影仪',
+        'テレビまたはプロジェクターに接続してください',
+        'TV 또는 프로젝터에 연결해 주세요'
+      )
   return (
     <Dialog open={result !== null} onOpenChange={(next) => { if (!next) onClose() }}>
       <DialogContent
@@ -52,15 +69,7 @@ export function StudentDisplayShareDialog({
       >
         <DialogHeader className="space-y-2 pr-8 text-left">
           <DialogTitle className="text-lg font-semibold text-amber-50">
-            {result === 'shared'
-              ? tr('Đã chia sẻ thành công', 'Shared successfully', '已成功分享', '共有しました', '공유했습니다')
-              : tr(
-                'Vui lòng kết nối với tivi hoặc máy chiếu',
-                'Please connect a TV or projector',
-                '请连接电视或投影仪',
-                'テレビまたはプロジェクターに接続してください',
-                'TV 또는 프로젝터에 연결해 주세요'
-              )}
+            {title}
           </DialogTitle>
         </DialogHeader>
         <button

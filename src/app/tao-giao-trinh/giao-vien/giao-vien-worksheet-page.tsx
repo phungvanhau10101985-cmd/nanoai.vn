@@ -46,7 +46,7 @@ import {
   worksheetAnswerSegmentCount,
 } from '@/app/tao-giao-trinh/lib/worksheet-answer-segments'
 import { getOrCreatePresentationSyncId, getPresentationBroadcastChannelName } from '../lib/presentation-broadcast'
-import { getStudentSlideWindowConfig, isPathMatchingStudentSlideKind, moveWindowToExternalScreen, shareStudentWindowOnExternalDisplay, studentSlideUrlWithSync } from '../lib/student-slide-window'
+import { getStudentSlideWindowConfig, isPathMatchingStudentSlideKind, moveWindowToExternalScreen, shareStudentWindowOnExternalDisplay, STUDENT_WINDOW_TO_TV, STUDENT_WINDOW_TO_TV_RESULT, studentSlideUrlWithSync, studentTvCommandIsLive } from '../lib/student-slide-window'
 import { TEACHER_SLIDE_WINDOW_TARGET_NAME } from '@/lib/tao-giao-trinh/teacher-slide-window'
 import { QuizPopupDialog } from '../components/quiz-popup-dialog'
 import { getSlideProposalsForCurriculum, resetPersonalToOriginal, saveSlidesToCurriculum, saveUserCustomizedSlides, saveWorksheetContent } from '../actions'
@@ -1006,7 +1006,9 @@ export default function GiaoVienWorksheetPage() {
   const phoneOnIndexRef = useRef<(index: number) => void>(() => {})
   const phonePaneAppliedRef = useRef(false)
   const projectorPendingRef = useRef(false)
-  const [studentDisplayShare, setStudentDisplayShare] = useState<'shared' | 'no-display' | null>(null)
+  const [studentDisplayShare, setStudentDisplayShare] = useState<'shared' | 'no-display' | 'no-link' | null>(null)
+  const tvRequestIdRef = useRef('')
+  const tvRequestTimerRef = useRef(0)
   const projectorBusyRef = useRef(false)
   const flushPendingProjectorRef = useRef<(w: Window | null) => void>(() => {})
   const [studentViewOpened, setStudentViewOpened] = useState(false)
@@ -2596,15 +2598,38 @@ export default function GiaoVienWorksheetPage() {
     if (!navigated) flushPendingProjector(targetWin)
   }, [content, topic, currentIndex, curriculumId, slideMode, personalViewSubMode, hasOriginalSlides, slides, teacherTimerSeconds, teacherTimerRunning, visualFullscreenOpen, teacherExpandedCellIndex, toast, tr, worksheetId, examCode, isWorksheetSlideMode, answerRevealProgress, answerTypingEnabled, worksheetTypingEffectsGloballyEnabled, toStudentSlidePayload, presentationSyncId, studentCurriculumRemoteMode, leftPanelMode, flushPendingProjector])
 
-  const shareStudentWindowToDisplay = useCallback(async () => {
+  const shareStudentWindowToDisplay = useCallback(async (opts?: { silent?: boolean }) => {
     let target = studentViewWindowRef.current
     if (!target || target.closed) {
       openStudentView()
       target = studentViewWindowRef.current
     }
     const result = await shareStudentWindowOnExternalDisplay(target)
-    setStudentDisplayShare(result)
+    if (!opts?.silent) setStudentDisplayShare(result)
+    return result
   }, [openStudentView])
+
+  const requestStudentWindowOnTv = useCallback(() => {
+    if (!phoneFollowerId) {
+      setStudentDisplayShare('no-link')
+      return
+    }
+    const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    tvRequestIdRef.current = requestId
+    window.clearTimeout(tvRequestTimerRef.current)
+    tvRequestTimerRef.current = window.setTimeout(() => {
+      if (tvRequestIdRef.current !== requestId) return
+      tvRequestIdRef.current = ''
+      setStudentDisplayShare('no-link')
+    }, 60000)
+    phoneBoard.queueOtherTeacher({
+      type: STUDENT_WINDOW_TO_TV,
+      requestId,
+      sentAt: Date.now(),
+    })
+  }, [phoneFollowerId, phoneBoard.queueOtherTeacher])
+
+  useEffect(() => () => { window.clearTimeout(tvRequestTimerRef.current) }, [])
 
   const startStudentProjector = useCallback(() => {
     const existing = studentViewWindowRef.current
@@ -3279,12 +3304,35 @@ export default function GiaoVienWorksheetPage() {
     const fromSelf = source !== '' && source === phoneBoard.clientIdRef.current
     const fromOther = source !== '' && source !== phoneBoard.clientIdRef.current
     const typingHeartbeat = isReviewTypingHeartbeat(msg)
-    const keepTyping = type === 'mouse-pos' || type === 'mouse-click' || type === 'chain-pane-scroll' || type.startsWith('whiteboard-')
+    const keepTyping = type === 'mouse-pos' || type === 'mouse-click' || type === 'chain-pane-scroll' || type.startsWith('whiteboard-') || type === STUDENT_WINDOW_TO_TV || type === STUDENT_WINDOW_TO_TV_RESULT
     if (fromOther && !typingHeartbeat && !keepTyping) typingDriverRef.current = false
     const relayStudent = () => {
       if (!phoneFollowerId) phoneDeliverRef.current(msg)
     }
     if (fromSelf) return
+    if (type === STUDENT_WINDOW_TO_TV) {
+      if (phoneFollowerId || !studentTvCommandIsLive(msg)) return
+      const requestId = typeof msg.requestId === 'string' ? msg.requestId : ''
+      if (!requestId) return
+      void shareStudentWindowToDisplay({ silent: true }).then((result) => {
+        phoneBoard.queueOtherTeacher({
+          type: STUDENT_WINDOW_TO_TV_RESULT,
+          requestId,
+          result,
+          sentAt: Date.now(),
+        })
+      })
+      return
+    }
+    if (type === STUDENT_WINDOW_TO_TV_RESULT) {
+      if (!phoneFollowerId || !studentTvCommandIsLive(msg)) return
+      const requestId = typeof msg.requestId === 'string' ? msg.requestId : ''
+      if (!requestId || requestId !== tvRequestIdRef.current) return
+      tvRequestIdRef.current = ''
+      window.clearTimeout(tvRequestTimerRef.current)
+      setStudentDisplayShare(msg.result === 'shared' ? 'shared' : 'no-display')
+      return
+    }
     if (type === 'mouse-pos' || type === 'mouse-click') {
       const click = type === 'mouse-click'
       if (msg.hide === true) {
@@ -4978,14 +5026,14 @@ export default function GiaoVienWorksheetPage() {
           <button
             type="button"
             data-control="len-tivi"
-            onClick={() => { void shareStudentWindowToDisplay() }}
+            onClick={requestStudentWindowOnTv}
             className="flex h-11 min-w-0 shrink items-center justify-center gap-1 rounded-xl bg-violet-600 px-2.5 text-sm font-semibold text-white"
             title={tr(
-              'Chia sẻ đúng cửa sổ học sinh lên tivi hoặc máy chiếu. Không chia sẻ cửa sổ khác.',
-              'Share only the student window to a TV or projector. No other window is shared.',
-              '只把学生窗口分享到电视或投影仪，不分享其他窗口。',
-              '生徒のウィンドウだけをテレビまたはプロジェクターに共有します。他のウィンドウは共有しません。',
-              '학생 창만 TV나 프로젝터로 공유합니다. 다른 창은 공유하지 않습니다.'
+              'Bảo máy tính đưa cửa sổ học sinh lên tivi. Điện thoại chỉ báo kết nối được hay không.',
+              'Ask the computer to put the student window on the TV. The phone only shows whether it connected.',
+              '让电脑把学生窗口投到电视。手机只显示是否连接成功。',
+              'パソコンに生徒画面をテレビへ出すよう頼む。スマホは接続できたかだけ表示します。',
+              '컴퓨터가 학생 창을 TV에 띄우게 합니다. 휴대폰은 연결 여부만 보여 줍니다.'
             )}
           >
             <Tv className="h-4 w-4 shrink-0" />

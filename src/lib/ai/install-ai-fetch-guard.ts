@@ -1,4 +1,4 @@
-import { AiApiStopped, aiHost, aiIsPaused, aiStatusStops, markAiOk, notifyAiDown } from '@/lib/ai/ai-run-alert'
+import { AiApiStopped, aiHost, aiIsPaused, aiStatusStops, aiWriteBypassesPause, markAiOk, notifyAiDown } from '@/lib/ai/ai-run-alert'
 
 let installed = false
 
@@ -30,7 +30,7 @@ export function installAiFetchGuard(): void {
     const host = aiHost(url)
     if (!host) return original(input, init)
     const writing = !['GET', 'HEAD'].includes(requestMethod(input, init))
-    if (writing && aiIsPaused(host)) {
+    if (writing && aiIsPaused(host) && !aiWriteBypassesPause()) {
       throw new AiApiStopped(`AI_API_STOPPED ${host}: đang dừng vì lần gọi trước không chạy`)
     }
     let response: Response

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { applyRemoteWhiteboard } from '../components/teacher-whiteboard-canvas'
 import { createPhoneCommandQueue, phoneOpenableUrl } from '../lib/phone-remote-client'
+import { studentTvCommandIsLive } from '../lib/student-slide-window'
 import {
   emptyWhiteboardState,
   isWhiteboardWireType,
@@ -451,7 +452,10 @@ export function useReviewSlidePhoneBoard(input: {
         }
         for (const msg of boardMsgs) applyRef.current(msg)
         if (priming) {
-          for (const msg of restMsgs) remember(msg)
+          for (const msg of restMsgs) {
+            if (studentTvCommandIsLive(msg)) applyRef.current(msg)
+            else remember(msg)
+          }
           if (lastSlide) primedSlide = lastSlide
           priming = false
           for (const msg of primedState.values()) applyRef.current(msg)

@@ -18,7 +18,7 @@ import Link from 'next/link'
 import QRCode from 'qrcode'
 import { phoneOpenableUrl } from '@/app/tao-giao-trinh/lib/phone-remote-client'
 import { latexToReadable } from './lib/latex-to-readable'
-import { SlideVersionDialog, type SlideVersionChoice } from './components/slide-version-dialog'
+import { type SlideVersionChoice } from './components/slide-version-dialog'
 import { CurriculumExerciseListDialog } from './components/curriculum-exercise-list-dialog'
 import type { AISlideData } from './lib/curriculum-to-slides'
 import type { SlideInfographic } from './lib/slide-infographic'
@@ -465,16 +465,17 @@ export default function TaoGiaoTrinhClientPage({
   /** Cửa sổ đã mở. Cờ này chỉ chặn bấm mở trùng trong lúc đổ slide vào cửa sổ đó. */
   const [lessonWindowPreparing, setLessonWindowPreparing] = useState(false)
   const lessonWindowPreparingRef = useRef(false)
-  const [showSlideVersionDialog, setShowSlideVersionDialog] = useState(false)
   const [exerciseListOpen, setExerciseListOpen] = useState(false)
-  const [slideVersionChoice, setSlideVersionChoice] = useState<SlideVersionChoice | null>(null)
+  const [, setSlideVersionChoice] = useState<SlideVersionChoice | null>(null)
+  const slideVersionChoiceRef = useRef<SlideVersionChoice | null>(null)
+  const chooseSlideVersion = useCallback((choice: SlideVersionChoice | null) => {
+    slideVersionChoiceRef.current = choice
+    setSlideVersionChoice(choice)
+  }, [])
   const [, setSharedSlides] = useState<AISlideData[] | null>(null)
   const [, setOriginalSlides] = useState<AISlideData[] | null>(null)
   const [, setPersonalSlides] = useState<AISlideData[] | null>(null)
   const [hasOriginalOrSharedVersion, setHasOriginalOrSharedVersion] = useState(false)
-  const [hasPersonalVersion, setHasPersonalVersion] = useState(false)
-  const [lessonMetaByMode, setLessonMetaByMode] = useState<Partial<Record<SlideVersionChoice, LessonSlideGroup[]>>>({})
-  const [, setLessonTotalSlidesByMode] = useState<Partial<Record<SlideVersionChoice, number>>>({})
   const [lessonSelectOpen, setLessonSelectOpen] = useState(false)
   const [teachDialog, setTeachDialog] = useState<TeachClassDialogState>(initialTeachClassDialogState)
   const teachDialogRef = useRef<TeachClassDialogState>(initialTeachClassDialogState())
@@ -505,6 +506,7 @@ export default function TaoGiaoTrinhClientPage({
   const selectedLessonNoRef = useRef<number | null>(null)
   const openSlidesInFlightRef = useRef(false)
   const versionChooseArmedRef = useRef(false)
+  const openSharedLessonRef = useRef<() => void>(() => {})
   const teacherSlideWindowRef = useRef<Window | null>(null)
   const teachWindowRef = useRef<Window | null>(null)
   const launchFirstLessonRef = useRef<(curriculumId: string) => Promise<void>>(async () => {})
@@ -2002,10 +2004,12 @@ export default function TaoGiaoTrinhClientPage({
       lessonInfographicOverride?: SlideInfographic | undefined,
       existingWindow?: Window | null
     ) => {
-      if (curriculumId && !versionChooseArmedRef.current) {
-        console.warn('[lesson-open] blocked open before choosing version', { curriculumId, mode })
-        setShowSlideVersionDialog(true)
-        return
+      if (!versionChooseArmedRef.current) {
+        versionChooseArmedRef.current = true
+        if (!slideVersionChoiceRef.current) {
+          const next = mode === 'original' || mode === 'shared' || mode === 'personal' ? mode : 'shared'
+          chooseSlideVersion(next)
+        }
       }
       const slides =
         slidesToUse && slidesToUse.length > 0
@@ -2096,21 +2100,14 @@ export default function TaoGiaoTrinhClientPage({
         setTimeout(send, 3200)
       }
     },
-    [curriculumMarkdown, displayTopic, curriculumId, subjectId, gradeLevelId, hasOriginalOrSharedVersion, infographicShared, infographicOriginal, infographicPersonal, toast, tr, createMode, textbookSetId]
+    [curriculumMarkdown, displayTopic, curriculumId, subjectId, gradeLevelId, hasOriginalOrSharedVersion, infographicShared, infographicOriginal, infographicPersonal, toast, tr, createMode, textbookSetId, chooseSlideVersion]
   )
-
-  const hideTeachClassDialog = useCallback((generation: number) => {
-    teachOpenOnceRef.current = true
-    pendingTeachOpenRef.current = null
-    setTeachClassLoading(false)
-    applyTeachDialog({ type: 'dismiss', generation })
-  }, [applyTeachDialog])
 
   const launchFirstLesson = useCallback(async (id: string) => {
     setTeachLaunchPhase('slides')
     selectedLessonNoRef.current = 1
     versionChooseArmedRef.current = true
-    setSlideVersionChoice('shared')
+    chooseSlideVersion('shared')
     let popup = teachWindowRef.current
     if (!popup || popup.closed) {
       popup = reserveTeachWindow()
@@ -2150,7 +2147,7 @@ export default function TaoGiaoTrinhClientPage({
         })
         return
       }
-      setSlideVersionChoice(mode)
+      chooseSlideVersion(mode)
       const lessonMarkdown = typeof (res as { lessonMarkdown?: unknown }).lessonMarkdown === 'string'
         ? String((res as { lessonMarkdown?: string }).lessonMarkdown || '')
         : ''
@@ -2173,7 +2170,7 @@ export default function TaoGiaoTrinhClientPage({
         variant: 'destructive',
       })
     }
-  }, [openGiaoVienWindow, toast, tr])
+  }, [openGiaoVienWindow, toast, tr, chooseSlideVersion])
   launchFirstLessonRef.current = launchFirstLesson
 
   const beginTeachOpen = useCallback((open: () => void): number => {
@@ -2265,13 +2262,9 @@ export default function TaoGiaoTrinhClientPage({
     setPersonalSlides(null)
   }, [])
 
-  const clearLessonTransientCaches = useCallback((dropLessonMeta = false) => {
+  const clearLessonTransientCaches = useCallback(() => {
     pendingLessonOpenRef.current = null
     setLessonGroups([])
-    if (dropLessonMeta) {
-      setLessonMetaByMode({})
-      setLessonTotalSlidesByMode({})
-    }
   }, [])
 
   const cancelScheduledLessonTrim = useCallback(() => {
@@ -2295,7 +2288,7 @@ export default function TaoGiaoTrinhClientPage({
     lessonTrimTimeoutRef.current = window.setTimeout(() => {
       lessonTrimTimeoutRef.current = null
       const runTrim = () => {
-        clearLessonTransientCaches(true)
+        clearLessonTransientCaches()
         clearSlideVersionCaches()
       }
       const w = window as Window & { requestIdleCallback?: (cb: IdleRequestCallback) => number }
@@ -2316,17 +2309,12 @@ export default function TaoGiaoTrinhClientPage({
     }
   }, [cancelScheduledLessonTrim])
 
-  const handleSlideVersionDialogOpenChange = useCallback((open: boolean) => {
-    setShowSlideVersionDialog(open)
-    if (!open) clearSlideVersionCaches()
-  }, [clearSlideVersionCaches])
-
   const handleLessonSelectOpenChange = useCallback((open: boolean) => {
     setLessonSelectOpen(open)
     if (!open) {
       setLessonPreparingGroupId(null)
       setLessonPreparingLessonNo(null)
-      clearLessonTransientCaches(false)
+      clearLessonTransientCaches()
       clearSlideVersionCaches()
     }
   }, [clearLessonTransientCaches, clearSlideVersionCaches])
@@ -2359,12 +2347,13 @@ export default function TaoGiaoTrinhClientPage({
         if (personalMeta?.success) setInfographicPersonal(personalMeta.curriculumInfographic)
       })
       setLessonSelectOpen(false)
-      // Đóng popup chọn tiết trước, rồi mở popup chọn bản ở tick kế tiếp
-      // để tránh trường hợp Radix Dialog nuốt lần mở kế tiếp.
+      // Đóng popup chọn tiết trước, rồi mở chọn lớp ở tick kế tiếp
+      // để Radix không nuốt dialog. Chọn lớp xong thì mở bản dùng chung.
       window.setTimeout(() => {
-        setShowSlideVersionDialog(true)
+        beginTeachOpen(() => {
+          openSharedLessonRef.current()
+        })
       }, 0)
-      scheduleLessonIdleTrim()
       return
     }
     setLessonPreparingGroupId(groupId)
@@ -2385,22 +2374,16 @@ export default function TaoGiaoTrinhClientPage({
       setLessonPreparingGroupId(null)
       setLessonPreparingLessonNo(null)
     }
-  }, [lessonGroups, openGiaoVienWindow, handleLessonSelectOpenChange, lessonPreparingGroupId, scheduleLessonIdleTrim, toast, tr])
+  }, [lessonGroups, openGiaoVienWindow, handleLessonSelectOpenChange, lessonPreparingGroupId, scheduleLessonIdleTrim, beginTeachOpen, toast, tr])
 
   const refreshPersonalSlides = useCallback(async () => {
     if (!curriculumId) return
     const res = await getCurriculumLessonMetaAction(curriculumId, 'personal')
     if (res?.success && ((res.totalSlides ?? 0) > 0 || (res.lessonCount ?? 0) > 0)) {
-      setHasPersonalVersion(true)
       setInfographicPersonal(res.curriculumInfographic)
-      setLessonMetaByMode((prev) => ({ ...prev, personal: lessonChunksToGroups(res.lessons) }))
-      setLessonTotalSlidesByMode((prev) => ({ ...prev, personal: Math.max(0, Number(res.totalSlides) || 0) }))
       return
     }
-    setHasPersonalVersion(false)
     setInfographicPersonal(undefined)
-    setLessonMetaByMode((prev) => ({ ...prev, personal: [] }))
-    setLessonTotalSlidesByMode((prev) => ({ ...prev, personal: 0 }))
   }, [curriculumId])
 
   useEffect(() => {
@@ -2423,8 +2406,9 @@ export default function TaoGiaoTrinhClientPage({
       if (!target) return
       const slidesToUse = activeOpenedSlidesRef.current ?? aiSlides ?? curriculumSlides ?? null
       const contentForTeacher = activeOpenedLessonMarkdownRef.current ?? curriculumMarkdown
+      const versionChoice = slideVersionChoiceRef.current
       const slides =
-        curriculumId && slideVersionChoice === null
+        curriculumId && versionChoice === null
           ? []
           :
         slidesToUse && slidesToUse.length > 0
@@ -2446,11 +2430,11 @@ export default function TaoGiaoTrinhClientPage({
             }))
           : []
       const requestInfographic =
-        slideVersionChoice === 'personal'
+        versionChoice === 'personal'
           ? (infographicPersonal ?? infographicShared ?? infographicOriginal)
-          : slideVersionChoice === 'original'
+          : versionChoice === 'original'
             ? (infographicOriginal ?? infographicShared ?? infographicPersonal)
-            : slideVersionChoice === 'shared'
+            : versionChoice === 'shared'
               ? (infographicShared ?? infographicOriginal ?? infographicPersonal)
               : infographicShared ?? infographicOriginal ?? infographicPersonal
       try {
@@ -2467,7 +2451,7 @@ export default function TaoGiaoTrinhClientPage({
             topicMode: createMode === 'topic' || textbookSetId === 'khac',
             subjectId,
             gradeLevelId,
-            slideMode: slideVersionChoice ?? null,
+            slideMode: versionChoice ?? null,
             personalViewSubMode: 'current',
             hasOriginalSlides: hasOriginalOrSharedVersion,
             slides,
@@ -2483,7 +2467,7 @@ export default function TaoGiaoTrinhClientPage({
     }
     window.addEventListener('message', handler)
     return () => window.removeEventListener('message', handler)
-  }, [curriculumMarkdown, displayTopic, curriculumId, subjectId, gradeLevelId, aiSlides, curriculumSlides, slideVersionChoice, hasOriginalOrSharedVersion, refreshPersonalSlides, infographicShared, infographicOriginal, infographicPersonal, createMode, textbookSetId])
+  }, [curriculumMarkdown, displayTopic, curriculumId, subjectId, gradeLevelId, aiSlides, curriculumSlides, hasOriginalOrSharedVersion, refreshPersonalSlides, infographicShared, infographicOriginal, infographicPersonal, createMode, textbookSetId])
 
   const handleOpenSlides = async () => {
     if (!curriculumMarkdown.trim()) return
@@ -2492,7 +2476,7 @@ export default function TaoGiaoTrinhClientPage({
     activeOpenedLessonMarkdownRef.current = null
     selectedLessonNoRef.current = null
     versionChooseArmedRef.current = false
-    setSlideVersionChoice(null)
+    chooseSlideVersion(null)
     setSlideAnalysisLoading(true)
     try {
       if (curriculumId) {
@@ -2505,17 +2489,6 @@ export default function TaoGiaoTrinhClientPage({
         const hasOriginal = !!(originalMeta && 'success' in originalMeta && originalMeta.success && ((originalMeta.totalSlides ?? 0) > 0 || (originalMeta.lessonCount ?? 0) > 0))
         const hasPersonal = !!(personalMeta && 'success' in personalMeta && personalMeta.success && ((personalMeta.totalSlides ?? 0) > 0 || (personalMeta.lessonCount ?? 0) > 0))
         setHasOriginalOrSharedVersion(hasShared || hasOriginal)
-        setHasPersonalVersion(hasPersonal)
-        setLessonMetaByMode({
-          shared: hasShared ? lessonChunksToGroups(sharedMeta.lessons) : [],
-          original: hasOriginal ? lessonChunksToGroups(originalMeta.lessons) : [],
-          personal: hasPersonal ? lessonChunksToGroups(personalMeta.lessons) : [],
-        })
-        setLessonTotalSlidesByMode({
-          shared: hasShared ? Math.max(0, Number(sharedMeta.totalSlides) || 0) : 0,
-          original: hasOriginal ? Math.max(0, Number(originalMeta.totalSlides) || 0) : 0,
-          personal: hasPersonal ? Math.max(0, Number(personalMeta.totalSlides) || 0) : 0,
-        })
         setInfographicShared(hasShared ? sharedMeta.curriculumInfographic : undefined)
         setInfographicOriginal(hasOriginal ? originalMeta.curriculumInfographic : undefined)
         setInfographicPersonal(hasPersonal ? personalMeta.curriculumInfographic : undefined)
@@ -2581,175 +2554,149 @@ export default function TaoGiaoTrinhClientPage({
     }
   }
 
-  const handleSlideVersionChoose = (choice: SlideVersionChoice) => {
+  const openSharedLesson = useCallback(() => {
     versionChooseArmedRef.current = true
-    setSlideVersionChoice(choice)
-    if (curriculumId) {
-      const infForChoice =
-        choice === 'personal'
-          ? (infographicPersonal ?? infographicShared ?? infographicOriginal)
-          : choice === 'original'
-            ? (infographicOriginal ?? infographicShared ?? infographicPersonal)
-            : (infographicShared ?? infographicOriginal ?? infographicPersonal)
-      const selectedLessonNo = selectedLessonNoRef.current
-      if (!selectedLessonNo || selectedLessonNo <= 0) {
-        const groups = lessonMetaByMode.shared ?? lessonMetaByMode.original ?? lessonMetaByMode.personal ?? []
-        if (groups.length > 0) {
-          pendingLessonOpenRef.current = { slides: null, mode: null, curriculumId }
-          setLessonGroups(groups)
-          setLessonSelectOpen(true)
-          clearSlideVersionCaches()
-          return
-        }
-        toast({
-          title: tr('Chưa chọn tiết học', 'Lesson is not selected', '尚未选择课时', '授業が未選択です', '차시가 선택되지 않았습니다'),
-          description: tr(
-            'Vui lòng chọn tiết trước rồi mới chọn bản chung/bản riêng.',
-            'Please choose lesson first, then choose shared/personal version.',
-            '请先选择课时，再选择共享/个人版本。',
-            '先に授業を選択してから、共有/個人版を選択してください。',
-            '먼저 차시를 선택한 뒤 공유/개인 버전을 선택해 주세요.'
-          ),
-          variant: 'destructive',
-        })
-        clearSlideVersionCaches()
-        return
-      }
-      if (lessonWindowPreparingRef.current) return
-      const popup = openDetachedTeacherSlideWindow('/giao-trinh/giao-vien?t=' + Date.now())
-      if (!popup) {
-        toast({
-          title: tr('Trình duyệt chặn cửa sổ tiết', 'The browser blocked the lesson window', '浏览器拦截了课时窗口', 'ブラウザが授業ウィンドウをブロックしました', '브라우저가 차시 창을 막았습니다'),
-          description: tr(
-            'Cho phép cửa sổ bật lên rồi bấm mở lại một lần.',
-            'Allow pop-ups, then open the lesson once more.',
-            '请允许弹出窗口，然后再次打开课时。',
-            'ポップアップを許可して、もう一度授業を開いてください。',
-            '팝업을 허용한 뒤 차시를 한 번 더 여세요.'
-          ),
-          variant: 'destructive',
-        })
-        return
-      }
-      teacherSlideWindowRef.current = popup
-      lessonWindowPreparingRef.current = true
-      setLessonWindowPreparing(true)
-      const waitingSlides = [{
-        title: tr(`Tiết ${selectedLessonNo}`, `Lesson ${selectedLessonNo}`, `第 ${selectedLessonNo} 课时`, `第${selectedLessonNo}時`, `${selectedLessonNo}차시`),
-        blocks: [{
-          header: tr('Nội dung', 'Content', '内容', '内容', '내용'),
-          content: tr(
-            'Đang tạo slide của tiết này.',
-            'Creating slides for this lesson.',
-            '正在创建本课时幻灯片。',
-            'この授業のスライドを作成しています。',
-            '이 차시 슬라이드를 만드는 중입니다.'
-          ),
-        }],
-        teacherNotes: PENDING_LESSON_SLIDES_NOTE,
-      }] as AISlideData[]
-      openGiaoVienWindow(waitingSlides, choice, infForChoice, null, undefined, popup)
-      const teachGeneration = beginTeachOpen(() => {})
-      window.setTimeout(() => {
-        try {
-          if (!popup.closed) popup.focus()
-        } catch {
-          /* ignore */
-        }
-      }, 50)
-      void (async () => {
-        try {
-          const loadCached = () => getCurriculumSlidesByLessonCachedAction(curriculumId, choice, selectedLessonNo)
-          const readError = (value: unknown) =>
-            value && typeof value === 'object' && 'error' in value ? String((value as { error?: unknown }).error ?? '') : ''
-          let res = await loadCached()
-          if (!(res?.success && Array.isArray(res.slides) && res.slides.length > 0)) {
-            const inflight = lessonPreparePromiseRef.current
-            lessonPreparePromiseRef.current = null
-            const first = inflight
-              ? await inflight
-              : await ensureCurriculumLessonSlidesPreparedAction(curriculumId, selectedLessonNo)
-            const firstOk = Boolean(first && 'success' in first && first.success)
-            if (!firstOk) {
-              const retry = await ensureCurriculumLessonSlidesPreparedAction(curriculumId, selectedLessonNo)
-              if (!retry || !('success' in retry) || !retry.success) {
-                toast({
-                  title: tr('Chưa tạo được slide của tiết', 'Could not create this lesson’s slides', '未能创建该课时幻灯片', 'この授業のスライドを作成できません', '이 차시 슬라이드를 만들지 못했습니다'),
-                  description: readError(retry) || readError(first) || undefined,
-                  variant: 'destructive',
-                })
-                return
-              }
-            }
-            res = await loadCached()
-          }
-          if (!(res?.success && Array.isArray(res.slides) && res.slides.length > 0)) {
-            toast({
-              title: tr('Không mở được tiết đã chọn', 'Cannot open selected lesson', '无法打开所选课时', '選択した授業を開けません', '선택한 차시를 열 수 없습니다'),
-              variant: 'destructive',
-            })
-            return
-          }
-          console.log('[lesson-open] slide-source', {
-            curriculumId,
-            lessonNo: selectedLessonNo,
-            mode: choice,
-            source: String((res as { source?: unknown }).source ?? ''),
-            generated: !!(res as { generated?: unknown }).generated,
-            slideCount: res.slides.length,
-          })
-          const curriculumInfographicFromCache =
-            typeof (res as { curriculumInfographic?: unknown }).curriculumInfographic === 'object'
-              ? ((res as { curriculumInfographic?: SlideInfographic }).curriculumInfographic ?? undefined)
-              : undefined
-          const lessonInfographic =
-            typeof (res as { lessonInfographic?: unknown }).lessonInfographic === 'object'
-              ? ((res as { lessonInfographic?: SlideInfographic }).lessonInfographic ?? undefined)
-              : undefined
-          const lessonMarkdown = typeof (res as { lessonMarkdown?: unknown }).lessonMarkdown === 'string'
-            ? String((res as { lessonMarkdown?: string }).lessonMarkdown || '')
-            : ''
-          const openedSlides = res.slides as AISlideData[]
-          setAiSlides(openedSlides)
-          openGiaoVienWindow(
-            openedSlides,
-            choice,
-            curriculumInfographicFromCache ?? infForChoice,
-            lessonMarkdown || null,
-            lessonInfographic,
-            popup
-          )
-          scheduleLessonIdleTrim()
-        } catch (e) {
-          toast({
-            title: tr('Không mở được tiết đã chọn', 'Cannot open selected lesson', '无法打开所选课时', '選択した授業を開けません', '선택한 차시를 열 수 없습니다'),
-            description: e instanceof Error ? e.message : undefined,
-            variant: 'destructive',
-          })
-        } finally {
-          // Slide tiết đã được đưa sang cửa sổ giáo viên, hoặc lần mở đã kết thúc.
-          // Modal chọn lớp không được ở lại trên trang giáo trình.
-          hideTeachClassDialog(teachGeneration)
-          lessonWindowPreparingRef.current = false
-          setLessonWindowPreparing(false)
-        }
-      })()
-      clearSlideVersionCaches()
+    chooseSlideVersion('shared')
+    const selectedLessonNo = selectedLessonNoRef.current
+    if (!curriculumId || !selectedLessonNo || selectedLessonNo <= 0) {
+      toast({
+        title: tr('Chưa chọn tiết học', 'Lesson is not selected', '尚未选择课时', '授業が未選択です', '차시가 선택되지 않았습니다'),
+        description: tr(
+          'Chọn tiết, rồi chọn lớp. Slide mở một bản dùng chung.',
+          'Choose a lesson, then a class. Slides open as the one shared version.',
+          '请先选择课时，再选择班级。幻灯片打开唯一的共用版本。',
+          '授業を選び、次にクラスを選んでください。スライドは共有の1版で開きます。',
+          '차시를 고른 뒤 학급을 고르세요. 슬라이드는 공유 버전 하나로 열립니다.'
+        ),
+        variant: 'destructive',
+      })
       return
     }
-    toast({
-      title: tr('Vui lòng lưu giáo trình trước', 'Please save curriculum first', '请先保存课程', '先にカリキュラムを保存してください', '먼저 교육과정을 저장해 주세요'),
-      description: tr(
-        'Luồng hiện tại chỉ mở slide theo từng tiết từ dữ liệu DB đã lưu.',
-        'Current flow only opens slides by lesson from saved DB data.',
-        '当前流程仅支持从已保存的数据库按课时打开幻灯片。',
-        '現在のフローは保存済みDBデータから授業単位でのみスライドを開きます。',
-        '현재 플로우는 저장된 DB 데이터에서 차시 단위로만 슬라이드를 엽니다.'
-      ),
-      variant: 'destructive',
-    })
+    if (lessonWindowPreparingRef.current) return
+    const popup = openDetachedTeacherSlideWindow('/giao-trinh/giao-vien?t=' + Date.now())
+    if (!popup) {
+      toast({
+        title: tr('Trình duyệt chặn cửa sổ tiết', 'The browser blocked the lesson window', '浏览器拦截了课时窗口', 'ブラウザが授業ウィンドウをブロックしました', '브라우저가 차시 창을 막았습니다'),
+        description: tr(
+          'Cho phép cửa sổ bật lên rồi bấm mở lại một lần.',
+          'Allow pop-ups, then open the lesson once more.',
+          '请允许弹出窗口，然后再次打开课时。',
+          'ポップアップを許可して、もう一度授業を開いてください。',
+          '팝업을 허용한 뒤 차시를 한 번 더 여세요.'
+        ),
+        variant: 'destructive',
+      })
+      return
+    }
+    teacherSlideWindowRef.current = popup
+    lessonWindowPreparingRef.current = true
+    setLessonWindowPreparing(true)
+    const infForChoice = infographicShared ?? infographicOriginal ?? infographicPersonal
+    const waitingSlides = [{
+      title: tr(`Tiết ${selectedLessonNo}`, `Lesson ${selectedLessonNo}`, `第 ${selectedLessonNo} 课时`, `第${selectedLessonNo}時`, `${selectedLessonNo}차시`),
+      blocks: [{
+        header: tr('Nội dung', 'Content', '内容', '内容', '내용'),
+        content: tr(
+          'Đang tạo slide của tiết này.',
+          'Creating slides for this lesson.',
+          '正在创建本课时幻灯片。',
+          'この授業のスライドを作成しています。',
+          '이 차시 슬라이드를 만드는 중입니다.'
+        ),
+      }],
+      teacherNotes: PENDING_LESSON_SLIDES_NOTE,
+    }] as AISlideData[]
+    openGiaoVienWindow(waitingSlides, 'shared', infForChoice, null, undefined, popup)
+    window.setTimeout(() => {
+      try {
+        if (!popup.closed) popup.focus()
+      } catch {
+        /* ignore */
+      }
+    }, 50)
+    void (async () => {
+      try {
+        const readError = (value: unknown) =>
+          value && typeof value === 'object' && 'error' in value ? String((value as { error?: unknown }).error ?? '') : ''
+        const loadCached = (mode: SlideVersionChoice) => getCurriculumSlidesByLessonCachedAction(curriculumId, mode, selectedLessonNo)
+        let mode: SlideVersionChoice = 'shared'
+        let res = await loadCached('shared')
+        if (!(res?.success && Array.isArray(res.slides) && res.slides.length > 0)) {
+          const inflight = lessonPreparePromiseRef.current
+          lessonPreparePromiseRef.current = null
+          const first = inflight
+            ? await inflight
+            : await ensureCurriculumLessonSlidesPreparedAction(curriculumId, selectedLessonNo)
+          const firstOk = Boolean(first && 'success' in first && first.success)
+          if (!firstOk) {
+            const retry = await ensureCurriculumLessonSlidesPreparedAction(curriculumId, selectedLessonNo)
+            if (!retry || !('success' in retry) || !retry.success) {
+              toast({
+                title: tr('Chưa tạo được slide của tiết', 'Could not create this lesson’s slides', '未能创建该课时幻灯片', 'この授業のスライドを作成できません', '이 차시 슬라이드를 만들지 못했습니다'),
+                description: readError(retry) || readError(first) || undefined,
+                variant: 'destructive',
+              })
+              return
+            }
+          }
+          res = await loadCached('shared')
+        }
+        if (!(res?.success && Array.isArray(res.slides) && res.slides.length > 0)) {
+          mode = 'original'
+          res = await loadCached('original')
+        }
+        if (!(res?.success && Array.isArray(res.slides) && res.slides.length > 0)) {
+          toast({
+            title: tr('Không mở được tiết đã chọn', 'Cannot open selected lesson', '无法打开所选课时', '選択した授業を開けません', '선택한 차시를 열 수 없습니다'),
+            variant: 'destructive',
+          })
+          return
+        }
+        chooseSlideVersion(mode)
+        console.log('[lesson-open] slide-source', {
+          curriculumId,
+          lessonNo: selectedLessonNo,
+          mode,
+          source: String((res as { source?: unknown }).source ?? ''),
+          generated: !!(res as { generated?: unknown }).generated,
+          slideCount: res.slides.length,
+        })
+        const curriculumInfographicFromCache =
+          typeof (res as { curriculumInfographic?: unknown }).curriculumInfographic === 'object'
+            ? ((res as { curriculumInfographic?: SlideInfographic }).curriculumInfographic ?? undefined)
+            : undefined
+        const lessonInfographic =
+          typeof (res as { lessonInfographic?: unknown }).lessonInfographic === 'object'
+            ? ((res as { lessonInfographic?: SlideInfographic }).lessonInfographic ?? undefined)
+            : undefined
+        const lessonMarkdown = typeof (res as { lessonMarkdown?: unknown }).lessonMarkdown === 'string'
+          ? String((res as { lessonMarkdown?: string }).lessonMarkdown || '')
+          : ''
+        const openedSlides = res.slides as AISlideData[]
+        setAiSlides(openedSlides)
+        openGiaoVienWindow(
+          openedSlides,
+          mode,
+          curriculumInfographicFromCache ?? infForChoice,
+          lessonMarkdown || null,
+          lessonInfographic,
+          popup
+        )
+        scheduleLessonIdleTrim()
+      } catch (e) {
+        toast({
+          title: tr('Không mở được tiết đã chọn', 'Cannot open selected lesson', '无法打开所选课时', '選択した授業を開けません', '선택한 차시를 열 수 없습니다'),
+          description: e instanceof Error ? e.message : undefined,
+          variant: 'destructive',
+        })
+      } finally {
+        lessonWindowPreparingRef.current = false
+        setLessonWindowPreparing(false)
+      }
+    })()
     clearSlideVersionCaches()
-  }
+  }, [curriculumId, chooseSlideVersion, infographicShared, infographicOriginal, infographicPersonal, openGiaoVienWindow, scheduleLessonIdleTrim, toast, tr, clearSlideVersionCaches])
+  openSharedLessonRef.current = openSharedLesson
 
   const handleReset = () => {
     cancelScheduledLessonTrim()
@@ -2757,6 +2704,7 @@ export default function TaoGiaoTrinhClientPage({
     setCurriculumMarkdown('')
     setCurriculumId(null)
     versionChooseArmedRef.current = false
+    chooseSlideVersion(null)
     activeOpenedSlidesRef.current = null
     activeOpenedLessonMarkdownRef.current = null
     activeOpenedLessonInfographicRef.current = undefined
@@ -2782,9 +2730,6 @@ export default function TaoGiaoTrinhClientPage({
     setOriginalSlides(null)
     setPersonalSlides(null)
     setHasOriginalOrSharedVersion(false)
-    setHasPersonalVersion(false)
-    setLessonMetaByMode({})
-    setLessonTotalSlidesByMode({})
     setLessonGroups([])
     setInfographicShared(undefined)
     setInfographicOriginal(undefined)
@@ -3369,12 +3314,6 @@ export default function TaoGiaoTrinhClientPage({
       const hasOriginal = !!(originalMeta && 'success' in originalMeta && originalMeta.success && ((originalMeta.totalSlides ?? 0) > 0 || (originalMeta.lessonCount ?? 0) > 0))
       const hasPersonal = !!(personalMeta && 'success' in personalMeta && personalMeta.success && ((personalMeta.totalSlides ?? 0) > 0 || (personalMeta.lessonCount ?? 0) > 0))
       setHasOriginalOrSharedVersion(hasShared || hasOriginal)
-      setHasPersonalVersion(hasPersonal)
-      setLessonMetaByMode({
-        shared: hasShared ? lessonChunksToGroups(sharedMeta.lessons) : [],
-        original: hasOriginal ? lessonChunksToGroups(originalMeta.lessons) : [],
-        personal: hasPersonal ? lessonChunksToGroups(personalMeta.lessons) : [],
-      })
       // Không giữ toàn bộ slide trong bộ nhớ ở bước mở giáo trình.
       setCurriculumSlides(null)
       setInfographicShared(hasShared ? sharedMeta.curriculumInfographic : undefined)
@@ -4091,13 +4030,6 @@ export default function TaoGiaoTrinhClientPage({
   return (
     <>
       <Toaster />
-      <SlideVersionDialog
-        open={showSlideVersionDialog}
-        onOpenChange={handleSlideVersionDialogOpenChange}
-        hasPersonal={hasPersonalVersion}
-        onChoose={handleSlideVersionChoose}
-        tr={tr}
-      />
       <Dialog open={wsCreateReport !== null} onOpenChange={(open) => { if (!open) setWsCreateReport(null) }}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { applyWhiteboardMessage, deleteWhiteboardSelection, emptyWhiteboardState, hitTestDraft, hitTestTop, overviewCamera, pickObjectsInMarquee, placeWhiteboardImage, sanitizeWhiteboardObject, topFigureHandle, translateObject, whiteboardMarqueeIsSelection, whiteboardOverviewBounds } from './model'
+import { applyWhiteboardMessage, deleteWhiteboardSelection, emptyWhiteboardState, hitTestDraft, hitTestTop, overviewCamera, pickObjectsInMarquee, placeWhiteboardImage, sanitizeWhiteboardObject, topFigureHandle, translateObject, whiteboardMarqueeIsSelection, whiteboardOverviewBounds, whiteboardPointerIsClick, WHITEBOARD_SELECTION_IDLE_MS } from './model'
 import { figureItem, freshFigureParams } from './figures'
 import { screenToWorld } from './geometry'
 import type { WhiteboardObject } from './types'
@@ -233,4 +233,8 @@ test('xóa chỉ bỏ phần tử được chọn', () => {
   assert.equal(whiteboardMarqueeIsSelection('touch', 80), false)
   assert.equal(whiteboardMarqueeIsSelection('mouse', 12), false)
   assert.equal(whiteboardMarqueeIsSelection('mouse', 28), true)
+  assert.equal(whiteboardPointerIsClick(0), true)
+  assert.equal(whiteboardPointerIsClick(7.9), true)
+  assert.equal(whiteboardPointerIsClick(8), false)
+  assert.equal(WHITEBOARD_SELECTION_IDLE_MS, 3000)
 })

@@ -477,6 +477,14 @@ const PartnerImageLocalizationCard = dynamic(
   { ssr: false, loading: () => sectionLoading }
 )
 
+const PartnerCounterfeitReport = dynamic(
+  () =>
+    import('@/app/dashboard/messaging/partner-counterfeit-report').then(
+      (mod) => mod.PartnerCounterfeitReport
+    ),
+  { ssr: false, loading: () => sectionLoading }
+)
+
 const PartnerInventoryExternalSyncCard = dynamic(
   () =>
     import('@/app/dashboard/messaging/partner-inventory-external-sync-card').then(
@@ -3382,7 +3390,8 @@ export function PartnerMessagingSettingsClient({
           {activeSection === 'inventory-image-loc' &&
           selectedPartnerId &&
           partnerAllowsPerm(selectedPartner, 'inventory_image_loc') ? (
-            <div id="messaging-image-loc" className="scroll-mt-4">
+            <div id="messaging-image-loc" className="scroll-mt-4 space-y-4">
+              <PartnerCounterfeitReport partnerId={selectedPartnerId} />
               <PartnerImageLocalizationCard partnerId={selectedPartnerId} t={tAi} />
             </div>
           ) : null}

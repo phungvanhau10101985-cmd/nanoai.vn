@@ -33,6 +33,11 @@ const WORKSHEET_JOB_LABELS: Record<string, { title: string; ok: string; fail: st
     ok: 'Đã soạn sẵn 6 câu trắc nghiệm và 5 bài tự luận cho giáo trình.',
     fail: 'Chưa soạn đủ bộ câu cho giáo trình. Có thể tạo thêm từng câu.',
   },
+  prepare_lesson_materials: {
+    title: 'Giáo trình — tài liệu tiết học',
+    ok: 'Đã soạn slide của tiết. Mở tiết là có bài giảng.',
+    fail: 'Chưa soạn xong slide của tiết. Mở tiết sẽ tạo tiếp.',
+  },
 }
 
 function worksheetCopy(type: string, ok: boolean): { title: string; body: string } {

@@ -4,6 +4,7 @@
 import { normalizeTopicForSearch } from './lib/topic-normalize'
 import { normalizeCurriculumInput, parseCurriculumLessonNumber } from './lib/curriculum-input-normalize'
 import { enqueueOfficialQuestionBankSeed } from '@/lib/db/official-question-bank-pg'
+import { enqueueLessonMaterialJobs } from '@/lib/db/prepare-lesson-materials-pg'
 import { gradeLevelLabel } from './lib/curriculum-subjects'
 import { isValidBookIsbn, normalizeBookIsbn } from './lib/book-isbn'
 import {
@@ -912,9 +913,14 @@ Chỉ trả JSON hợp lệ:
     if (curriculumId) await upsertCurriculumLessonRows(curriculumId, markedOutline)
     if (curriculumId && user?.id) {
       try {
+        await enqueueLessonMaterialJobs({
+          curriculumId,
+          userId: user.id,
+          lessonNos: markedOutline.map((item) => item.lessonNo),
+        })
         await enqueueOfficialQuestionBankSeed({ curriculumId, userId: user.id })
       } catch (seedError) {
-        console.warn('[createCurriculum] question bank', seedError)
+        console.warn('[createCurriculum] lesson materials', seedError)
       }
     }
     if (!isTopicMode || isCurriculumAiCreditsDisabled() || !user?.id || !curriculumId) {
@@ -1060,6 +1066,17 @@ export async function saveCurriculum(formData: FormData) {
     })
     if (upd.error) return { error: `Cập nhật thất bại: ${upd.error}` }
     await upsertCurriculumLessonRows(curriculumId, markedOutline)
+    if (user?.id) {
+      try {
+        await enqueueLessonMaterialJobs({
+          curriculumId,
+          userId: user.id,
+          lessonNos: markedOutline.map((item) => item.lessonNo),
+        })
+      } catch (prepError) {
+        console.warn('[saveCurriculum] lesson materials', prepError)
+      }
+    }
     return {
       success: true,
       curriculumId,
@@ -1119,9 +1136,14 @@ export async function saveCurriculum(formData: FormData) {
     await upsertCurriculumLessonRows(newCurriculumId, markedOutline)
     if (user?.id) {
       try {
+        await enqueueLessonMaterialJobs({
+          curriculumId: newCurriculumId,
+          userId: user.id,
+          lessonNos: markedOutline.map((item) => item.lessonNo),
+        })
         await enqueueOfficialQuestionBankSeed({ curriculumId: newCurriculumId, userId: user.id })
       } catch (seedError) {
-        console.warn('[saveCurriculum] question bank', seedError)
+        console.warn('[saveCurriculum] lesson materials', seedError)
       }
     }
   }
@@ -2755,20 +2777,33 @@ export async function getCurriculumLessonMeta(curriculumId: string, mode: Curric
 
 /** Chỉ lấy slide của một tiết để mở nhẹ dữ liệu. */
 export async function getCurriculumSlidesByLesson(curriculumId: string, mode: CurriculumSlideModeForLesson, lessonNo: number) {
-  bindCurriculumApiCost(curriculumId)
   const authResult = await getUserForCreditAction()
   if ('error' in authResult) return { error: authResult.error }
+  return loadOrGenerateLessonSlides(authResult.user.id, curriculumId, mode, lessonNo)
+}
+
+/** Tạo hoặc đọc slide chữ dùng chung của một tiết. Worker gọi hàm này, không cần cookie. */
+export async function ensureSharedLessonSlidesForUser(userId: string, curriculumId: string, lessonNo: number) {
+  return loadOrGenerateLessonSlides(userId, curriculumId, 'shared', lessonNo)
+}
+
+async function loadOrGenerateLessonSlides(
+  userId: string,
+  curriculumId: string,
+  mode: CurriculumSlideModeForLesson,
+  lessonNo: number
+) {
+  bindCurriculumApiCost(curriculumId)
   if (!isPgConfigured()) {
     return { error: 'Thiếu DATABASE_URL — không thể tải slide theo tiết.' }
   }
-  const { user } = authResult
   const safeLessonNo = Math.max(1, Math.floor(Number(lessonNo) || 1))
-  console.log('[lesson-slides] request', { curriculumId, mode, lessonNo: safeLessonNo, userId: user.id })
+  console.log('[lesson-slides] request', { curriculumId, mode, lessonNo: safeLessonNo, userId: userId })
 
   let lessonRows = await loadCurriculumLessonRows(curriculumId)
   const expectedLessons = await loadExpectedLessonCount(curriculumId)
   if (expectedLessons > 1 && lessonRows.length <= 1) {
-    await rebuildLessonRowsForCurriculum(curriculumId, user.id)
+    await rebuildLessonRowsForCurriculum(curriculumId, userId)
     lessonRows = await loadCurriculumLessonRows(curriculumId)
   }
   const lesson = lessonRows.find((row) => row.lesson_no === safeLessonNo) ?? null
@@ -2779,10 +2814,10 @@ export async function getCurriculumSlidesByLesson(curriculumId: string, mode: Cu
     }
   }
 
-  const cache = await loadLessonSlidesCacheByMode(user.id, curriculumId, mode, safeLessonNo)
+  const cache = await loadLessonSlidesCacheByMode(userId, curriculumId, mode, safeLessonNo)
   if (mode === 'shared' && cache.slides.length > 0) {
     const sharedSlides = cache.slides.slice()
-    const personal = await loadLessonSlidesCacheByMode(user.id, curriculumId, 'personal', safeLessonNo)
+    const personal = await loadLessonSlidesCacheByMode(userId, curriculumId, 'personal', safeLessonNo)
     if (personal.slides.length > 0) {
       const merged = useSharedSlideImages(
         sharedSlides.map((slide, index) => personal.slides[index] ?? slide),
@@ -2806,27 +2841,47 @@ export async function getCurriculumSlidesByLesson(curriculumId: string, mode: Cu
     }
   }
 
+  const { getPgPool } = await import('@/lib/db/pool')
+  const lockClient = await getPgPool().connect()
+  const lockKey = `lesson-slides:${curriculumId}:${mode}:${safeLessonNo}`
+  try {
+    await lockClient.query('select pg_advisory_lock(hashtext($1))', [lockKey])
+    const lockedCache = await loadLessonSlidesCacheByMode(userId, curriculumId, mode, safeLessonNo)
+    if (lockedCache.slides.length > 0) {
+      return {
+        success: true,
+        slides: lockedCache.slides,
+        lessonNo: safeLessonNo,
+        lessonMarkdown: buildLessonMarkdownForDisplay(lesson),
+        lessonTitle: lesson.lesson_title ?? '',
+        curriculumInfographic: lockedCache.curriculumInfographic,
+        lessonInfographic: lockedCache.lessonInfographic,
+        generated: false,
+        source: 'cache',
+      }
+    }
+
   if (lesson.lesson_markdown) {
     const slidesArtifactKey = buildLessonSlidesArtifactKey(curriculumId, mode, safeLessonNo)
     const billSlideNow = await curriculumBillsEachNewAiPg(curriculumId)
     const requiredPrecheck = billSlideNow
       ? LESSON_SLIDE_GENERATE_CREDIT_COST
       : await estimateCurriculumAiPrecheckAmount({
-          userId: user.id,
+          userId: userId,
           kind: 'lesson_slides',
           artifactKey: slidesArtifactKey,
           listPrice: LESSON_SLIDE_GENERATE_CREDIT_COST,
           isRegenerate: false,
         })
     if (requiredPrecheck > 0) {
-      const balance = await readUserCreditBalance(user.id)
+      const balance = await readUserCreditBalance(userId)
       if (balance < requiredPrecheck) {
         return {
           error: 'insufficient_credits',
           code: 'INSUFFICIENT_CREDITS',
           balance,
           required: requiredPrecheck,
-          dailyQuota: await readCurriculumDailyBodyQuota(user.id),
+          dailyQuota: await readCurriculumDailyBodyQuota(userId),
         }
       }
     }
@@ -2839,7 +2894,7 @@ export async function getCurriculumSlidesByLesson(curriculumId: string, mode: Cu
     const generated = await generateSlidesForLessonByAI({
       lessonTitle: lesson.lesson_title || `Tiết ${safeLessonNo}`,
       lessonMarkdown: curriculumMarkdownForStudents(lesson.lesson_markdown),
-      userId: user.id,
+      userId: userId,
     })
     if (generated.slides.length > 0) {
       const slidesJson = serializeStoredCurriculumSlidesJson(generated.slides)
@@ -2848,12 +2903,12 @@ export async function getCurriculumSlidesByLesson(curriculumId: string, mode: Cu
         mode,
         lessonNo: safeLessonNo,
         slidesJson,
-        userId: user.id,
+        userId: userId,
       })
       if (cacheSave.error) return { error: cacheSave.error }
       const eventKey = [
         'curriculum-lesson-slide-generate',
-        user.id,
+        userId,
         curriculumId,
         mode,
         String(safeLessonNo),
@@ -2861,7 +2916,7 @@ export async function getCurriculumSlidesByLesson(curriculumId: string, mode: Cu
         Math.random().toString(36).slice(2, 8),
       ].join(':')
       const slideChargeInput = {
-        userId: user.id,
+        userId: userId,
         amount: LESSON_SLIDE_GENERATE_CREDIT_COST,
         chargeType: CURRICULUM_AI_CHARGE_TYPES.lessonSlideGenerate,
         eventKey,
@@ -2876,7 +2931,7 @@ export async function getCurriculumSlidesByLesson(curriculumId: string, mode: Cu
       const charge = billSlideNow
         ? await chargeCurriculumFullPrice(slideChargeInput)
         : await applyCurriculumAiCharge({
-            userId: user.id,
+            userId: userId,
             kind: 'lesson_slides',
             artifactKey: slidesArtifactKey,
             listPrice: LESSON_SLIDE_GENERATE_CREDIT_COST,
@@ -2904,7 +2959,7 @@ export async function getCurriculumSlidesByLesson(curriculumId: string, mode: Cu
         slideCount: generated.slides.length,
         source: generated.source,
       })
-      const loaded = await loadSlidesPayloadByMode(user.id, curriculumId, mode)
+      const loaded = await loadSlidesPayloadByMode(userId, curriculumId, mode)
       return {
         success: true,
         slides: generated.slides,
@@ -2924,6 +2979,14 @@ export async function getCurriculumSlidesByLesson(curriculumId: string, mode: Cu
   return {
     error:
       'Không thể tạo slide cho tiết đã chọn. Vui lòng thử lại để AI tạo slide theo tiết.',
+  }
+  } finally {
+    try {
+      await lockClient.query('select pg_advisory_unlock(hashtext($1))', [lockKey])
+    } catch {
+      /* khóa đã nhả */
+    }
+    lockClient.release()
   }
 }
 

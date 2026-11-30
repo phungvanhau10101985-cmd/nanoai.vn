@@ -27,7 +27,7 @@ import { isDeepseekPeakUtc, offPeakWaitMessageVi, secondsUntilDeepseekOffPeak } 
 import { processInventoryProduct } from './process-product'
 import { loadImageLocBrandLogoBytes } from './overlay-brand-logo'
 import { ImageLocalizationError, isImageLocalizationFatalDependencyError } from './gemini-adapter'
-import { isAiApiStopped } from '@/lib/ai/ai-run-alert'
+import { describeAiFailure, isAiApiStopped, notifyAiDown } from '@/lib/ai/ai-run-alert'
 import { isImageLocalizationGptStopError, openaiApiAuth } from './openai-adapter'
 import { notifyNanoAiAdminsImageLocGptStopped } from './gpt-stop-notify'
 import {
@@ -186,6 +186,7 @@ async function runJob(partnerId: string, jobId: string, resume: boolean, epoch: 
   const job = await fetchImageLocJobFromPg(partnerId, jobId)
   if (!job) return
   if (String(job.phase || '') === 'counterfeit_check') return
+  const gateApi = await import('./counterfeit-gate')
   if (!(await waitImageLocTurn(partnerId, jobId, epoch, heavy))) return
   const payload = (job.payload || {}) as ImageLocStartPayload
   const processed = uniqueIds(job.processed_product_ids)
@@ -257,7 +258,11 @@ async function runJob(partnerId: string, jobId: string, resume: boolean, epoch: 
     return
   }
 
-  if (total > 0) {
+  const gateOpen = gateApi.counterfeitGateStillOpen(job)
+  const released = new Set(gateOpen ? gateApi.releasedCleanIds(job) : [])
+  const workIds = gateOpen ? queue.filter((id) => released.has(id) && !processedSet.has(id)) : queue
+
+  if (total > 0 && workIds.length > 0) {
     const bunnyReady = await ensureBunnyWritableBeforeImageModel(partnerId)
     if (!bunnyReady.ok) {
       await updateImageLocJobFromPg(partnerId, jobId, {
@@ -270,7 +275,7 @@ async function runJob(partnerId: string, jobId: string, resume: boolean, epoch: 
     }
   }
 
-  for (const inventoryId of queue) {
+  for (const inventoryId of workIds) {
     if (processedSet.has(inventoryId)) continue
     if (workerSuperseded(partnerId, jobId, epoch)) return
     if (isForceAborted(partnerId, jobId) || (await jobCancelled(partnerId, jobId))) {
@@ -375,16 +380,18 @@ async function runJob(partnerId: string, jobId: string, resume: boolean, epoch: 
     } catch (e) {
       if (isAiApiStopped(e)) {
         const detail = e instanceof Error ? e.message : String(e)
+        const failure = describeAiFailure('', detail)
         await updateImageLocJobFromPg(partnerId, jobId, {
           status: 'error',
           phase: 'stopped',
-          message: clip(`Dừng job: model AI không chạy. ${detail}`),
+          message: clip(`Dừng bản địa hóa ảnh vì ${failure.headline}. ${failure.action} ${failure.sentence}`),
           finished_at: new Date().toISOString(),
         })
         return
       }
       if (isImageLocalizationGptStopError(e)) {
         const detail = e instanceof Error ? e.message : String(e)
+        const failure = describeAiFailure('OpenAI GPT Image', detail)
         failed += 1
         processedSet.add(inventoryId)
         processed.push(inventoryId)
@@ -395,7 +402,10 @@ async function runJob(partnerId: string, jobId: string, resume: boolean, epoch: 
         })
         if (recent.length > 40) recent.splice(0, recent.length - 40)
         const pStop = progress(done, failed, skipped, total)
-        const stopMessage = `Dừng job: GPT Image lỗi ở ${inventoryId}. ${detail}`
+        const stopMessage =
+          failure.kind === 'other'
+            ? `Dừng job: GPT Image lỗi ở ${inventoryId}. ${detail}`
+            : `Dừng bản địa hóa ảnh vì ${failure.headline}. ${failure.action} ${failure.sentence}`
         await applyImageLocProductResultFromPg({
           partnerId,
           inventoryId,
@@ -428,10 +438,17 @@ async function runJob(partnerId: string, jobId: string, resume: boolean, epoch: 
         return
       }
       if (isImageLocalizationFatalDependencyError(e)) {
+        const raw = e instanceof Error ? e.message : String(e)
+        const failure = describeAiFailure('', raw)
+        if (!raw.includes('AI_API_STOPPED')) {
+          await notifyAiDown(failure.provider, raw).catch((error) => {
+            console.warn('[image-localization] không gửi được email lỗi AI', error)
+          })
+        }
         await updateImageLocJobFromPg(partnerId, jobId, {
           status: 'error',
           phase: 'fatal',
-          message: clip(e instanceof Error ? e.message : String(e)),
+          message: clip(`Dừng bản địa hóa ảnh vì ${failure.headline}. ${failure.action} ${failure.sentence}`),
           finished_at: new Date().toISOString(),
         })
         return
@@ -468,6 +485,26 @@ async function runJob(partnerId: string, jobId: string, resume: boolean, epoch: 
   if (workerSuperseded(partnerId, jobId, epoch)) return
   if (isForceAborted(partnerId, jobId) || (await jobCancelled(partnerId, jobId))) {
     await finalizeCancelled(partnerId, jobId, done, failed, skipped, total, processed, recent, skippedReports)
+    return
+  }
+
+  const latest = await fetchImageLocJobFromPg(partnerId, jobId)
+  if (latest && gateApi.gateHasMoreToCheck(latest, queue.length)) {
+    const pWait = progress(done, failed, skipped, total)
+    await updateImageLocJobFromPg(partnerId, jobId, {
+      status: 'queued',
+      phase: 'counterfeit_check',
+      message: 'Đã bản địa hóa sản phẩm không logo. Phần còn lại chờ kiểm hàng giả.',
+      current: pWait.current,
+      percent: pWait.percent,
+      current_product_id: null,
+      processed_product_ids: processed,
+      recent_results: recent,
+      skipped_product_reports: skippedReports.slice(-120),
+      done,
+      failed,
+      skipped,
+    })
     return
   }
 
@@ -633,6 +670,15 @@ async function kickCounterfeitThenLocalize(partnerId: string, jobId: string): Pr
         return
       }
       const result = await advanceCounterfeitGate(job)
+      if (result === 'partial') {
+        await updateImageLocJobFromPg(partnerId, jobId, {
+          status: 'queued',
+          phase: 'queued',
+          message: 'Đã có sản phẩm không logo. Bắt đầu bản địa hóa phần đã kiểm sạch.',
+        })
+        spawn(partnerId, jobId, true)
+        return
+      }
       if (result === 'ready') {
         spawn(partnerId, jobId, true)
         return
@@ -687,7 +733,13 @@ export async function resumeImageLocalizationAfterRestart(): Promise<{ resumed: 
       try {
         const { advanceCounterfeitGate } = await import('./counterfeit-gate')
         const result = await advanceCounterfeitGate(job)
-        if (result !== 'ready') continue
+        if (result === 'partial') {
+          await updateImageLocJobFromPg(job.partner_id, job.job_id, {
+            status: 'queued',
+            phase: 'queued',
+            message: 'Đã có sản phẩm không logo. Bắt đầu bản địa hóa phần đã kiểm sạch.',
+          })
+        } else if (result !== 'ready') continue
       } catch (error) {
         console.error('[image-localization] kiểm hàng giả lỗi', job.job_id, error)
         await updateImageLocJobFromPg(job.partner_id, job.job_id, {

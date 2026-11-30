@@ -1,4 +1,5 @@
 import { isLocalDevHost, isPrivateLanHost, phonePublicHref } from '@/lib/curriculum/phone-remote-public-origin'
+import { STUDENT_WINDOW_TO_TV, STUDENT_WINDOW_TO_TV_RESULT } from './student-slide-window'
 
 type PhoneCommand = Record<string, unknown>
 
@@ -119,7 +120,7 @@ export function createPhoneCommandQueue(sessionId: string) {
       } else {
         queue.push(msg)
       }
-      const urgent = type === 'mouse-click' || type === 'control-press' || type === 'slide-go' || type === 'presentation-full-slide' || type.startsWith('infographic-draw-') || type === 'student-curriculum-right-mode' || type === 'student-curriculum-left-pane' || type === 'set-auto-play' || type === 'set-auto-play-interval' || type.startsWith('teacher-timer-') || (type.startsWith('whiteboard-') && type !== 'whiteboard-sim') || type.endsWith('-open') || type.endsWith('-close') || type === 'infographic-draw-undo' || type === 'infographic-draw-clear' || type === 'infographic-draw-end' || (type === 'worksheet-answer-reveal' && msg.control === true)
+      const urgent = type === 'mouse-click' || type === 'control-press' || type === 'slide-go' || type === 'presentation-full-slide' || type.startsWith('infographic-draw-') || type === 'student-curriculum-right-mode' || type === 'student-curriculum-left-pane' || type === 'set-auto-play' || type === 'set-auto-play-interval' || type.startsWith('teacher-timer-') || (type.startsWith('whiteboard-') && type !== 'whiteboard-sim') || type.endsWith('-open') || type.endsWith('-close') || type === 'infographic-draw-undo' || type === 'infographic-draw-clear' || type === 'infographic-draw-end' || (type === 'worksheet-answer-reveal' && msg.control === true) || type === STUDENT_WINDOW_TO_TV || type === STUDENT_WINDOW_TO_TV_RESULT
       if (urgent) {
         if (timer != null) window.clearTimeout(timer)
         timer = null

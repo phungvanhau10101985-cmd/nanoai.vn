@@ -13,6 +13,12 @@ function startChoosing(): { state: TeachClassDialogState; generation: number } {
   return { state, generation: started.generation }
 }
 
+test('modal chọn lớp hiện ngay khi đang tải danh sách', () => {
+  const started = reduceTeachClassDialog(initialTeachClassDialogState(), { type: 'start' })
+  assert.equal(started.phase, 'loading')
+  assert.equal(isTeachClassDialogOpen(started), true)
+})
+
 test('modal chọn lớp hiện khi đã có danh sách lớp và slide chưa mở xong', () => {
   const { state } = startChoosing()
   assert.equal(isTeachClassDialogOpen(state), true)

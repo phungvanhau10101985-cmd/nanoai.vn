@@ -68,7 +68,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     title: site.title,
     description: `${site.title} — ${site.partnerDisplayName}`,
     path: '/',
-    image: site.logoUrl,
+    image: site.logoUrl || live.theme.faviconUrl,
+    faviconUrl: live.theme.faviconUrl,
     locale: site.locale,
     icons,
   })

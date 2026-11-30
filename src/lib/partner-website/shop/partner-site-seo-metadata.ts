@@ -1,6 +1,5 @@
 import type { Metadata } from 'next'
 import { resolvePartnerSiteAbsoluteUrl } from './partner-site-absolute-url'
-import { defaultPublicOrigin } from '@/lib/public-app-origin'
 import { isPlatformAppHostname } from '@/lib/messaging/partner-custom-domain-platform-host'
 import { buildPartnerShopFaviconMetadataIcons } from './inject-partner-shop-favicon'
 
@@ -13,8 +12,7 @@ import { buildPartnerShopFaviconMetadataIcons } from './inject-partner-shop-favi
  *    nền tảng. Caller tự ghép tên shop vào title nếu cần (category/products page đã làm vậy).
  * 2. Canonical/OG url dùng `resolvePartnerSiteAbsoluteUrl` (đọc header custom domain) thay vì
  *    origin tĩnh của platform — tránh canonical trỏ sai domain khi shop dùng domain riêng.
- * 3. OG image ưu tiên ảnh THẬT (ảnh sản phẩm/danh mục/logo shop) thay vì ảnh generic tự sinh
- *    `/og?title=...` (ảnh đó được thiết kế cho trang marketing NanoAI, không phù hợp cho shop khách).
+ * 3. OG image là ảnh shop (sản phẩm, logo, favicon). Không fallback `nanoai.vn/og-image.png`.
  */
 export interface PartnerSiteSEOConfig {
   siteSlug: string
@@ -27,7 +25,7 @@ export interface PartnerSiteSEOConfig {
   noIndex?: boolean
   /** L3 trống: noindex nhưng follow để Google vẫn đi link SP. Mặc định nofollow khi noIndex. */
   followWhenNoIndex?: boolean
-  /** Ảnh thật (sản phẩm/danh mục/logo shop). Nếu bỏ trống sẽ dùng ảnh mặc định của platform. */
+  /** Ảnh thật (sản phẩm/danh mục/logo shop). Trống thì dùng favicon shop, không dùng ảnh NanoAI. */
   image?: string | null
   keywords?: string[]
   locale?: string
@@ -40,6 +38,31 @@ export interface PartnerSiteSEOConfig {
   iconBust?: string | null
   /** Icons ghi đè hoàn toàn icons nền tảng NanoAI. */
   icons?: Metadata['icons']
+}
+
+function isShopOgImageUrl(value: string): boolean {
+  const url = value.trim()
+  if (!/^https?:\/\//i.test(url)) return false
+  return !/\/og-image\.png(?:$|\?)/i.test(url)
+}
+
+/** Ảnh Zalo/Facebook đọc. Shop nào thì ảnh shop đó — không logo nền tảng. */
+export function resolvePartnerSiteOgImage(input: {
+  image?: string | null
+  faviconUrl?: string | null
+  origin: string
+  siteSlug: string
+  customDomain: boolean
+}): string {
+  const image = String(input.image || '').trim()
+  const favicon = String(input.faviconUrl || '').trim()
+  if (isShopOgImageUrl(image)) return image
+  if (isShopOgImageUrl(favicon)) return favicon
+  const origin = input.origin.replace(/\/$/, '')
+  const path = input.customDomain
+    ? '/favicon.png'
+    : `/site/${encodeURIComponent(input.siteSlug)}/favicon.png`
+  return `${origin}${path}`
 }
 
 export function buildPartnerSiteMetadata(config: PartnerSiteSEOConfig): Metadata {
@@ -64,11 +87,10 @@ export function buildPartnerSiteMetadata(config: PartnerSiteSEOConfig): Metadata
     try {
       return new URL(url).origin
     } catch {
-      return defaultPublicOrigin()
+      return ''
     }
   })()
   const keywordsStr = keywords.length > 0 ? keywords.join(', ') : undefined
-  const resolvedOgImage = image?.trim() || `${defaultPublicOrigin()}/og-image.png`
   // S0.10 — hreflang self-tag from site locale (vi/en/zh/ja/ko or og locale like vi_VN).
   const hreflang = String(locale || 'vi')
     .trim()
@@ -85,6 +107,13 @@ export function buildPartnerSiteMetadata(config: PartnerSiteSEOConfig): Metadata
     }
   })()
   const customDomain = Boolean(hostname && !isPlatformAppHostname(hostname))
+  const resolvedOgImage = resolvePartnerSiteOgImage({
+    image,
+    faviconUrl: config.faviconUrl,
+    origin: origin || `https://${hostname}`,
+    siteSlug,
+    customDomain,
+  })
   const resolvedIcons =
     config.icons ??
     (siteSlug

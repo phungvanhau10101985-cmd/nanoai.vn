@@ -1638,7 +1638,18 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
           else if (record.type === 'worksheet-answer-reveal') lastTyping = record
           else fresh.push(record)
         }
+        const passImage = (msg: Record<string, unknown>) => {
+          const imageType = typeof msg.type === 'string' ? msg.type : ''
+          if (
+            imageType === 'visual-fullscreen-open' ||
+            imageType === 'visual-fullscreen-close' ||
+            imageType === 'infographic-fullscreen-open' ||
+            imageType === 'infographic-fullscreen-close' ||
+            imageType === 'presentation-mode'
+          ) deliver(msg, false)
+        }
         if (priming) {
+          for (const msg of fresh) passImage(msg)
           if (list.length >= 40) return
           priming = false
           if (lastTyping) deliver(lastTyping, false)
@@ -1698,7 +1709,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
   /** Học sinh + giáo trình (không phiếu): cột phải luôn là chuỗi slide. */
   const [studentCurriculumRightMode, setStudentCurriculumRightMode] = useState<'single-slide' | 'markdown-all'>('markdown-all')
   /**
-   * Giống `chainImageSlideIndex` bên giáo viên: ảnh trái theo slide đang nằm gần đỉnh khung cuộn.
+   * Giống `chainImageSlideIndex` bên giáo viên: ảnh trái đổi khi 60% dữ liệu slide đó đang nằm trong cột phải.
    */
   const [studentChainImageSlideIndex, setStudentChainImageSlideIndex] = useState(0)
   const studentChainImageLockRef = useRef(0)
@@ -3140,10 +3151,6 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
     const rel = Number(data.rel)
     const offsetPx = Number(data.offsetPx)
     let el: HTMLElement | null = null
-    const slideIndexHint =
-      typeof data.slideIndex === 'number' && Number.isFinite(data.slideIndex)
-        ? Math.max(0, Math.floor(data.slideIndex))
-        : null
     if (data.anchor === 'prose') {
       const si = data.slideIndex
       const bi = data.blockIndex
@@ -3157,24 +3164,10 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       /^slide-[\w-]+$/.test(data.syncId)
     ) {
       el = pane.querySelector(`[data-pointer-sync-id="${data.syncId}"]`)
-      if (slideIndexHint == null) {
-        const fromSync = String(data.syncId).match(/^slide-(?:title|block-header|quiz-view)-(\d+)/)
-        if (fromSync) {
-          const parsed = Number(fromSync[1])
-          if (Number.isFinite(parsed)) {
-            studentChainImageLockRef.current = Date.now() + 280
-            setStudentChainImageSlideIndex((prev) => (prev === parsed ? prev : parsed))
-          }
-        }
-      }
     } else if (data.anchor === 'card' && typeof data.slideIndex === 'number') {
       el = document.getElementById(`nano-student-md-slide-${data.slideIndex}`)
     } else if (data.anchor === 'layout') {
       el = studentSlideContentLayoutRef.current
-    }
-    if (slideIndexHint != null) {
-      studentChainImageLockRef.current = Date.now() + 280
-      setStudentChainImageSlideIndex((prev) => (prev === slideIndexHint ? prev : slideIndexHint))
     }
     if (!el || !pane.contains(el)) return
     const rect = el.getBoundingClientRect()
@@ -4990,7 +4983,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
     studentCurriculumRightMode,
   ])
 
-  /** Chuỗi slide (HS): ảnh trái theo thẻ slide đang nằm gần đỉnh cột phải — giống GV. */
+  /** Chuỗi slide (HS): ảnh trái đổi khi 60% dữ liệu slide đó đang hiện trong cột phải — giống GV. */
   useLayoutEffect(() => {
     if (isTeacherView || worksheetPresentation) return
     if (studentCurriculumRightMode !== 'markdown-all') return
@@ -5000,9 +4993,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
     const readSlideAtTop = () => {
       if (cancelled || !scrollEl) return
       if (Date.now() < studentChainImageLockRef.current) return
-      // Điểm đọc ~1/5 chiều cao khung: tiêu đề slide đang xem trên cột phải khớp số/ảnh trái.
-      const line =
-        scrollEl.getBoundingClientRect().top + Math.max(64, Math.round(scrollEl.clientHeight * 0.2))
+      const pane = scrollEl.getBoundingClientRect()
       const cards = (Array.from(scrollEl.querySelectorAll('[id^="nano-student-md-slide-"]')) as HTMLElement[])
         .map((el) => {
           const rect = el.getBoundingClientRect()
@@ -5012,11 +5003,11 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
             bottom: rect.bottom,
           }
         })
-        .filter((card) => Number.isFinite(card.index))
-      const found = pickChainImageSlideIndex(cards, line)
+      const found = pickChainImageSlideIndex(cards, pane.top, pane.bottom)
       if (found == null) return
       setStudentChainImageSlideIndex((prev) => (prev === found ? prev : found))
     }
+    let paneSize: ResizeObserver | null = null
     const bind = (el: HTMLElement) => {
       if (cancelled) return
       scrollEl = el
@@ -5024,6 +5015,8 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       el.addEventListener('scroll', readSlideAtTop, { passive: true })
       el.addEventListener('wheel', readSlideAtTop, { passive: true })
       el.addEventListener('touchmove', readSlideAtTop, { passive: true })
+      paneSize = new ResizeObserver(readSlideAtTop)
+      paneSize.observe(el)
     }
     const tryBind = () => {
       if (cancelled) return
@@ -5042,6 +5035,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       scrollEl.removeEventListener('scroll', readSlideAtTop)
       scrollEl.removeEventListener('wheel', readSlideAtTop)
       scrollEl.removeEventListener('touchmove', readSlideAtTop)
+      paneSize?.disconnect()
     }
   }, [isTeacherView, worksheetPresentation, studentCurriculumRightMode, currentIndex, slides.length])
 
@@ -5146,10 +5140,6 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       if (applyingChainScrollRef.current) return
       const msg = readAnchor()
       if (!msg) return
-      if (typeof msg.slideIndex === 'number' && Number.isFinite(msg.slideIndex)) {
-        const nextIdx = Math.max(0, Math.floor(msg.slideIndex))
-        setStudentChainImageSlideIndex((prev) => (prev === nextIdx ? prev : nextIdx))
-      }
       if (Date.now() >= localChainScrollHostUntilRef.current) return
       const sig = `${msg.anchor}|${'slideIndex' in msg ? msg.slideIndex : ''}|${'blockIndex' in msg ? msg.blockIndex : ''}|${'syncId' in msg ? msg.syncId : ''}|${Math.round((msg.rel ?? 0) * 200)}`
       if (sig === lastSig) return
@@ -6090,9 +6080,11 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
               />
             </div>
           ) : null}
-          <div className="absolute top-2 left-2 md:top-4 md:left-4 landscape:top-4 landscape:left-4 w-8 h-8 md:w-9 md:h-9 landscape:w-9 landscape:h-9 rounded-full bg-red-500 flex items-center justify-center text-white font-bold text-xs md:text-sm landscape:text-sm shadow-lg z-10">
-            {studentSlideBadgeIndex + 1}
-          </div>
+          {isTeacherView ? (
+            <div className="absolute top-2 left-2 md:top-4 md:left-4 landscape:top-4 landscape:left-4 w-8 h-8 md:w-9 md:h-9 landscape:w-9 landscape:h-9 rounded-full bg-red-500 flex items-center justify-center text-white font-bold text-xs md:text-sm landscape:text-sm shadow-lg z-10">
+              {studentSlideBadgeIndex + 1}
+            </div>
+          ) : null}
           <div
             className={cn(
               'absolute top-2 right-2 z-20 flex max-w-[calc(100%-3.5rem)] flex-wrap items-center justify-end gap-1 md:top-4 md:right-4 md:max-w-[calc(100%-4.5rem)] landscape:top-4 landscape:right-4 print:hidden',
@@ -6112,21 +6104,13 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                 {tr('GeoGebra', 'GeoGebra', 'GeoGebra', 'GeoGebra', 'GeoGebra')}
               </button>
             )}
-            {(!worksheetPresentation || !isTeacherView) && (
+            {isTeacherView && !worksheetPresentation && (
               <div className="flex shrink-0 overflow-hidden rounded-md border border-white/25 bg-black/55 text-[10px] font-medium text-white shadow-md md:text-[11px]">
                 <button
                   type="button"
-                  onClick={() => {
-                    if (!isTeacherView) {
-                      setStudentCurriculumLeftPaneTab('visual')
-                      if (!worksheetPresentation) closeInfographicFullscreen()
-                      notifyTeacherStudentCurriculumLeftPane('visual')
-                    } else {
-                      setPresenterLeftTab('visual')
-                    }
-                  }}
+                  onClick={() => setPresenterLeftTab('visual')}
                   className="bg-white/25 px-2 py-1.5 text-white md:px-2.5"
-                  title={tr('Ô Visual (mặc định)', 'Visual panel (default)', '视觉区（默认）', 'ビジュアル領域（既定）', '비주얼 패널(기본)')}
+                  title={tr('Ô Visual (mặc định)', 'Visual panel (default)', '视觉区（默认）', 'ビジュアル領域（既定）', '비주얼 パネル(기본)')}
                 >
                   {tr('Visual', 'Visual', '视觉', 'ビジュアル', '비주얼')}
                 </button>

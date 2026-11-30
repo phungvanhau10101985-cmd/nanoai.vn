@@ -1,6 +1,7 @@
 /**
- * Kiểm hàng giả bằng một file batch Gemini 3.8 Flash, xong rồi mới bản địa hóa.
- * Kết quả có thể về trong vòng 24 giờ. Logo hãng thì bỏ khỏi hàng đợi ảnh và feed.
+ * Kiểm hàng giả bằng batch Gemini 3.8 Flash trước khi bản địa hóa.
+ * Sản phẩm nào đã có cờ sạch thì chuyển sang bản địa hóa ngay. Phần chưa kiểm vẫn chờ.
+ * Logo hãng thì bỏ khỏi hàng đợi ảnh và feed.
  */
 import sharp from 'sharp'
 import { pgQuery, pgQueryOne } from '@/lib/db/pg-query'
@@ -36,6 +37,8 @@ type GateState = {
   next_index: number
   flagged_ids: string[]
   held_ids: string[]
+  clean_ids: string[]
+  released_ids: string[]
   applied_batches: string[]
   last_poll_at: string
 }
@@ -55,6 +58,8 @@ function emptyGate(): GateState {
     next_index: 0,
     flagged_ids: [],
     held_ids: [],
+    clean_ids: [],
+    released_ids: [],
     applied_batches: [],
     last_poll_at: '',
   }
@@ -77,6 +82,8 @@ function readGate(job: ImageLocJob): GateState {
     next_index: Number(row.next_index) || 0,
     flagged_ids: list(row.flagged_ids),
     held_ids: list(row.held_ids),
+    clean_ids: list(row.clean_ids),
+    released_ids: list(row.released_ids),
     applied_batches: list(row.applied_batches),
     last_poll_at: String(row.last_poll_at || ''),
   }
@@ -198,7 +205,32 @@ export async function distributionPendingInventoryIdSet(partnerId: string): Prom
   return new Set(rows.map((row) => row.id))
 }
 
-export async function advanceCounterfeitGate(job: ImageLocJob): Promise<'waiting' | 'ready' | 'failed'> {
+export function nextCounterfeitStep(input: {
+  pendingClean: number
+  nextIndex: number
+  queueLength: number
+}): 'partial' | 'ready' | 'send' {
+  if (input.pendingClean > 0) return 'partial'
+  if (input.nextIndex >= input.queueLength) return 'ready'
+  return 'send'
+}
+
+export function counterfeitGateStillOpen(job: ImageLocJob): boolean {
+  const raw = payloadRecord(job).counterfeit_gate
+  return Boolean(raw && typeof raw === 'object' && !Array.isArray(raw))
+}
+
+export function releasedCleanIds(job: ImageLocJob): string[] {
+  return readGate(job).released_ids
+}
+
+export function gateHasMoreToCheck(job: ImageLocJob, queueLength: number): boolean {
+  if (!counterfeitGateStillOpen(job)) return false
+  const gate = readGate(job)
+  return Boolean(gate.batch_name) || gate.next_index < queueLength
+}
+
+export async function advanceCounterfeitGate(job: ImageLocJob): Promise<'waiting' | 'ready' | 'failed' | 'partial'> {
   const fresh = (await fetchImageLocJobFromPg(job.partner_id, job.job_id)) || job
   if (fresh.cancel_requested || fresh.status === 'cancelled') return 'failed'
   if (fresh.phase !== COUNTERFEIT_CHECK_PHASE) return 'ready'
@@ -229,12 +261,41 @@ export async function advanceCounterfeitGate(job: ImageLocJob): Promise<'waiting
     gate.chunk_ids = []
     gate.next_index += finished
   }
-  if (gate.next_index >= queue.length) {
+  const processed = new Set((fresh.processed_product_ids || []).map((id) => String(id)))
+  const pendingClean = () =>
+    gate.clean_ids.filter((id) => !processed.has(id) && !gate.flagged_ids.includes(id) && !gate.held_ids.includes(id))
+  const stepNow = nextCounterfeitStep({
+    pendingClean: pendingClean().length,
+    nextIndex: gate.next_index,
+    queueLength: queue.length,
+  })
+  if (stepNow === 'partial') {
+    for (const id of pendingClean()) {
+      if (!gate.released_ids.includes(id)) gate.released_ids.push(id)
+    }
+    await saveGate(fresh, gate, 'Đã có sản phẩm không logo. Chuyển phần đã kiểm sạch sang bản địa hóa.')
+    return 'partial'
+  }
+  if (stepNow === 'ready') {
     await releaseGate(fresh, gate)
     return 'ready'
   }
   const chunk = queue.slice(gate.next_index, gate.next_index + CHUNK)
-  const built = await buildJsonl(fresh.partner_id, chunk)
+  const known = await splitKnownFlags(fresh.partner_id, chunk)
+  for (const id of known.flagged) {
+    if (!gate.flagged_ids.includes(id)) gate.flagged_ids.push(id)
+  }
+  for (const id of known.clean) {
+    if (!gate.clean_ids.includes(id)) gate.clean_ids.push(id)
+  }
+  if (pendingClean().length) {
+    for (const id of pendingClean()) {
+      if (!gate.released_ids.includes(id)) gate.released_ids.push(id)
+    }
+    await saveGate(fresh, gate, 'Sản phẩm đã kiểm sạch được chuyển sang bản địa hóa. Phần còn lại chờ kiểm.')
+    return 'partial'
+  }
+  const built = await buildJsonl(fresh.partner_id, known.unknown)
   if (!built.jsonl) {
     gate.next_index += chunk.length
     await saveGate(fresh, gate, 'Một nhóm sản phẩm không có ảnh để kiểm. Đang chuyển nhóm sau.')
@@ -249,6 +310,35 @@ export async function advanceCounterfeitGate(job: ImageLocJob): Promise<'waiting
   const waves = Math.max(1, Math.ceil(queue.length / CHUNK))
   await saveGate(fresh, gate, `Đã gửi file batch Gemini 3.8 Flash (${wave}/${waves}) trước khi bản địa hóa.`)
   return 'waiting'
+}
+
+async function splitKnownFlags(
+  partnerId: string,
+  ids: string[]
+): Promise<{ clean: string[]; flagged: string[]; unknown: string[] }> {
+  const clean: string[] = []
+  const flagged: string[] = []
+  const unknown: string[] = []
+  for (const id of ids) {
+    const row = await pgQueryOne<{ counterfeit_risk: unknown }>(
+      `select counterfeit_risk from public.messaging_partner_inventory
+       where partner_id = $1::uuid and id = $2::uuid`,
+      [partnerId, id]
+    )
+    if (!row || !counterfeitWasChecked(row.counterfeit_risk)) {
+      unknown.push(id)
+      continue
+    }
+    if (brandsFromFlag(row.counterfeit_risk).length || riskFlag(row.counterfeit_risk)) flagged.push(id)
+    else clean.push(id)
+  }
+  return { clean, flagged, unknown }
+}
+
+function riskFlag(flag: unknown): boolean {
+  if (!flag || typeof flag !== 'object' || Array.isArray(flag)) return false
+  const risk = (flag as { risk?: unknown }).risk
+  return risk === true || risk === 'true'
 }
 
 async function releaseGate(job: ImageLocJob, gate: GateState): Promise<void> {
@@ -328,6 +418,7 @@ async function applyBatchOutput(job: ImageLocJob, gate: GateState): Promise<void
       }
     } else {
       await writeFlag(job.partner_id, inventoryId, [])
+      if (!gate.clean_ids.includes(inventoryId)) gate.clean_ids.push(inventoryId)
     }
   }
   for (const inventoryId of gate.chunk_ids) {
@@ -554,32 +645,43 @@ async function downloadBatch(name: string): Promise<string> {
     headers: { 'x-goog-api-key': key },
   })
   if (!info.ok) throw new Error(`Không đọc được batch hàng giả ${info.status}`)
-  const fileName = findOutputFile(await info.json())
+  const fileName = findCounterfeitOutputFile(await info.json())
   if (!fileName) throw new Error('Batch hàng giả không có file kết quả')
   const file = await fetch(
     `https://generativelanguage.googleapis.com/download/v1beta/${fileName}:download?alt=media`,
     { headers: { 'x-goog-api-key': key } }
   )
-  if (!file.ok) throw new Error(`Tải kết quả hàng giả lỗi ${file.status}`)
+  if (!file.ok) {
+    const detail = (await file.text()).replace(/\s+/g, ' ').slice(0, 300)
+    throw new Error(`Tải ${fileName} lỗi HTTP ${file.status}: ${detail}`)
+  }
   return file.text()
 }
 
-function findOutputFile(node: unknown): string {
+/** File kết quả do Gemini sinh. inputConfig.fileName là file JSONL đã upload, không tải được. */
+export function findCounterfeitOutputFile(node: unknown): string {
+  const generated = findFileValue(node, ['responsesFile', 'responses_file'])
+  if (generated) return generated
+  return findFileValue(node, ['fileName', 'file_name', 'file'], new Set(['inputConfig', 'input_config']))
+}
+
+function findFileValue(node: unknown, keys: readonly string[], skip: ReadonlySet<string> = new Set()): string {
   if (!node || typeof node !== 'object') return ''
   if (Array.isArray(node)) {
     for (const item of node) {
-      const found = findOutputFile(item)
+      const found = findFileValue(item, keys, skip)
       if (found) return found
     }
     return ''
   }
   const record = node as Record<string, unknown>
-  for (const key of ['responsesFile', 'responses_file', 'fileName', 'file_name', 'file']) {
+  for (const key of keys) {
     const value = record[key]
     if (typeof value === 'string' && value.startsWith('files/')) return value
   }
-  for (const value of Object.values(record)) {
-    const found = findOutputFile(value)
+  for (const [key, value] of Object.entries(record)) {
+    if (skip.has(key)) continue
+    const found = findFileValue(value, keys, skip)
     if (found) return found
   }
   return ''
@@ -587,4 +689,51 @@ function findOutputFile(node: unknown): string {
 
 function unique(ids: string[]): string[] {
   return [...new Set(ids.map((id) => id.trim()).filter(Boolean))]
+}
+
+export async function submitCounterfeitChunk(partnerId: string, ids: string[]): Promise<{ name: string; sentIds: string[] }> {
+  const built = await buildJsonl(partnerId, ids)
+  if (!built.sentIds.length || !built.jsonl.trim()) return { name: '', sentIds: [] }
+  const name = await createBatch(built.jsonl)
+  return { name, sentIds: built.sentIds }
+}
+
+export function pollCounterfeitBatchName(name: string) {
+  return pollBatch(name)
+}
+
+export async function applyStandaloneCounterfeitBatch(
+  partnerId: string,
+  batchName: string,
+  sentIds: string[]
+): Promise<{ checked: string[]; missing: string[] }> {
+  const raw = await downloadBatch(batchName)
+  const seen = new Set(sentIds)
+  const returned = new Set<string>()
+  const newlyFlagged: Array<{ id: string; brands: string[] }> = []
+  for (const line of raw.split('\n')) {
+    const text = line.trim()
+    if (!text) continue
+    let item: Record<string, unknown>
+    try {
+      item = JSON.parse(text) as Record<string, unknown>
+    } catch {
+      continue
+    }
+    const inventoryId = String(item.key || '').trim()
+    if (!inventoryId || !seen.has(inventoryId)) continue
+    returned.add(inventoryId)
+    if (item.error) continue
+    const brands = parseBrandJson(responseText(item))
+    if (brands == null) continue
+    await writeFlag(partnerId, inventoryId, brands)
+    if (brands.length) newlyFlagged.push({ id: inventoryId, brands })
+  }
+  if (newlyFlagged.length) {
+    await notifyCounterfeit(
+      { partner_id: partnerId, job_id: batchName } as ImageLocJob,
+      newlyFlagged
+    )
+  }
+  return { checked: [...returned], missing: sentIds.filter((id) => !returned.has(id)) }
 }

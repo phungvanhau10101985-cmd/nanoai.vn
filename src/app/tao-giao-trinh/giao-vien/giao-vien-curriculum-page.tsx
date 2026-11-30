@@ -55,6 +55,7 @@ import {
 } from '../components/slide-sync-markdown-classes'
 import { slideProjectionStyle } from '../lib/slide-projection-type'
 import { readPointerTextHit } from '../components/slide-pointer-text-hit'
+import { pickChainImageSlideIndex } from '../components/student-chain-image-index'
 import { bindLatestPointerFrame, VirtualMouseOverlay, type VirtualMouseController } from '../components/virtual-mouse-overlay'
 import { AnswerTypingPositionPopover } from '../components/answer-typing-position-popover'
 import {
@@ -70,7 +71,7 @@ import {
   worksheetAnswerSegmentCount,
 } from '@/app/tao-giao-trinh/lib/worksheet-answer-segments'
 import { getOrCreatePresentationSyncId, getPresentationBroadcastChannelName } from '../lib/presentation-broadcast'
-import { getStudentSlideWindowConfig, isPathMatchingStudentSlideKind, moveWindowToExternalScreen, shareStudentWindowOnExternalDisplay, studentSlideUrlWithSync } from '../lib/student-slide-window'
+import { getStudentSlideWindowConfig, isPathMatchingStudentSlideKind, moveWindowToExternalScreen, shareStudentWindowOnExternalDisplay, STUDENT_WINDOW_TO_TV, STUDENT_WINDOW_TO_TV_RESULT, studentSlideUrlWithSync, studentTvCommandIsLive } from '../lib/student-slide-window'
 import { TEACHER_SLIDE_WINDOW_TARGET_NAME } from '@/lib/tao-giao-trinh/teacher-slide-window'
 import { QuizPopupDialog } from '../components/quiz-popup-dialog'
 import { getCurriculumById, getSlideProposalsForCurriculum, readLessonAssistantImagesAction, resetPersonalToOriginal, saveSlidesToCurriculum, saveUserCustomizedSlides, saveWorksheetContent } from '../actions'
@@ -96,7 +97,7 @@ import { useToast } from '@/hooks/use-toast'
 import { Toaster } from '@/components/ui/toaster'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { getCurriculumSlidesByLessonCachedAction, lessonHasOpenSlideEditAction, markTeacherReviewedLessonAction, saveCurriculumLessonInfographicAction, saveReviewedLessonMarkdownAction, teacherHasReviewedLessonAction } from '../lesson-actions'
+import { ensureCurriculumLessonSlidesPreparedAction, getCurriculumLessonMetaAction, getCurriculumSlidesByLessonCachedAction, lessonHasOpenSlideEditAction, markTeacherReviewedLessonAction, saveCurriculumLessonInfographicAction, saveReviewedLessonMarkdownAction, teacherHasReviewedLessonAction } from '../lesson-actions'
 import { replaceCurriculumExercise } from '@/app/tao-giao-trinh/lib/curriculum-math-check'
 import { LessonExampleReviewDialog, patchSlidesWithReviewedExercise } from './lesson-example-review-dialog'
 import { detectAppleSlideDevice, useAppleSlideShell } from '../lib/apple-slide-shell'
@@ -1203,6 +1204,7 @@ export default function CurriculumViewPage() {
   const [visualFullscreenOpen, setVisualFullscreenOpen] = useState(false)
   /** Điện thoại chỉ nhớ ảnh máy tính đang mở. Không phóng ảnh trên chính máy đó. */
   const [desktopImageOpen, setDesktopImageOpen] = useState(false)
+  const studentVisualOpenRef = useRef(false)
   const [infographicFullscreenOpen, setInfographicFullscreenOpen] = useState(false)
   const [teacherExpandedCellIndex, setTeacherExpandedCellIndex] = useState<number | null>(null)
   const [quizPopupOpen, setQuizPopupOpen] = useState(false)
@@ -1540,7 +1542,9 @@ export default function CurriculumViewPage() {
   const studentViewWindowRef = useRef<Window | null>(null)
   /** Nút Trình chiếu HS đang chờ cửa sổ học sinh vừa mở lắng nghe tín hiệu fullscreen. */
   const projectorPendingRef = useRef(false)
-  const [studentDisplayShare, setStudentDisplayShare] = useState<'shared' | 'no-display' | null>(null)
+  const [studentDisplayShare, setStudentDisplayShare] = useState<'shared' | 'no-display' | 'no-link' | null>(null)
+  const tvRequestIdRef = useRef('')
+  const tvRequestTimerRef = useRef(0)
   const projectorBusyRef = useRef(false)
   const flushPendingProjectorRef = useRef<(w: Window | null) => void>(() => {})
   const [studentViewOpened, setStudentViewOpened] = useState(false)
@@ -4480,6 +4484,58 @@ export default function CurriculumViewPage() {
     })()
   }, [worksheetId, curriculumId, activeLessonNo, slides.length, lessonSlidesPending])
 
+  useEffect(() => {
+    if (worksheetId || phoneFollowerId || !curriculumId || slides.length === 0 || lessonSlidesPending) return
+    let cancel = false
+    const currentLesson = activeLessonNo && activeLessonNo > 0 ? activeLessonNo : 1
+    void (async () => {
+      const meta = await getCurriculumLessonMetaAction(curriculumId, 'shared')
+      if (cancel || !meta || !('success' in meta) || !meta.success) return
+      const count = Math.max(0, Math.floor(Number(meta.lessonCount) || 0))
+      for (let lessonNo = 1; lessonNo <= count; lessonNo += 1) {
+        if (cancel) return
+        if (lessonNo === currentLesson) continue
+        await ensureCurriculumLessonSlidesPreparedAction(curriculumId, lessonNo)
+        if (cancel) return
+        const loaded = await getCurriculumSlidesByLessonCachedAction(curriculumId, 'shared', lessonNo)
+        if (!loaded?.success || !Array.isArray(loaded.slides)) continue
+        for (let slideIndex = 0; slideIndex < loaded.slides.length; slideIndex += 1) {
+          if (cancel) return
+          const slide = loaded.slides[slideIndex] as { title?: string; content?: string; blocks?: Array<{ header?: string; content?: string }>; assistantImage?: { imageUrl?: string } }
+          if (String(slide?.assistantImage?.imageUrl ?? '').trim()) continue
+          const parts: string[] = []
+          if (slide?.title?.trim()) parts.push(slide.title.trim())
+          for (const block of slide?.blocks ?? []) {
+            const header = String(block.header ?? '').trim()
+            const content = String(block.content ?? '').trim()
+            if (header || content) parts.push([header, content].filter(Boolean).join('\n'))
+          }
+          if (slide?.content?.trim()) parts.push(slide.content.trim())
+          const lessonText = parts.join('\n\n').trim()
+          if (lessonText.length < 40) continue
+          await fetch('/api/curriculum-slide-infographic', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({
+              curriculumId,
+              topic: slide.title || `Slide ${slideIndex + 1}`,
+              lessonText,
+              outputLocale: getWebLocaleFromCookie(),
+              scope: 'slide',
+              lessonNo,
+              slideIndex,
+              regenerate: false,
+              imageEngine: 'gpt',
+              gptQuality: 'medium',
+            }),
+          }).catch(() => null)
+        }
+      }
+    })()
+    return () => { cancel = true }
+  }, [worksheetId, phoneFollowerId, curriculumId, activeLessonNo, slides.length, lessonSlidesPending])
+
   const openTeacherWhiteboard = useCallback(() => {
     setLeftPanelMode('whiteboard')
     const wb = whiteboardStateRef.current
@@ -4584,7 +4640,7 @@ export default function CurriculumViewPage() {
       channel.postMessage({ type: 'presentation-mode', mode: 'slide-interaction' })
       channel.postMessage({ type: 'set-auto-play', value: remoteAutoPlay })
       channel.postMessage({ type: 'set-auto-play-interval', ms: remoteAutoPlayIntervalMs })
-      if (visualFullscreenOpen)
+      if (visualFullscreenOpen || studentVisualOpenRef.current)
         channel.postMessage({
           type: 'visual-fullscreen-open',
           cellIndex: typeof teacherExpandedCellIndex === 'number' ? teacherExpandedCellIndex : undefined,
@@ -4635,6 +4691,7 @@ export default function CurriculumViewPage() {
       sendToStudentView({ type: 'visual-fullscreen-open', cellIndex: typeof cellIndex === 'number' ? cellIndex : undefined })
       return
     }
+    studentVisualOpenRef.current = true
     setInfographicFullscreenOpen(false)
     sendToStudentView({ type: 'infographic-fullscreen-close' })
     setTeacherExpandedCellIndex(typeof cellIndex === 'number' ? cellIndex : null)
@@ -4703,6 +4760,7 @@ export default function CurriculumViewPage() {
   }, [sendToStudentView, sendCurriculumDataToStudent, content, topic, currentIndex, curriculumId, slideMode, personalViewSubMode, hasOriginalSlides, slides, teacherTimerSeconds, teacherTimerRunning, worksheetId, answerRevealProgress, answerTypingEnabled, toStudentSlidePayload, presentationSyncId, studentCurriculumRemoteMode, activeVisualInfographic, lessonInfographic, leftPanelMode, infographicDrawStrokesBySlide, compactSlidesForStudentWire])
 
   const closeTeacherVisualFullscreen = useCallback(() => {
+    studentVisualOpenRef.current = false
     setDesktopImageOpen(false)
     setVisualFullscreenOpen(false)
     setTeacherExpandedCellIndex(null)
@@ -5941,22 +5999,27 @@ export default function CurriculumViewPage() {
     if (!scrollEl) return
     const readSlideAtTop = () => {
       if (Date.now() < chainImageLockRef.current) return
-      const line = scrollEl.getBoundingClientRect().top + 28
-      const cards = Array.from(scrollEl.querySelectorAll('[data-teacher-chain-slide]')) as HTMLElement[]
-      let found: number | null = null
-      for (const el of cards) {
+      const pane = scrollEl.getBoundingClientRect()
+      const cards = (Array.from(scrollEl.querySelectorAll('[data-teacher-chain-slide]')) as HTMLElement[]).map((el) => {
         const rect = el.getBoundingClientRect()
-        if (rect.bottom <= line + 8) continue
-        const idx = Number(el.getAttribute('data-teacher-chain-slide'))
-        if (!Number.isFinite(idx)) continue
-        found = idx
-        break
-      }
+        return {
+          index: Number(el.getAttribute('data-teacher-chain-slide')),
+          top: rect.top,
+          bottom: rect.bottom,
+        }
+      })
+      const found = pickChainImageSlideIndex(cards, pane.top, pane.bottom)
       if (found == null) return
       setChainImageSlideIndex((prev) => (prev === found ? prev : found))
     }
+    readSlideAtTop()
     scrollEl.addEventListener('scroll', readSlideAtTop, { passive: true })
-    return () => scrollEl.removeEventListener('scroll', readSlideAtTop)
+    const paneSize = new ResizeObserver(readSlideAtTop)
+    paneSize.observe(scrollEl)
+    return () => {
+      scrollEl.removeEventListener('scroll', readSlideAtTop)
+      paneSize.disconnect()
+    }
   }, [worksheetId, studentCurriculumRemoteMode, slideViewMode, currentIndex, slides.length])
 
   useEffect(() => {
@@ -6159,12 +6222,35 @@ export default function CurriculumViewPage() {
     return targetWin
   }, [sendCurriculumDataToStudent, content, topic, currentIndex, curriculumId, slideMode, personalViewSubMode, hasOriginalSlides, slides, teacherTimerSeconds, teacherTimerRunning, visualFullscreenOpen, teacherExpandedCellIndex, infographicFullscreenOpen, toast, tr, worksheetId, answerRevealProgress, answerTypingEnabled, toStudentSlidePayload, presentationSyncId, studentCurriculumRemoteMode, activeVisualInfographic, lessonInfographic, leftPanelMode, infographicDrawStrokesBySlide, compactSlidesForStudentWire, flushPendingProjector])
 
-  const shareStudentWindowToDisplay = useCallback(async () => {
+  const shareStudentWindowToDisplay = useCallback(async (opts?: { silent?: boolean }) => {
     let target = studentViewWindowRef.current
     if (!target || target.closed) target = openStudentViewNow()
     const result = await shareStudentWindowOnExternalDisplay(target)
-    setStudentDisplayShare(result)
+    if (!opts?.silent) setStudentDisplayShare(result)
+    return result
   }, [openStudentViewNow])
+
+  const requestStudentWindowOnTv = useCallback(() => {
+    if (!phoneFollowerId) {
+      setStudentDisplayShare('no-link')
+      return
+    }
+    const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    tvRequestIdRef.current = requestId
+    window.clearTimeout(tvRequestTimerRef.current)
+    tvRequestTimerRef.current = window.setTimeout(() => {
+      if (tvRequestIdRef.current !== requestId) return
+      tvRequestIdRef.current = ''
+      setStudentDisplayShare('no-link')
+    }, 60000)
+    queueOtherTeacher({
+      type: STUDENT_WINDOW_TO_TV,
+      requestId,
+      sentAt: Date.now(),
+    })
+  }, [phoneFollowerId, queueOtherTeacher])
+
+  useEffect(() => () => { window.clearTimeout(tvRequestTimerRef.current) }, [])
 
   const reviewLessonKey = curriculumId && activeLessonNo ? `${curriculumId}:${activeLessonNo}` : ''
 
@@ -7824,13 +7910,36 @@ export default function CurriculumViewPage() {
     const fromSelf = source !== '' && source === typingClientIdRef.current
     const fromOther = source !== '' && source !== typingClientIdRef.current
     const typingHeartbeat = isTypingHeartbeat(msg)
-    if (fromOther && !typingHeartbeat && type !== 'mouse-pos' && type !== 'chain-pane-scroll') {
+    if (fromOther && !typingHeartbeat && type !== 'mouse-pos' && type !== 'chain-pane-scroll' && type !== STUDENT_WINDOW_TO_TV && type !== STUDENT_WINDOW_TO_TV_RESULT) {
       typingDriverRef.current = false
     }
     const relayStudent = () => {
       deliverStudentWindow(msg)
     }
     if (fromSelf) return
+    if (type === STUDENT_WINDOW_TO_TV) {
+      if (phoneFollowerIdRef.current || !studentTvCommandIsLive(msg)) return
+      const requestId = typeof msg.requestId === 'string' ? msg.requestId : ''
+      if (!requestId) return
+      void shareStudentWindowToDisplay({ silent: true }).then((result) => {
+        queueOtherTeacherRef.current({
+          type: STUDENT_WINDOW_TO_TV_RESULT,
+          requestId,
+          result,
+          sentAt: Date.now(),
+        })
+      })
+      return
+    }
+    if (type === STUDENT_WINDOW_TO_TV_RESULT) {
+      if (!phoneFollowerIdRef.current || !studentTvCommandIsLive(msg)) return
+      const requestId = typeof msg.requestId === 'string' ? msg.requestId : ''
+      if (!requestId || requestId !== tvRequestIdRef.current) return
+      tvRequestIdRef.current = ''
+      window.clearTimeout(tvRequestTimerRef.current)
+      setStudentDisplayShare(msg.result === 'shared' ? 'shared' : 'no-display')
+      return
+    }
     if (type === 'chain-pane-scroll') {
       if (msg.gesture !== true) return
       const studentPane = studentViewWindowRef.current
@@ -7939,39 +8048,11 @@ export default function CurriculumViewPage() {
     } else if (type === 'presentation-full-slide') {
       setFullSlide(msg.full === true)
       relayStudent()
-    } else if (type === 'visual-fullscreen-open') {
-      setDesktopImageOpen(true)
+    } else if (type === 'visual-fullscreen-open' || type === 'visual-fullscreen-close') {
+      const imageOpen = type === 'visual-fullscreen-open'
+      studentVisualOpenRef.current = imageOpen
+      setDesktopImageOpen(imageOpen)
       if (phoneFollowerIdRef.current) return
-      const reveal = asNumberRecord(msg.worksheetAnswerReveal)
-      if (reveal && Object.keys(reveal).length > 0) {
-        setAnswerRevealProgress((prev) => mergeTypingReveal(prev, reveal, false))
-      }
-      setInfographicFullscreenOpen(false)
-      setTeacherExpandedCellIndex(typeof msg.cellIndex === 'number' ? msg.cellIndex : null)
-      if (leftPanelModeRef.current !== 'visual') {
-        layoutPaneRef.current = true
-        leftPanelModeRef.current = 'visual'
-        setLeftPanelMode('visual')
-      }
-      setVisualFullscreenOpen(true)
-      relayStudent()
-    } else if (type === 'visual-fullscreen-close') {
-      setDesktopImageOpen(false)
-      if (phoneFollowerIdRef.current) return
-      const reveal = asNumberRecord(msg.worksheetAnswerReveal)
-      if (reveal && Object.keys(reveal).length > 0) {
-        setAnswerRevealProgress((prev) => mergeTypingReveal(prev, reveal, false))
-        deliverStudentWindow({
-          type: 'worksheet-answer-reveal',
-          worksheetAnswerReveal: reveal,
-          typingSpeedMs: answerTypingSpeedMsRef.current,
-          control: true,
-          typingExact: false,
-          typingFill: true,
-        })
-      }
-      setVisualFullscreenOpen(false)
-      setTeacherExpandedCellIndex(null)
       relayStudent()
     } else if (type === 'infographic-fullscreen-open') {
       setVisualFullscreenOpen(false)
@@ -8090,6 +8171,7 @@ export default function CurriculumViewPage() {
       commitWhiteboardRef.current(next)
       const board = whiteboardStateRef.current
       relayStudent()
+      // Đồng bộ nét vẽ. Không đổi cột học sinh sang bảng trắng — chỉ nút Bảng trắng mới làm việc đó.
       if (type !== 'whiteboard-draft' && type !== 'whiteboard-camera') {
         deliverStudentWindow({
           type: 'whiteboard-sync',
@@ -8097,7 +8179,6 @@ export default function CurriculumViewPage() {
           camera: board.camera,
           grid: board.grid,
         })
-        deliverStudentWindow({ type: 'student-curriculum-left-pane', pane: 'whiteboard' })
       }
     } else {
       relayStudent()
@@ -8351,7 +8432,10 @@ export default function CurriculumViewPage() {
         }
         for (const msg of boardMsgs) applyPhoneCommandRef.current(msg)
         if (priming) {
-          for (const msg of restMsgs) rememberHostCommand(msg)
+          for (const msg of restMsgs) {
+            if (studentTvCommandIsLive(msg)) applyPhoneCommandRef.current(msg)
+            else rememberHostCommand(msg)
+          }
           if (lastSlide) primedSlide = lastSlide
           priming = false
           for (const msg of primedState.values()) applyPhoneCommandRef.current(msg)
@@ -10786,14 +10870,14 @@ export default function CurriculumViewPage() {
           <button
             type="button"
             data-control="len-tivi"
-            onClick={() => { void shareStudentWindowToDisplay() }}
+            onClick={requestStudentWindowOnTv}
             className="flex h-11 min-w-0 shrink items-center justify-center gap-1 rounded-xl bg-violet-600 px-2.5 text-sm font-semibold text-white"
             title={tr(
-              'Chia sẻ đúng cửa sổ học sinh lên tivi hoặc máy chiếu. Không chia sẻ cửa sổ khác.',
-              'Share only the student window to a TV or projector. No other window is shared.',
-              '只把学生窗口分享到电视或投影仪，不分享其他窗口。',
-              '生徒のウィンドウだけをテレビまたはプロジェクターに共有します。他のウィンドウは共有しません。',
-              '학생 창만 TV나 프로젝터로 공유합니다. 다른 창은 공유하지 않습니다.'
+              'Bảo máy tính đưa cửa sổ học sinh lên tivi. Điện thoại chỉ báo kết nối được hay không.',
+              'Ask the computer to put the student window on the TV. The phone only shows whether it connected.',
+              '让电脑把学生窗口投到电视。手机只显示是否连接成功。',
+              'パソコンに生徒画面をテレビへ出すよう頼む。スマホは接続できたかだけ表示します。',
+              '컴퓨터가 학생 창을 TV에 띄우게 합니다. 휴대폰은 연결 여부만 보여 줍니다.'
             )}
           >
             <Tv className="h-4 w-4 shrink-0" />

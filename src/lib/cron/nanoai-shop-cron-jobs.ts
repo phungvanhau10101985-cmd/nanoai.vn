@@ -4,6 +4,7 @@ import { isPgConfigured } from '@/lib/db/pool'
 import { emailUnsolvedHomeworkDigest } from '@/lib/homework-help/homework-help-unsolved'
 import { runInventoryEmbedBackfill } from '@/lib/messaging/inventory-embed-backfill-cron'
 import { runPartnerOrderFulfillmentCron } from '@/lib/messaging/fulfillment/order-fulfillment-service'
+import { tickOpenCounterfeitBatches } from '@/lib/messaging/image-localization/counterfeit-report'
 import { sweepImageLocProbes } from '@/lib/messaging/image-localization/probe-run'
 import { resumeImageLocalizationAfterRestart } from '@/lib/messaging/image-localization/job-runtime'
 import { resumeListingImportQueuesAfterRestart } from '@/lib/messaging/listing-import/listing-import-queue'
@@ -54,7 +55,11 @@ export async function runImageLocalizationResumeCron() {
     console.error('[shop-cron] image-localization probe sweep', error)
     return { expired: 0, stale: 0 }
   })
-  return { ...out, probes }
+  const counterfeit = await tickOpenCounterfeitBatches().catch((error) => {
+    console.error('[shop-cron] counterfeit batch', error)
+    return { partners: 0 }
+  })
+  return { ...out, probes, counterfeit }
 }
 
 export async function runBunnyCdnProvisionCron() {

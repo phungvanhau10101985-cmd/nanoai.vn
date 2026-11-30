@@ -2,7 +2,7 @@
 
 import { shopHostBlocksBackground } from '@/lib/cron/shop-host-pressure'
 
-export type ShopHeavyKind = 'listing' | 'image-loc' | 'outfit' | 'ladipage' | 'source-stock'
+export type ShopHeavyKind = 'listing' | 'image-loc' | 'outfit' | 'ladipage' | 'source-stock' | 'counterfeit'
 
 let seq = 0
 let hold: { kind: ShopHeavyKind; token: number } | null = null

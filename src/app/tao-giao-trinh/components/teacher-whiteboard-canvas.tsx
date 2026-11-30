@@ -47,6 +47,8 @@ import {
   deleteWhiteboardSelection,
   pickObjectsInMarquee,
   whiteboardMarqueeIsSelection,
+  whiteboardPointerIsClick,
+  WHITEBOARD_SELECTION_IDLE_MS,
   joinThreeStrokeArrow,
   joinThreeStrokeTriangle,
   recognizeStroke,
@@ -638,6 +640,46 @@ export function TeacherWhiteboardCanvas({
     selectedIdsRef.current = [id]
     setSelectedIds([id])
   }
+  const dragRef = useRef<{ id: string; last: { x: number; y: number }; mode: 'move' | 'scale' | 'rotate'; frameId?: string } | null>(null)
+  const selectionIdleRef = useRef<number | null>(null)
+  const selectionHeldRef = useRef(false)
+  const cancelSelectionIdle = () => {
+    if (selectionIdleRef.current != null) {
+      window.clearTimeout(selectionIdleRef.current)
+      selectionIdleRef.current = null
+    }
+  }
+  const armSelectionIdle = () => {
+    cancelSelectionIdle()
+    if (selectionHeldRef.current || dragRef.current || selectedIdsRef.current.length === 0) return
+    selectionIdleRef.current = window.setTimeout(() => {
+      selectionIdleRef.current = null
+      if (dragRef.current || selectionHeldRef.current) return
+      selectedIdsRef.current = []
+      setSelectedIds([])
+    }, WHITEBOARD_SELECTION_IDLE_MS)
+  }
+  const pickClickedObject = (at: WhiteboardPoint) => {
+    const reach = 10 / (stateRef.current.camera.scale || 1)
+    const hit = hitTestTop(stateRef.current.objects, at, reach)
+    if (hit) {
+      selectOnly(hit.id)
+      return
+    }
+    if (selectedIdsRef.current.length === 0) return
+    selectedIdsRef.current = []
+    setSelectedIds([])
+  }
+  useEffect(() => {
+    selectionHeldRef.current = false
+    cancelSelectionIdle()
+    if (selectedIds.length === 0 || dragRef.current) return
+    armSelectionIdle()
+    return cancelSelectionIdle
+    // Chỉ đọc ref. Đưa hàm vào deps sẽ đếm lại 3 giây mỗi lần render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedIds])
+  useEffect(() => cancelSelectionIdle, []) // eslint-disable-line react-hooks/exhaustive-deps
   const marqueeRef = useRef<{ x0: number; y0: number; x1: number; y1: number; additive: boolean; pointer: string } | null>(null)
   const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number; crossing: boolean } | null>(null)
   const toolRef = useRef(tool)
@@ -731,7 +773,6 @@ export function TeacherWhiteboardCanvas({
     startScale: number
     cam: WhiteboardCamera
   } | null>(null)
-  const dragRef = useRef<{ id: string; last: { x: number; y: number }; mode: 'move' | 'scale' | 'rotate'; frameId?: string } | null>(null)
   const fillPickRef = useRef<{ id: string; sx: number; sy: number; world: { x: number; y: number }; mode: 'move' | 'rotate' } | null>(null)
   const draftTimerRef = useRef<number | null>(null)
   const camTimerRef = useRef<number | null>(null)
@@ -1725,7 +1766,10 @@ export function TeacherWhiteboardCanvas({
         setSelectedIds(nextIds)
         selectedIdsRef.current = nextIds
         setTool('select')
-        if (!e.shiftKey) dragRef.current = { id: labeled.id, last: world, mode: 'move' }
+        if (!e.shiftKey) {
+          cancelSelectionIdle()
+          dragRef.current = { id: labeled.id, last: world, mode: 'move' }
+        }
         return
       }
       if (labeled && labeled.kind === 'shape' && labeled.shape === 'line' && !labeled.triangleLine && labeled.points.length >= 2) {
@@ -1791,6 +1835,7 @@ export function TeacherWhiteboardCanvas({
         setSelectedIds(nextIds)
         selectedIdsRef.current = nextIds
         if (nextIds.includes(hit.id) && !e.shiftKey && !fillTarget) {
+          cancelSelectionIdle()
           dragRef.current = { id: hit.id, last: world, mode: e.ctrlKey ? 'rotate' : 'move', frameId: hit.kind === 'graph' ? hit.frameId : undefined }
         }
       } else {
@@ -1917,6 +1962,7 @@ export function TeacherWhiteboardCanvas({
     if (!dragRef.current && fillPickRef.current) {
       const pick = fillPickRef.current
       if (Math.hypot(e.clientX - pick.sx, e.clientY - pick.sy) < 6) return
+      cancelSelectionIdle()
       dragRef.current = { id: pick.id, last: pick.world, mode: pick.mode }
       fillPickRef.current = null
     }
@@ -1962,6 +2008,7 @@ export function TeacherWhiteboardCanvas({
     for (const obj of stateRef.current.objects) {
       if (selected.has(obj.id)) emit({ type: 'whiteboard-upsert', object: obj })
     }
+    if (!selectionHeldRef.current) armSelectionIdle()
   }
 
   const onPointerUp = (e: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -2042,10 +2089,13 @@ export function TeacherWhiteboardCanvas({
     const drawing = drawRef.current
     drawRef.current = null
     rulerSnapRef.current = false
-    if (!drawing || drawing.points.length < 2) {
+    const drawnPx = drawing ? pathLength(drawing.points) * (stateRef.current.camera.scale || 1) : 0
+    if (!drawing || drawing.points.length < 2 || (tool === 'pen' && whiteboardPointerIsClick(drawnPx))) {
+      const clickAt = drawing?.points[0]
       vertexAnchorRef.current = null
       endMarkRef.current = null
       flushDraft(null)
+      if (tool === 'pen' && clickAt) pickClickedObject(clickAt)
       return
     }
     vertexAnchorRef.current = null
@@ -3291,6 +3341,8 @@ export function TeacherWhiteboardCanvas({
     e.preventDefault()
     try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* con trỏ đã nhả */ }
     fillPickRef.current = null
+    selectionHeldRef.current = true
+    cancelSelectionIdle()
     dragRef.current = { id, last: localPoint(e).world, mode: 'move', frameId }
   }
   const onMoveHandleMove = (e: ReactPointerEvent<HTMLButtonElement>) => {

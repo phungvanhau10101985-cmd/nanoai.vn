@@ -27,6 +27,7 @@ import {
   requeueOfficialQuestionBankSeed,
 } from '../src/lib/db/official-question-bank-pg'
 import { runOfficialQuestionBankSeed } from '../src/lib/worksheet-job/official-question-bank-seed'
+import { runPrepareLessonMaterials } from '../src/lib/worksheet-job/prepare-lesson-materials'
 import { runStepByStep } from '../src/lib/worksheet-job/step-by-step-handler'
 import { notifyWorksheetJobOutcome } from '../src/lib/notifications/notify-job-events'
 
@@ -121,6 +122,19 @@ async function processJob(job: { id: string; user_id: string; type: string; para
         type === 'step_by_step_quiz' ? 'quiz' : 'essay'
       )
       await updateWorksheetJobCompletedPg(id, result)
+      await notifyWorksheetJobOutcome({
+        userId,
+        jobId: id,
+        jobType: type,
+        success: true,
+      })
+    } else if (type === 'prepare_lesson_materials') {
+      const curriculumId = String(params.curriculumId ?? '').trim()
+      const lessonNo = Math.floor(Number(params.lessonNo) || 0)
+      if (!curriculumId || lessonNo < 1) throw new Error('Thiếu giáo trình hoặc số tiết để soạn tài liệu.')
+      const prepared = await runPrepareLessonMaterials(userId, curriculumId, lessonNo)
+      if (prepared.error) throw new Error(prepared.error)
+      await updateWorksheetJobCompletedPg(id, prepared)
       await notifyWorksheetJobOutcome({
         userId,
         jobId: id,

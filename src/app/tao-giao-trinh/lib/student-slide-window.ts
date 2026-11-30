@@ -11,6 +11,20 @@ export const STUDENT_SLIDE_WORKSHEET_PATH = '/giao-trinh/xem-slide-phieu' as con
 export const STUDENT_WINDOW_NAME_CURRICULUM = 'xem-slide' as const
 export const STUDENT_WINDOW_NAME_WORKSHEET = 'xem-slide-phieu' as const
 
+/** Điện thoại bảo máy tính đưa cửa sổ học sinh lên tivi. Điện thoại không tự mở cửa sổ. */
+export const STUDENT_WINDOW_TO_TV = 'student-window-to-tv' as const
+export const STUDENT_WINDOW_TO_TV_RESULT = 'student-window-to-tv-result' as const
+
+/** Lệnh vừa bấm, không phải bản cũ còn trong hàng khi máy vừa mở. */
+export function studentTvCommandIsLive(msg: Record<string, unknown>, now = Date.now()): boolean {
+  const type = msg.type
+  if (type !== STUDENT_WINDOW_TO_TV && type !== STUDENT_WINDOW_TO_TV_RESULT) return false
+  const sentAt = typeof msg.sentAt === 'number' ? msg.sentAt : 0
+  if (sentAt <= 0) return false
+  const age = now - sentAt
+  return age <= 60_000 && age >= -300_000
+}
+
 export type StudentSlidePresentationKind = 'curriculum' | 'worksheet'
 
 export function getStudentSlideWindowConfig(isWorksheet: boolean): {

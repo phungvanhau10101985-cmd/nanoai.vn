@@ -1,4 +1,4 @@
-import { notifyAiDown } from '@/lib/ai/ai-run-alert'
+import { describeAiFailure, notifyAiDown } from '@/lib/ai/ai-run-alert'
 import { pgQuery } from '@/lib/db/pg-query'
 import { fetchMessagingPartnersByIdsFromPg } from '@/lib/db/messaging-partners-pg'
 import { deliverUserNotificationPg } from '@/lib/notifications/deliver-user-notification-pg'
@@ -23,17 +23,16 @@ export async function notifyNanoAiAdminsImageLocGptStopped(input: {
     const shop = partnerShopEmailBrandName(partner)
     const slug = partner?.slug?.trim() || input.partnerId
     const detail = String(input.detail || '').replace(/\s+/g, ' ').trim().slice(0, 240)
-    await notifyAiDown('OpenAI', detail || 'GPT Image không chạy')
-    const body = detail
-      ? `${shop} (${slug}): GPT Image lỗi ở sản phẩm ${input.inventoryId}. Job đã dừng, không gọi GPT cho sản phẩm phía sau. ${detail}`
-      : `${shop} (${slug}): GPT Image lỗi ở sản phẩm ${input.inventoryId}. Job đã dừng, không gọi GPT cho sản phẩm phía sau.`
+    const failure = describeAiFailure('OpenAI GPT Image', detail || 'GPT Image không chạy')
+    await notifyAiDown(failure.provider, detail || 'GPT Image không chạy')
+    const body = `${shop} (${slug}): ${failure.headline}. ${failure.action} Sản phẩm ${input.inventoryId}.`
     const pushUrl = `/dashboard/messaging/settings?section=inventory-image-loc&partner=${encodeURIComponent(input.partnerId)}`
     await Promise.all(
       admins.map((admin) =>
         deliverUserNotificationPg({
           user_id: admin.id,
           type: TYPE,
-          title: 'Dừng bản địa hóa ảnh',
+          title: failure.headline,
           body,
           meta: {
             push_url: pushUrl,

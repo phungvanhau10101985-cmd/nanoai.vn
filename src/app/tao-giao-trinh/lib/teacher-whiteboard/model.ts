@@ -544,6 +544,16 @@ function boxInside(inner: WorldBox, outer: WorldBox): boolean {
 /** Kéo chuột ngắn hơn mức này là một cú chọn, không phải khung chọn nhiều phần tử. Ngón tay không dùng khung chọn. */
 export const WHITEBOARD_MARQUEE_MIN_PX = 28
 
+/** Bấm ngắn hơn mức này thì chọn phần tử dưới chuột, không lưu thành nét mới. */
+export const WHITEBOARD_CLICK_MAX_PX = 8
+
+/** Khung nét đứt tự tắt nếu không bấm nút di chuyển. */
+export const WHITEBOARD_SELECTION_IDLE_MS = 3000
+
+export function whiteboardPointerIsClick(distancePx: number): boolean {
+  return distancePx < WHITEBOARD_CLICK_MAX_PX
+}
+
 export function whiteboardMarqueeIsSelection(pointer: string, distance: number): boolean {
   if (pointer === 'touch') return false
   return distance >= WHITEBOARD_MARQUEE_MIN_PX
