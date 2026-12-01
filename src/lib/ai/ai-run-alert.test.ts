@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { aiHost, aiPauseActive, aiWriteBypassesPause, describeAiFailure, withPausedAiWrite } from './ai-run-alert'
+import {
+  aiHost,
+  aiPauseActive,
+  aiWriteBypassesPause,
+  describeAiFailure,
+  failureShouldAutoResume,
+  isSlowReplyError,
+  withPausedAiWrite,
+} from './ai-run-alert'
 
 describe('ai pause window', () => {
   it('holds for one hour and then lets the job try again', () => {
@@ -28,6 +36,14 @@ describe('ai pause window', () => {
     assert.equal(aiHost('https://api.openai.com/v1/images/edits'), 'OpenAI GPT Image')
     assert.equal(aiHost('https://api.openai.com/v1/chat/completions'), 'OpenAI')
     assert.equal(describeAiFailure('DeepSeek', 'Thiếu DEEPSEEK_API_KEY.').headline, 'DeepSeek thiếu API key')
+  })
+
+  it('keeps a slow reply from locking and still locks when there is no reply', () => {
+    assert.equal(failureShouldAutoResume('other', 'HTTP 500 The server had an error'), true)
+    assert.equal(failureShouldAutoResume('credit', 'You have no credits remaining.'), false)
+    assert.equal(failureShouldAutoResume('other', 'gpt_image_failed: mực loang'), false)
+    assert.equal(isSlowReplyError(Object.assign(new Error('fetch failed'), { cause: { code: 'UND_ERR_BODY_TIMEOUT' } })), true)
+    assert.equal(isSlowReplyError(Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNREFUSED' } })), false)
   })
 
   it('lets an admin write through while the automatic job is paused', async () => {

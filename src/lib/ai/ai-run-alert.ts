@@ -224,6 +224,54 @@ export function aiIsPaused(namePart = ''): boolean {
   })
 }
 
+export function failureShouldAutoResume(kind: string, detail: string): boolean {
+  if ((kind || '').trim().toLowerCase() !== 'other') return false
+  const text = (detail || '').toLowerCase()
+  if (text.includes('gpt_image_failed') || text.includes('gemini_review_failed')) return false
+  if (text.includes('mực loang vẫn còn sau')) return false
+  return true
+}
+
+export function formatPauseRetryLocal(namePart = ''): string {
+  const raw = aiPauseRetryAt(namePart)
+  if (!raw) return ''
+  const stamp = new Date(raw)
+  if (Number.isNaN(stamp.getTime())) return ''
+  const local = new Date(stamp.getTime() + 7 * 60 * 60 * 1000)
+  const hh = String(local.getUTCHours()).padStart(2, '0')
+  const mm = String(local.getUTCMinutes()).padStart(2, '0')
+  const dd = String(local.getUTCDate()).padStart(2, '0')
+  const mo = String(local.getUTCMonth() + 1).padStart(2, '0')
+  return `${hh}:${mm} ${dd}/${mo}`
+}
+
+const PAUSE_NEEDLES = ['openai', 'gemini', 'deepseek', 'vision'] as const
+
+export function aiWaitStillBlocked(message: string): boolean {
+  const text = (message || '').toLowerCase()
+  const named = PAUSE_NEEDLES.filter((needle) => text.includes(needle))
+  if (!named.length) return aiIsPaused('')
+  return named.some((needle) => aiIsPaused(needle))
+}
+
+export function isSlowReplyError(error: unknown): boolean {
+  const seen = new Set<unknown>()
+  const walk = (err: unknown): boolean => {
+    if (!err || (typeof err !== 'object' && typeof err !== 'string') || seen.has(err)) return false
+    if (typeof err === 'string') return /timed out|timeout|aborted/i.test(err)
+    seen.add(err)
+    const name = 'name' in err ? String((err as { name?: unknown }).name || '') : ''
+    const message = 'message' in err ? String((err as { message?: unknown }).message || '') : ''
+    const code = 'code' in err ? String((err as { code?: unknown }).code || '') : ''
+    const blob = `${name} ${message} ${code}`.toLowerCase()
+    if (name === 'AbortError' || blob.includes('timeout') || blob.includes('timed out') || blob.includes('aborted')) {
+      return true
+    }
+    return walk((err as { cause?: unknown }).cause)
+  }
+  return walk(error)
+}
+
 export function aiPauseRetryAt(namePart = ''): string {
   const needle = namePart.trim().toLowerCase()
   const now = Date.now()

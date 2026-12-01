@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, type ReactNode } from 'react'
+import { useLiveCount, useLivePhase } from '../lib/typing-reveal-bus'
 import {
   ContentEmbed,
   parseQuizData,
@@ -26,6 +27,10 @@ export type WorksheetAnswerTypedBodyProps = {
   typingPaused: boolean
   /** Segment đã đồng bộ sang học sinh (giáo viên tô màu đến đây) */
   revealedSegments: number
+  /** Key nhịp gõ của block. Có key thì chữ theo bus, không chờ cả trang. */
+  revealKey?: string | null
+  /** Số segment tiêu đề khối đã nằm trong key (giáo trình). Phiếu để 0. */
+  headerSegments?: number
   /**
    * Slide nhiều block: chỉ block đang tới lượt gõ mới hiện bút khi `revealedSegments === 0`.
    * `undefined` = giữ hành vi cũ (coi như true).
@@ -171,6 +176,8 @@ export function WorksheetAnswerTypedBody({
   typingEnabled,
   typingPaused,
   revealedSegments,
+  revealKey,
+  headerSegments = 0,
   isSequentialTypingLeader,
   revealPreviewSegments,
   tr,
@@ -194,16 +201,25 @@ export function WorksheetAnswerTypedBody({
 }: WorksheetAnswerTypedBodyProps) {
   const parts = useMemo(() => worksheetAnswerParts(content ?? ''), [content])
   const total = useMemo(() => worksheetAnswerSegmentCount(content ?? ''), [content])
+  const liveRaw = useLiveCount(revealKey ?? null)
+  const livePhase = useLivePhase()
+  const usingLive = revealKey != null && liveRaw != null
   const isRevealPreview =
     typeof revealPreviewSegments === 'number' && Number.isFinite(revealPreviewSegments)
   const revealN = isRevealPreview
     ? Math.min(Math.max(0, revealPreviewSegments), total)
-    : typingEnabled
-      ? Math.min(Math.max(0, revealedSegments), total)
-      : total
+    : usingLive
+      ? Math.min(total, Math.max(0, liveRaw - headerSegments))
+      : typingEnabled
+        ? Math.min(Math.max(0, revealedSegments), total)
+        : total
+  const leaderOk = isRevealPreview
+    ? false
+    : usingLive
+      ? livePhase === `${revealKey}:content`
+      : isSequentialTypingLeader !== false
 
-  const showSplit = isRevealPreview || typingEnabled
-  const leaderOk = isSequentialTypingLeader !== false
+  const showSplit = isRevealPreview || typingEnabled || usingLive
   const showCursor =
     typingEnabled &&
     !isRevealPreview &&

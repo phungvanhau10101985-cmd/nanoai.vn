@@ -28,6 +28,15 @@ import {
 } from '../src/lib/db/official-question-bank-pg'
 import { runOfficialQuestionBankSeed } from '../src/lib/worksheet-job/official-question-bank-seed'
 import { runPrepareLessonMaterials } from '../src/lib/worksheet-job/prepare-lesson-materials'
+import { runLessonSlideImages } from '../src/lib/worksheet-job/lesson-slide-images'
+import { LESSON_SLIDE_IMAGE_MAX_ATTEMPTS } from '../src/lib/worksheet-job/lesson-slide-image-plan'
+import {
+  enqueueLessonSlideImages,
+  enqueueNextMissingLessonSlides,
+  enqueueNextMissingQuestionBank,
+  enqueueNextMissingSlideImages,
+  requeueStaleLessonSlideImage,
+} from '../src/lib/db/lesson-slide-images-pg'
 import { runStepByStep } from '../src/lib/worksheet-job/step-by-step-handler'
 import { notifyWorksheetJobOutcome } from '../src/lib/notifications/notify-job-events'
 
@@ -141,6 +150,62 @@ async function processJob(job: { id: string; user_id: string; type: string; para
         jobType: type,
         success: true,
       })
+      try {
+        const queuedImages = await enqueueLessonSlideImages({
+          curriculumId,
+          userId,
+          lessonNo,
+          attempt: 1,
+          followSlides: true,
+        })
+        if (queuedImages) {
+          console.log('[worksheet-worker] queued slide images', { curriculumId, lessonNo })
+        }
+      } catch (imageQueueError) {
+        console.error('[worksheet-worker] queue slide images', imageQueueError)
+      }
+    } else if (type === 'lesson_slide_images') {
+      const curriculumId = String(params.curriculumId ?? '').trim()
+      const lessonNo = Math.floor(Number(params.lessonNo) || 0)
+      const attempt = Math.max(1, Math.floor(Number(params.attempt) || 1))
+      if (!curriculumId || lessonNo < 1) throw new Error('Thiếu giáo trình hoặc số tiết để tạo ảnh slide.')
+      const images = await runLessonSlideImages(userId, curriculumId, lessonNo)
+      if (images.remaining > 0 && images.retry && attempt < LESSON_SLIDE_IMAGE_MAX_ATTEMPTS) {
+        const queued = await enqueueLessonSlideImages({
+          curriculumId,
+          userId,
+          lessonNo,
+          attempt: attempt + 1,
+          followSlides: true,
+        })
+        await updateWorksheetJobFailedPg(id, images.error || 'Còn slide chưa có ảnh, xếp lại.')
+        if (!queued) {
+          await notifyWorksheetJobOutcome({
+            userId,
+            jobId: id,
+            jobType: type,
+            success: false,
+            errorMessage: images.error || 'Không xếp lại được ảnh slide.',
+          })
+        }
+      } else if (images.remaining > 0) {
+        await updateWorksheetJobFailedPg(id, images.error || 'Chưa tạo đủ ảnh slide.')
+        await notifyWorksheetJobOutcome({
+          userId,
+          jobId: id,
+          jobType: type,
+          success: false,
+          errorMessage: images.error || 'Chưa tạo đủ ảnh slide.',
+        })
+      } else {
+        await updateWorksheetJobCompletedPg(id, images)
+        console.log('[worksheet-worker] slide images done', {
+          curriculumId,
+          lessonNo,
+          created: images.created,
+          skipped: images.skipped,
+        })
+      }
     } else if (type === 'seed_question_bank') {
       const curriculumId = String(params.curriculumId ?? '').trim()
       const attempt = Math.max(1, Math.floor(Number(params.attempt) || 1))
@@ -212,6 +277,10 @@ async function markStaleJobsFailed() {
   const staleRows = await markStaleWorksheetJobsProcessingPg(cutoff, timeoutMsg)
 
   for (const r of staleRows) {
+    if (r.type === 'lesson_slide_images') {
+      const requeued = await requeueStaleLessonSlideImage(r.id, r.user_id)
+      if (requeued) continue
+    }
     await notifyWorksheetJobOutcome({
       userId: r.user_id,
       jobId: r.id,
@@ -230,6 +299,13 @@ async function run() {
     try {
       await markStaleJobsFailed()
       await failStuckOfficialQuestionBankSeedsPg()
+      try {
+        await enqueueNextMissingQuestionBank()
+        await enqueueNextMissingLessonSlides()
+        await enqueueNextMissingSlideImages()
+      } catch (sweepError) {
+        console.error('[worksheet-worker] sweep', sweepError)
+      }
       const job = await claimNextWorksheetJobPg()
       if (job) {
         console.log('[worksheet-worker] Processing job', job.id, job.type)

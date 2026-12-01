@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import QRCode from 'qrcode'
-import { phoneOpenableUrl } from '@/app/tao-giao-trinh/lib/phone-remote-client'
+import { askComputerToPresentStudent, connectedPhoneRemoteId, phoneOpenableUrl } from '@/app/tao-giao-trinh/lib/phone-remote-client'
 import { cn } from '@/lib/utils'
 import { slideProjectionStyle } from '../lib/slide-projection-type'
 import { parseCurriculumToSlides, parseContentToBlocks, type AISlideData } from '../lib/curriculum-to-slides'
@@ -22,7 +22,7 @@ import { WorksheetBlockContentWithEmbeds } from './worksheet-block-content-with-
 import { EmbedInsertDialog } from './embed-insert-dialog'
 import { PresentationControlBar } from './presentation-control-bar'
 import { TeacherPhoneRemoteDialog } from './teacher-phone-remote-dialog'
-import { StudentDisplayShareDialog, StudentReturnCursorGuide, TeacherWorkspaceNotice, FullSlideToggleButton } from './teacher-workspace-notice'
+import { StudentDisplayShareDialog, StudentReturnCursorGuide, TeacherWorkspaceNotice, FullSlideToggleButton, type StudentTvNotice } from './teacher-workspace-notice'
 import { ExpandedImageNav, ExpandedImageStage, expandedGalleryImageUrl, useExpandedImageSwipe } from './expanded-image-nav'
 import { pickChainImageSlideIndex, resolveStudentImageSlideIndex } from './student-chain-image-index'
 import {
@@ -38,12 +38,13 @@ import {
   SLIDE_POINTER_SINGLE_TITLE_CLASS,
 } from './slide-sync-markdown-classes'
 import { clientPointForPointerTextHit } from './slide-pointer-text-hit'
+import { revealClientPointInScroller, scrollerContaining } from '../lib/reveal-pointer-in-view'
 import { bindLatestPointerFrame, VirtualMouseOverlay, type VirtualMouseController } from './virtual-mouse-overlay'
 import { QuizPopupDialog, extractQuizFromSlide } from './quiz-popup-dialog'
 import { useToast } from '@/hooks/use-toast'
 import { saveSlidesToCurriculum, saveUserCustomizedSlides } from '../actions'
 import { useScreenShare } from '../hooks/use-screen-share'
-import { blockTypingSegmentCount, curriculumSlideTitleRevealKey, curriculumSlideTitleTypingText, findFirstSequentialSolutionBlockIndex, splitBlockTypingReveal, worksheetAnswerSegmentCount } from '../lib/worksheet-answer-segments'
+import { blockTypingSegmentCount, curriculumSlideTitleRevealKey, curriculumSlideTitleTypingText, curriculumTypingIncludesHeaders, findFirstSequentialSolutionBlockIndex, splitBlockTypingReveal, worksheetAnswerSegmentCount } from '../lib/worksheet-answer-segments'
 import { getInfographicStrokeBucketKey, infographicBrushSizeNorm, type SlideInfographic } from '../lib/slide-infographic'
 import {
   applyInfographicToDefaultVisualCells,
@@ -51,7 +52,7 @@ import {
   visualImageIsCurriculumInfographic,
 } from '../lib/default-visual-image'
 import { getOrCreatePresentationSyncId, getPresentationBroadcastChannelName, LEGACY_PRESENTATION_BROADCAST_CHANNEL } from '../lib/presentation-broadcast'
-import { getStudentSlideWindowConfig, isPathMatchingStudentSlideKind, moveWindowToExternalScreen, shareStudentWindowOnExternalDisplay, studentSlideUrlWithSync, STUDENT_WINDOW_NAME_CURRICULUM, STUDENT_WINDOW_NAME_WORKSHEET } from '../lib/student-slide-window'
+import { getStudentSlideWindowConfig, isPathMatchingStudentSlideKind, onlyOneDisplayConnected, placeStudentWindowOnDisplay, shareStudentWindowOnExternalDisplay, studentSlideUrlWithSync, warmDisplayPermission, STUDENT_WINDOW_NAME_CURRICULUM, STUDENT_WINDOW_NAME_WORKSHEET } from '../lib/student-slide-window'
 import { TEACHER_SLIDE_WINDOW_TARGET_NAME } from '@/lib/tao-giao-trinh/teacher-slide-window'
 import { detectAppleSlideDevice, useAppleSlideShell } from '../lib/apple-slide-shell'
 import { TeacherWhiteboardCanvas, applyRemoteWhiteboard, emptyWhiteboardState } from './teacher-whiteboard-canvas'
@@ -315,8 +316,9 @@ function ProjectorRemoteButton({
 }) {
   const t = (vi: string, en: string, zh: string, ja: string, ko: string) =>
     typeof tr === 'function' ? tr(vi, en, zh, ja, ko) : vi
-  const handleClick = useCallback(async () => {
+  const handleClick = useCallback(() => {
     if (typeof window === 'undefined') return
+    warmDisplayPermission()
     const w = getStudentWindow()
     if (!w || w.closed) {
       try {
@@ -334,11 +336,11 @@ function ProjectorRemoteButton({
       }
       return
     }
-    try { await moveWindowToExternalScreen(w) } catch { /* ignore */ }
     try { w.focus() } catch { /* ignore */ }
     try {
       w.postMessage({ type: 'request-projector-mode' }, window.location.origin)
     } catch { /* ignore */ }
+    void placeStudentWindowOnDisplay(w).catch(() => {})
   }, [getStudentWindow, t])
   return (
     <button
@@ -801,7 +803,7 @@ function paintInfographicStrokesOnStage(stage: HTMLElement, strokes: Infographic
   canvas.style.top = `${top}px`
   canvas.style.width = `${vis.width}px`
   canvas.style.height = `${vis.height}px`
-  canvas.style.zIndex = '30'
+  canvas.style.zIndex = '1'
   const rawPixels = Math.max(1, vis.width * vis.height * dpr * dpr)
   const pixelScale = rawPixels > INFOGRAPHIC_MAX_CANVAS_PIXELS
     ? Math.sqrt(INFOGRAPHIC_MAX_CANVAS_PIXELS / rawPixels)
@@ -1352,6 +1354,47 @@ function keepVirtualMouseOutOfStudentModeHead(
   return { x: cx, y: cy }
 }
 
+function studentPointerScrollAnchor(data: Record<string, unknown> | null | undefined): HTMLElement | null {
+  if (!data || data.quizPopup === true || data.whiteboard === true || data.infographicToolbar === true || data.visualFrame === true) return null
+  if (typeof data.syncAnchor === 'string') {
+    if (isChromePointerSyncId(data.syncAnchor)) return null
+    return resolveStudentPointerSyncEl(data.syncAnchor)
+  }
+  if (data.chainGap === true) {
+    const aboveIndex = typeof data.aboveSlideIndex === 'number' ? Math.floor(data.aboveSlideIndex) : NaN
+    if (!Number.isFinite(aboveIndex)) return null
+    const above = document.getElementById(`nano-student-md-slide-${aboveIndex}`)
+    return above instanceof HTMLElement ? above : null
+  }
+  if (data.slideContentPane !== true) return null
+  const slideIndex = typeof data.pointerSlideIndex === 'number' ? Math.floor(data.pointerSlideIndex) : NaN
+  const blockIndex = typeof data.pointerBlockIndex === 'number' ? Math.floor(data.pointerBlockIndex) : NaN
+  if (Number.isFinite(slideIndex) && Number.isFinite(blockIndex)) {
+    const nodes = document.querySelectorAll(
+      `[data-pointer-prose-root][data-slide-index="${slideIndex}"][data-block-index="${blockIndex}"]`
+    )
+    let proseEl: HTMLElement | null = null
+    let bestArea = 0
+    for (const node of nodes) {
+      if (!(node instanceof HTMLElement)) continue
+      const rect = node.getBoundingClientRect()
+      const area = rect.width * rect.height
+      if (area > bestArea) {
+        bestArea = area
+        proseEl = node
+      }
+    }
+    if (proseEl) return proseEl
+  }
+  if (Number.isFinite(slideIndex)) {
+    const card = document.getElementById(`nano-student-md-slide-${slideIndex}`)
+    if (card instanceof HTMLElement) return card
+    const body = document.querySelector(`[data-pointer-slide-body="${slideIndex}"]`)
+    if (body instanceof HTMLElement) return body
+  }
+  return null
+}
+
 /**
  * Khung map chuột nội dung.
  * `slidePointerBody: false` là dải tiêu đề / padding trên thân — dùng thẻ slide, không dùng cả cột đã cuộn.
@@ -1435,7 +1478,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
   const lastCurriculumPayloadSentAtRef = useRef(0)
   /** Hiện overlay xác nhận trên cửa sổ HS khi GV bấm "Trình chiếu HS" mà fullscreen API bị chặn vì thiếu user gesture. */
   const [projectorPromptVisible, setProjectorPromptVisible] = useState(false)
-  const [studentDisplayShare, setStudentDisplayShare] = useState<'shared' | 'no-display' | null>(null)
+  const [studentDisplayShare, setStudentDisplayShare] = useState<StudentTvNotice | null>(null)
   /** Snapshot trạng thái HS để khôi phục đúng slide/mode/cột sau khi auto-reload do RAM. */
   const memoryReloadStateRef = useRef<{
     currentIndex: number
@@ -2068,6 +2111,22 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
   const narrowSlideLayout = viewportW < 768 || apple.ios
   /** Học sinh trên điện thoại hoặc iPad. Desktop Windows và giáo viên không vào nhánh này. */
   const studentPhone = narrowSlideLayout && !isTeacherView
+  const presentStudentOnTv = useCallback(() => {
+    if (studentPhone) {
+      const sessionId = connectedPhoneRemoteId()
+      if (sessionId) {
+        setStudentDisplayShare('pending')
+        void askComputerToPresentStudent(sessionId).then(setStudentDisplayShare)
+        return
+      }
+    }
+    if (onlyOneDisplayConnected()) {
+      setStudentDisplayShare('no-display')
+      return
+    }
+    setStudentDisplayShare('pending')
+    void shareStudentWindowOnExternalDisplay(window).then(setStudentDisplayShare)
+  }, [studentPhone])
 
   const virtualMouseRef = useRef<VirtualMouseController | null>(null)
   const [highlightedControl, setHighlightedControl] = useState<string | null>(null)
@@ -2535,7 +2594,9 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       const stage = node as HTMLElement
       const rect = stage.getBoundingClientRect()
       const style = window.getComputedStyle(stage)
+      const whiteboardCover = stage.closest('[data-slide-left-pane]')?.querySelector(':scope > [data-slide-whiteboard-layer]')
       const isVisible =
+        !whiteboardCover &&
         rect.width > 8 &&
         rect.height > 8 &&
         style.display !== 'none' &&
@@ -3182,6 +3243,24 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
   }, [])
 
   useEffect(() => {
+    const followRemotePointer = (x: number, y: number, data: Record<string, unknown> | null | undefined) => {
+      const anchor = studentPointerScrollAnchor(data) ?? (
+        data?.slideContentPane === true ? studentSlideContentLayoutRef.current : null
+      )
+      const scroller = scrollerContaining(anchor, [studentMdRightColumnScrollRef.current])
+      if (!scroller) return { x, y }
+      applyingChainScrollRef.current = true
+      const next = revealClientPointInScroller(scroller, x, y)
+      if (next.scrolled) {
+        ignoreChainScrollUntilRef.current = Date.now() + 400
+        window.requestAnimationFrame(() => {
+          applyingChainScrollRef.current = false
+        })
+      } else {
+        applyingChainScrollRef.current = false
+      }
+      return { x: next.x, y: next.y }
+    }
     const handler = (e: MessageEvent) => {
       if (e.origin !== window.location.origin) return
       // Deduplicate: sendToStudentView gửi cả postMessage + BroadcastChannel → student nhận 2 lần
@@ -3781,6 +3860,9 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
           px = Math.max(0, Math.min(w, w - e.data.xrPx))
           py = Math.max(0, Math.min(h, e.data.yPx))
         } else return
+        const followed = followRemotePointer(px, py, e.data as Record<string, unknown>)
+        px = followed.x
+        py = followed.y
         const kept = keepVirtualMouseOutOfStudentModeHead(
           px,
           py,
@@ -4069,6 +4151,9 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
           px = Math.max(0, Math.min(w, w - e.data.xrPx))
           py = Math.max(0, Math.min(h, e.data.yPx))
         } else return
+        const clickFollowed = followRemotePointer(px, py, e.data as Record<string, unknown>)
+        px = clickFollowed.x
+        py = clickFollowed.y
         const clickKept = keepVirtualMouseOutOfStudentModeHead(
           px,
           py,
@@ -5385,7 +5470,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
             onShareClick={handleShareClick}
             onOpenTeacherView={openTeacherView}
             onPhoneControl={!isTeacherView && !studentPhone ? askStudentPhoneRemote : undefined}
-            onShareStudentDisplay={!isTeacherView && !studentPhone ? () => { void shareStudentWindowOnExternalDisplay(window).then(setStudentDisplayShare) } : undefined}
+            onShareStudentDisplay={!isTeacherView && !studentPhone ? presentStudentOnTv : undefined}
             phoneControlLeading
             shareButtonClickableWhenParentDisabled={presentationMode === 'slide-interaction'}
             onOpenStudentView={effectiveOnOpenStudentView}
@@ -5556,7 +5641,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                 <div className="flex min-h-0 w-full min-w-0 flex-1 basis-0 flex-col">
                 <div
                   data-infographic-draw-pane-stage
-                  className="relative flex min-h-0 w-full flex-1 touch-none items-end justify-center"
+                  className="relative isolate flex min-h-0 w-full flex-1 touch-none items-end justify-center overflow-hidden"
                   onPointerDown={(e) => startInfographicDrawing(e)}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element -- curriculum infographic in visual fullscreen */}
@@ -5718,7 +5803,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                       <div
                         data-expanded-image-draw
                         data-infographic-draw-pane-stage
-                        className="absolute inset-0 z-[3] touch-none"
+                        className="absolute inset-0 z-[3] isolate touch-none overflow-hidden"
                         onPointerDown={(e) => startInfographicDrawing(e)}
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element -- bounds for strokes on the large slide image */}
@@ -5844,7 +5929,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
             <div
               ref={infographicFullscreenStageRef}
               data-infographic-draw-pane-stage
-              className="relative flex min-h-0 w-full flex-1 touch-none items-end justify-center overflow-hidden"
+              className="relative isolate flex min-h-0 w-full flex-1 touch-none items-end justify-center overflow-hidden"
               onPointerDown={(e) => startInfographicDrawing(e)}
             >
               {isStudentCurriculumSlide && (studentExpandedGalleryUrls?.some((url) => String(url ?? '').trim()) ?? false) ? (
@@ -6032,8 +6117,9 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
         >
         {/* Visual: GV desktop 45%; HS desktop 50%. Mobile có chiều cao thật — con absolute nếu không sẽ co về 0. */}
         <div
+          data-slide-left-pane
           className={cn(
-            'min-h-0 relative overflow-hidden shrink-0',
+            'min-h-0 relative isolate overflow-hidden shrink-0',
             fullSlide && 'hidden',
             narrowSlideLayout
               ? cn(
@@ -6047,7 +6133,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
           style={fullSlide ? { display: 'none' } : { background: visualPaneBackground }}
         >
           {!isTeacherView && studentCurriculumLeftPaneTab === 'whiteboard' ? (
-            <div className="absolute inset-0 z-30">
+            <div data-slide-whiteboard-layer className="absolute inset-0 z-40 isolate">
               <TeacherWhiteboardCanvas
                 readOnly
                 simHost={false}
@@ -6250,7 +6336,8 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
           <div
             ref={studentEmbeddedVisualViewportRef}
             className={cn(
-              'absolute inset-0',
+              'absolute inset-0 isolate',
+              !isTeacherView && studentCurriculumLeftPaneTab === 'whiteboard' && 'invisible pointer-events-none',
               narrowSlideLayout || isTeacherView
                 ? 'px-2 pb-2 pt-12 md:px-4 md:pb-4 md:pt-14 landscape:px-4 landscape:pb-4 landscape:pt-14'
                 : 'p-0',
@@ -6264,7 +6351,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                     <div
                       ref={infographicPaneStageRef}
                       data-infographic-draw-pane-stage
-                      className="relative min-h-0 w-full flex-1 touch-none overflow-hidden"
+                      className="relative isolate min-h-0 w-full flex-1 touch-none overflow-hidden"
                       onPointerDown={(e) => startInfographicDrawing(e)}
                     >
                       {isStudentCurriculumSlide && (studentExpandedGalleryUrls?.some((url) => String(url ?? '').trim()) ?? false) ? (
@@ -6425,7 +6512,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                       <div className="flex min-h-0 w-full flex-1 flex-col">
                       <div
                         data-infographic-draw-pane-stage
-                        className="relative min-h-0 w-full flex-1 touch-none"
+                        className="relative isolate min-h-0 w-full flex-1 touch-none overflow-hidden"
                         onPointerDown={(e) => startInfographicDrawing(e)}
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element -- curriculum infographic in Visual pane */}
@@ -6523,7 +6610,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                           <div className="flex min-h-0 w-full flex-1 flex-col">
                           <div
                             data-infographic-draw-pane-stage
-                            className="relative min-h-0 w-full flex-1 touch-none"
+                            className="relative isolate min-h-0 w-full flex-1 touch-none overflow-hidden"
                             onPointerDown={(e) => startInfographicDrawing(e)}
                           >
                             {/* eslint-disable-next-line @next/next/no-img-element -- curriculum infographic in Visual pane */}
@@ -6777,6 +6864,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                               : undefined
                             : undefined
                           const headerLabel = (b.header ?? '').trim()
+                          const typeHeaders = curriculumTypingIncludesHeaders(typingOpts)
                           const headerIsLeader =
                             !openedEarlier &&
                             sequentialSolutionPenBlockIndex === i &&
@@ -6798,6 +6886,8 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                                     <AnimatedCharReveal
                                       text={headerLabel}
                                       visibleCount={headerSplit.headerVisible}
+                                      liveKey={typeHeaders ? wsKey : null}
+                                      livePhase={typeHeaders ? `${wsKey}:header` : null}
                                       showCursor={mdChainLiveTyping && headerIsLeader}
                                       penWhenEmpty={mdChainLiveTyping && headerIsLeader}
                                     />
@@ -6816,6 +6906,8 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                                     tr={tr}
                                     hideQuiz
                                     visibleSegmentCount={visibleForBlock}
+                                    revealKey={typingOpts.typingOn ? wsKey : null}
+                                    headerSegments={typeHeaders ? headerSplit.headerTotal : 0}
                                     suppressTypingPenAtZero={false}
                                     allowTypingPenAtRevealStart={contentIsLeader}
                                   />
@@ -6894,10 +6986,13 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                           worksheetAnswerSegmentCount(titleText) > 0 &&
                           worksheetAnswerTypingEnabled?.[curriculumSlideTitleRevealKey(si)] !== false
                         if (!titleTyping) return titleText
+                        const titleKey = curriculumSlideTitleRevealKey(si)
                         return (
                           <AnimatedCharReveal
                             text={titleText}
-                            visibleCount={worksheetAnswerReveal?.[curriculumSlideTitleRevealKey(si)] ?? 0}
+                            visibleCount={worksheetAnswerReveal?.[titleKey] ?? 0}
+                            liveKey={titleKey}
+                            livePhase={titleKey}
                             showCursor={mdChainLiveTyping && sequentialSolutionPenBlockIndex === -1}
                             penWhenEmpty={mdChainLiveTyping && sequentialSolutionPenBlockIndex === -1}
                           />
@@ -6965,10 +7060,13 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                       worksheetAnswerSegmentCount(titleText) > 0 &&
                       worksheetAnswerTypingEnabled?.[curriculumSlideTitleRevealKey(currentIndex)] !== false
                     if (!titleTyping) return slide.title
+                    const titleKey = curriculumSlideTitleRevealKey(currentIndex)
                     return (
                       <AnimatedCharReveal
                         text={titleText}
-                        visibleCount={worksheetAnswerReveal?.[curriculumSlideTitleRevealKey(currentIndex)] ?? 0}
+                        visibleCount={worksheetAnswerReveal?.[titleKey] ?? 0}
+                        liveKey={titleKey}
+                        livePhase={titleKey}
                         showCursor={sequentialSolutionPenBlockIndex === -1}
                         penWhenEmpty={sequentialSolutionPenBlockIndex === -1}
                       />
@@ -7012,6 +7110,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                         : undefined
                       : undefined
                     const headerLabel = (b.header ?? '').trim()
+                    const typeHeaders = curriculumTypingIncludesHeaders(typingOpts)
                     const headerIsLeader =
                       sequentialSolutionPenBlockIndex === i &&
                       headerSplit.headerTotal > 0 &&
@@ -7032,6 +7131,8 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                         tr={tr}
                         hideQuiz
                         visibleSegmentCount={visibleForBlock}
+                        revealKey={typingOpts.typingOn ? wsKey : null}
+                        headerSegments={typeHeaders ? headerSplit.headerTotal : 0}
                         suppressTypingPenAtZero={false}
                         allowTypingPenAtRevealStart={contentIsLeader}
                       />
@@ -7054,6 +7155,8 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                                 <AnimatedCharReveal
                                   text={headerLabel}
                                   visibleCount={headerSplit.headerVisible}
+                                  liveKey={typeHeaders ? wsKey : null}
+                                  livePhase={typeHeaders ? `${wsKey}:header` : null}
                                   showCursor={headerIsLeader}
                                   penWhenEmpty={headerIsLeader}
                                 />
@@ -7120,14 +7223,14 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
           <button
             type="button"
             data-control="len-tivi"
-            onClick={() => { void shareStudentWindowOnExternalDisplay(window).then(setStudentDisplayShare) }}
+            onClick={presentStudentOnTv}
             className="flex h-11 shrink-0 items-center justify-center gap-1 rounded-xl bg-violet-600 px-3 text-sm font-semibold text-white"
             title={tr(
-              'Chia sẻ đúng cửa sổ học sinh lên tivi hoặc máy chiếu. Không chia sẻ cửa sổ khác.',
-              'Share only the student window to a TV or projector. No other window is shared.',
-              '只把学生窗口分享到电视或投影仪，不分享其他窗口。',
-              '生徒のウィンドウだけをテレビまたはプロジェクターに共有します。他のウィンドウは共有しません。',
-              '학생 창만 TV나 프로젝터로 공유합니다. 다른 창은 공유하지 않습니다.'
+              'Đưa giao diện học sinh lên tivi hoặc máy chiếu.',
+              'Put the student view on a TV or projector.',
+              '把学生界面投到电视或投影仪。',
+              '生徒画面をテレビかプロジェクターへ出します。',
+              '학생 화면을 TV나 프로젝터에 띄웁니다.'
             )}
           >
             <Tv className="h-4 w-4" />

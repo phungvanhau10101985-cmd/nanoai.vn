@@ -6,6 +6,7 @@ import { ContentEmbed, splitContentWithEmbeds, type EmbedType } from './content-
 import { slideMarkdownToHtml } from './slide-markdown-to-html'
 import { AnimatedCharReveal } from './animated-char-reveal'
 import { worksheetAnswerDisplaySegmentCount } from '../lib/worksheet-answer-segments'
+import { useLiveCount, useLivePhase } from '../lib/typing-reveal-bus'
 import { POINTER_PROSE_ROOT_ATTR, SLIDE_SYNC_MARKDOWN_CLASS } from './slide-sync-markdown-classes'
 import { cn } from '@/lib/utils'
 
@@ -64,6 +65,10 @@ export type WorksheetBlockContentWithEmbedsProps = {
    * Đếm segment hiển thị HS (khi `hideQuiz`) dùng `worksheetAnswerDisplaySegmentCount`.
    */
   visibleSegmentCount?: number
+  /** Key nhịp gõ của block. Có key thì chữ theo bus. */
+  revealKey?: string | null
+  /** Segment tiêu đề khối nằm trước nội dung trong cùng key. */
+  headerSegments?: number
   /**
    * Khi true và `visibleSegmentCount === 0`: không vẽ bút “đang gõ” (tránh 2 bút cùng lúc với tiêu đề slide đang Viết).
    */
@@ -89,20 +94,27 @@ export function WorksheetBlockContentWithEmbeds({
   tr,
   hideQuiz,
   visibleSegmentCount,
+  revealKey,
+  headerSegments = 0,
   suppressTypingPenAtZero = false,
   allowTypingPenAtRevealStart = true,
   lineBreaks,
 }: WorksheetBlockContentWithEmbedsProps) {
+  const liveRaw = useLiveCount(revealKey ?? null)
+  const livePhase = useLivePhase()
+  const usingLive = revealKey != null && liveRaw != null
+  const shownSegments = usingLive ? Math.max(0, liveRaw - headerSegments) : visibleSegmentCount
+  const penAtStart = usingLive ? livePhase === `${revealKey}:content` : allowTypingPenAtRevealStart
   const parts = splitContentWithEmbeds(content)
   const displaySegmentTotal = useMemo(
     () => worksheetAnswerDisplaySegmentCount(content, hideQuiz),
     [content, hideQuiz]
   )
   const showTypingPen =
-    visibleSegmentCount != null &&
+    shownSegments != null &&
     displaySegmentTotal > 0 &&
-    visibleSegmentCount < displaySegmentTotal &&
-    (visibleSegmentCount > 0 || (!suppressTypingPenAtZero && allowTypingPenAtRevealStart))
+    shownSegments < displaySegmentTotal &&
+    (shownSegments > 0 || (!suppressTypingPenAtZero && penAtStart))
 
   let consumed = 0
   let textRevealIndex = 0
@@ -122,17 +134,17 @@ export function WorksheetBlockContentWithEmbeds({
           const partLen = getTextSegmentCount(p.value)
           const breaks = p.value ? lineBreaks?.[textRevealIndex] : undefined
           if (p.value) textRevealIndex += 1
-          if (visibleSegmentCount == null && !(breaks && breaks.length > 0)) {
+          if (shownSegments == null && !(breaks && breaks.length > 0)) {
             consumed += partLen
             return <div key={i} dangerouslySetInnerHTML={{ __html: slideMarkdownToHtml(p.value) }} />
           }
           const segmentStart = consumed
-          const remaining = visibleSegmentCount == null ? partLen : visibleSegmentCount - segmentStart
+          const remaining = shownSegments == null ? partLen : shownSegments - segmentStart
           const showCount = Math.max(0, Math.min(partLen, remaining))
           consumed += partLen
           const penHere =
-            visibleSegmentCount != null &&
-            penFollowsSegment(showTypingPen, visibleSegmentCount, segmentStart, partLen)
+            shownSegments != null &&
+            penFollowsSegment(showTypingPen, shownSegments, segmentStart, partLen)
           if (!p.value && !penHere) return null
           return (
             <div key={i} className="min-w-0 max-w-full text-slate-950">
@@ -148,7 +160,7 @@ export function WorksheetBlockContentWithEmbeds({
         }
         const ep = p as { type: 'embed'; embedType: string; urlOrId: string; rawMarker: string }
         if (hideQuiz && ep.embedType === 'quiz') return null
-        if (visibleSegmentCount == null) {
+        if (shownSegments == null) {
           consumed += 1
           return (
             <div key={i} className="relative group">
@@ -165,7 +177,7 @@ export function WorksheetBlockContentWithEmbeds({
           )
         }
         const segmentStart = consumed
-        const v = visibleSegmentCount
+        const v = shownSegments ?? 0
         const showEmbed = v > segmentStart
         consumed += 1
         if (!showEmbed) {

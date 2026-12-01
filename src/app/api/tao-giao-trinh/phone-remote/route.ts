@@ -85,6 +85,8 @@ export async function GET(req: Request) {
     phoneReadyServerAt: typeof row.phoneReadyServerAt === 'number' ? row.phoneReadyServerAt : 0,
     qrWatch: typeof row.qrWatch === 'number' ? row.qrWatch : 0,
     qrWatchAt: typeof row.qrWatchAt === 'number' ? row.qrWatchAt : 0,
+    computerReady: row.computerReady === true,
+    computerReadyAt: typeof row.computerReadyAt === 'number' ? row.computerReadyAt : 0,
     ...(live ? {} : { snapshot: row.snapshot }),
   })
 }

@@ -21,7 +21,7 @@ import { PresentationControlBar } from '../components/presentation-control-bar'
 import { TeacherPhoneAutoPlayPicker } from '../components/teacher-phone-autoplay-picker'
 import { TeacherPhoneSandTimerPicker } from '../components/teacher-phone-sand-timer-picker'
 import { TeacherPhoneRemoteDialog } from '../components/teacher-phone-remote-dialog'
-import { StudentDisplayShareDialog, TeacherWorkspaceNotice, FullSlideToggleButton } from '../components/teacher-workspace-notice'
+import { StudentDisplayShareDialog, TeacherWorkspaceNotice, FullSlideToggleButton, type StudentTvNotice } from '../components/teacher-workspace-notice'
 import { ExpandedImageNav, ExpandedImageStage, expandedGalleryImageUrl, useExpandedImageSwipe } from '../components/expanded-image-nav'
 import { TeacherWhiteboardCanvas, type WhiteboardLivePointer } from '../components/teacher-whiteboard-canvas'
 import { clientPointForWhiteboardPointer, isWhiteboardWireType } from '../lib/teacher-whiteboard'
@@ -46,7 +46,7 @@ import {
   worksheetAnswerSegmentCount,
 } from '@/app/tao-giao-trinh/lib/worksheet-answer-segments'
 import { getOrCreatePresentationSyncId, getPresentationBroadcastChannelName } from '../lib/presentation-broadcast'
-import { getStudentSlideWindowConfig, isPathMatchingStudentSlideKind, moveWindowToExternalScreen, shareStudentWindowOnExternalDisplay, STUDENT_WINDOW_TO_TV, STUDENT_WINDOW_TO_TV_RESULT, studentSlideUrlWithSync, studentTvCommandIsLive } from '../lib/student-slide-window'
+import { getStudentSlideWindowConfig, isPathMatchingStudentSlideKind, onlyOneDisplayConnected, placeStudentWindowOnDisplay, shareStudentWindowOnExternalDisplay, warmDisplayPermission, STUDENT_WINDOW_TO_TV, STUDENT_WINDOW_TO_TV_RESULT, studentSlideUrlWithSync, studentTvCommandIsLive } from '../lib/student-slide-window'
 import { TEACHER_SLIDE_WINDOW_TARGET_NAME } from '@/lib/tao-giao-trinh/teacher-slide-window'
 import { QuizPopupDialog } from '../components/quiz-popup-dialog'
 import { getSlideProposalsForCurriculum, resetPersonalToOriginal, saveSlidesToCurriculum, saveUserCustomizedSlides, saveWorksheetContent } from '../actions'
@@ -1006,7 +1006,7 @@ export default function GiaoVienWorksheetPage() {
   const phoneOnIndexRef = useRef<(index: number) => void>(() => {})
   const phonePaneAppliedRef = useRef(false)
   const projectorPendingRef = useRef(false)
-  const [studentDisplayShare, setStudentDisplayShare] = useState<'shared' | 'no-display' | 'no-link' | null>(null)
+  const [studentDisplayShare, setStudentDisplayShare] = useState<StudentTvNotice | null>(null)
   const tvRequestIdRef = useRef('')
   const tvRequestTimerRef = useRef(0)
   const projectorBusyRef = useRef(false)
@@ -2481,7 +2481,7 @@ export default function GiaoVienWorksheetPage() {
     try {
       w.postMessage({ type: 'request-projector-mode' }, window.location.origin)
     } catch { /* ignore */ }
-    void moveWindowToExternalScreen(w).catch(() => {})
+    void placeStudentWindowOnDisplay(w).catch(() => {})
   }, [])
 
   const flushPendingProjector = useCallback((w: Window | null) => {
@@ -2494,6 +2494,7 @@ export default function GiaoVienWorksheetPage() {
 
   const openStudentView = useCallback(() => {
     if (typeof window === 'undefined') return
+    warmDisplayPermission()
     const sw = typeof screen !== 'undefined' ? screen.availWidth || 1920 : 1920
     const sh = typeof screen !== 'undefined' ? screen.availHeight || 1080 : 1080
     const features = `width=${sw},height=${sh},left=0,top=0,scrollbars=no,resizable=yes`
@@ -2598,15 +2599,31 @@ export default function GiaoVienWorksheetPage() {
     if (!navigated) flushPendingProjector(targetWin)
   }, [content, topic, currentIndex, curriculumId, slideMode, personalViewSubMode, hasOriginalSlides, slides, teacherTimerSeconds, teacherTimerRunning, visualFullscreenOpen, teacherExpandedCellIndex, toast, tr, worksheetId, examCode, isWorksheetSlideMode, answerRevealProgress, answerTypingEnabled, worksheetTypingEffectsGloballyEnabled, toStudentSlidePayload, presentationSyncId, studentCurriculumRemoteMode, leftPanelMode, flushPendingProjector])
 
-  const shareStudentWindowToDisplay = useCallback(async (opts?: { silent?: boolean }) => {
+  const shareStudentWindowToDisplay = useCallback(async (opts?: { silent?: boolean }): Promise<'shared' | 'no-display' | 'no-window' | 'failed'> => {
+    if (onlyOneDisplayConnected()) {
+      if (!opts?.silent) setStudentDisplayShare('no-display')
+      return 'no-display'
+    }
+    if (!opts?.silent) {
+      warmDisplayPermission()
+      setStudentDisplayShare('pending')
+    }
     let target = studentViewWindowRef.current
     if (!target || target.closed) {
       openStudentView()
       target = studentViewWindowRef.current
     }
-    const result = await shareStudentWindowOnExternalDisplay(target)
-    if (!opts?.silent) setStudentDisplayShare(result)
-    return result
+    if (!target || target.closed) {
+      if (!opts?.silent) setStudentDisplayShare('no-window')
+      return 'no-window'
+    }
+    const placed = await shareStudentWindowOnExternalDisplay(target)
+    if (placed === 'shared') {
+      try { target.focus() } catch { /* ignore */ }
+      try { target.postMessage({ type: 'request-projector-mode' }, window.location.origin) } catch { /* ignore */ }
+    }
+    if (!opts?.silent) setStudentDisplayShare(placed)
+    return placed
   }, [openStudentView])
 
   const requestStudentWindowOnTv = useCallback(() => {
@@ -2616,12 +2633,13 @@ export default function GiaoVienWorksheetPage() {
     }
     const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
     tvRequestIdRef.current = requestId
+    setStudentDisplayShare('pending')
     window.clearTimeout(tvRequestTimerRef.current)
     tvRequestTimerRef.current = window.setTimeout(() => {
       if (tvRequestIdRef.current !== requestId) return
       tvRequestIdRef.current = ''
-      setStudentDisplayShare('no-link')
-    }, 60000)
+      setStudentDisplayShare('failed')
+    }, 8000)
     phoneBoard.queueOtherTeacher({
       type: STUDENT_WINDOW_TO_TV,
       requestId,
@@ -3321,6 +3339,13 @@ export default function GiaoVienWorksheetPage() {
           result,
           sentAt: Date.now(),
         })
+      }).catch(() => {
+        phoneBoard.queueOtherTeacher({
+          type: STUDENT_WINDOW_TO_TV_RESULT,
+          requestId,
+          result: 'failed',
+          sentAt: Date.now(),
+        })
       })
       return
     }
@@ -3330,7 +3355,11 @@ export default function GiaoVienWorksheetPage() {
       if (!requestId || requestId !== tvRequestIdRef.current) return
       tvRequestIdRef.current = ''
       window.clearTimeout(tvRequestTimerRef.current)
-      setStudentDisplayShare(msg.result === 'shared' ? 'shared' : 'no-display')
+      const raw = msg.result
+      const next: StudentTvNotice = raw === 'shared' || raw === 'no-display' || raw === 'no-window' || raw === 'failed' || raw === 'no-link'
+        ? raw
+        : 'no-display'
+      setStudentDisplayShare(next)
       return
     }
     if (type === 'mouse-pos' || type === 'mouse-click') {

@@ -35,8 +35,13 @@ const WORKSHEET_JOB_LABELS: Record<string, { title: string; ok: string; fail: st
   },
   prepare_lesson_materials: {
     title: 'Giáo trình — tài liệu tiết học',
-    ok: 'Đã soạn slide của tiết. Mở tiết là có bài giảng.',
-    fail: 'Chưa soạn xong slide của tiết. Mở tiết sẽ tạo tiếp.',
+    ok: 'Đã soạn slide của tiết. Ảnh từng slide được tạo tiếp trên server.',
+    fail: 'Chưa soạn xong slide của tiết. Server sẽ soạn tiếp.',
+  },
+  lesson_slide_images: {
+    title: 'Giáo trình — ảnh slide',
+    ok: 'Đã tạo ảnh cho các slide của tiết.',
+    fail: 'Chưa tạo đủ ảnh slide của tiết. Server sẽ tạo tiếp khi còn lượt.',
   },
 }
 

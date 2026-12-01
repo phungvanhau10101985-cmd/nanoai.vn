@@ -541,7 +541,9 @@ export function PartnerImageLocalizationCard({
                   <div
                     key={job.job_id}
                     className={`rounded-lg border bg-background p-2.5 shadow-sm ${
-                      job.status === 'error'
+                      job.phase === 'ai_wait'
+                        ? 'border-amber-300'
+                        : job.status === 'error'
                         ? 'border-red-200'
                         : job.status === 'cancelled'
                           ? 'border-gray-300'
@@ -555,7 +557,9 @@ export function PartnerImageLocalizationCard({
                         <p className="truncate font-mono text-[11px] text-muted-foreground" title={job.job_id}>
                           {job.job_id}
                         </p>
-                        <p className="text-xs font-semibold capitalize">{job.status}</p>
+                        <p className={`text-xs font-semibold ${job.phase === 'ai_wait' ? '' : 'capitalize'}`}>
+                          {job.phase === 'ai_wait' ? 'Chờ gọi lại' : job.status}
+                        </p>
                       </div>
                       {terminal ? (
                         <button

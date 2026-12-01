@@ -189,10 +189,172 @@ export function TeacherPhoneRemoteDialog({
   )
 }
 
+export function ComputerLessonLinkDialog({
+  open,
+  url,
+  busy,
+  error,
+  linked,
+  onClose,
+  tr,
+}: {
+  open: boolean
+  url: string | null
+  busy: boolean
+  error: string
+  linked: boolean
+  onClose: () => void
+  tr: (vi: string, en: string, zh: string, ja: string, ko: string) => string
+}) {
+  const [copied, setCopied] = useState(false)
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    if (open) return
+    setCopied(false)
+    if (copiedTimer.current) clearTimeout(copiedTimer.current)
+  }, [open])
+
+  useEffect(() => () => {
+    if (copiedTimer.current) clearTimeout(copiedTimer.current)
+  }, [])
+
+  async function shareLink() {
+    if (!url) return
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          url,
+          title: tr('Giáo viên', 'Teacher', '教师', '教師', '교사'),
+        })
+        return
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopied(true)
+      if (copiedTimer.current) clearTimeout(copiedTimer.current)
+      copiedTimer.current = setTimeout(() => setCopied(false), 1800)
+    } catch {
+      /* trình duyệt không cho chép */
+    }
+  }
+
+  if (!open) return null
+
+  return (
+    <div className="fixed inset-0 z-[230] flex items-end justify-center bg-black/70 p-4 sm:items-center" role="dialog" aria-modal="true">
+      <div className="w-full max-w-md rounded-2xl border border-slate-600 bg-slate-900 p-4 text-slate-100 shadow-2xl">
+        <div className="mb-3 flex items-start justify-between gap-3">
+          <h2 className="text-base font-semibold leading-snug text-amber-50">
+            {linked
+              ? tr(
+                'Kết nối với máy tính thành công',
+                'Connected to the computer',
+                '已成功连接电脑',
+                'パソコンに接続しました',
+                '컴퓨터에 연결되었습니다'
+              )
+              : tr(
+                'Vui lòng mở link sau trên máy tính.',
+                'Please open the link below on a computer.',
+                '请在电脑上打开下面的链接。',
+                '下のリンクをパソコンで開いてください。',
+                '아래 링크를 컴퓨터에서 열어 주세요.'
+              )}
+          </h2>
+          <button type="button" onClick={onClose} className="rounded-lg p-1 text-slate-300 hover:bg-slate-700" aria-label={tr('Đóng', 'Close', '关闭', '閉じる', '닫기')}>
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <p className="text-sm leading-relaxed text-slate-300">
+          {linked
+            ? tr(
+              'Bấm Lên tivi trên điện thoại hoặc máy tính để đưa giao diện học sinh lên tivi hoặc máy chiếu.',
+              'Press To TV on the phone or the computer to put the student view on a TV or projector.',
+              '在手机或电脑上按投到电视，把学生界面投到电视或投影仪。',
+              'スマホかパソコンで「テレビへ」を押すと、生徒画面がテレビまたはプロジェクターに出ます。',
+              '휴대폰이나 컴퓨터에서 TV로를 누르면 학생 화면이 TV나 프로젝터에 나갑니다.'
+            )
+            : tr(
+              'Link mở giao diện giáo viên của tiết này, như khi mở trên máy tính.',
+              'The link opens this lesson in the teacher view, the same way it opens on a computer.',
+              '链接会在电脑上打开这一课时的教师界面。',
+              'リンクを開くと、この授業の教師画面がパソコンで開きます。',
+              '링크를 열면 이 차시의 교사 화면이 컴퓨터에서 열립니다.'
+            )}
+        </p>
+        {url && !linked ? (
+          <>
+            <div className="mt-4 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => { void shareLink() }}
+                className={`inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-semibold text-white ${copied ? 'bg-emerald-600' : 'bg-violet-600 hover:bg-violet-500'}`}
+              >
+                {copied ? <Check className="h-4 w-4 shrink-0" aria-hidden /> : null}
+                {copied
+                  ? tr('Đã chép', 'Copied', '已复制', 'コピー済み', '복사됨')
+                  : tr('Chia sẻ link', 'Share link', '分享链接', 'リンクを共有', '링크 공유')}
+              </button>
+              <a
+                href={phoneRemoteZaloShareUrl(url)}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-[#0068FF] px-3 text-sm font-semibold text-white hover:bg-[#0057d6]"
+                onClick={() => { void navigator.clipboard.writeText(url).catch(() => {}) }}
+              >
+                <ZaloMark />
+                {tr('Zalo', 'Zalo', 'Zalo', 'Zalo', 'Zalo')}
+              </a>
+              <a
+                href={phoneRemoteFacebookShareUrl(url)}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-[#1877F2] px-3 text-sm font-semibold text-white hover:bg-[#166fe0]"
+                onClick={() => { void navigator.clipboard.writeText(url).catch(() => {}) }}
+              >
+                <FacebookMark />
+                {tr('Facebook', 'Facebook', 'Facebook', 'Facebook', 'Facebook')}
+              </a>
+            </div>
+            <a href={url} className="mt-3 block break-all text-xs leading-relaxed text-sky-300 underline" target="_blank" rel="noreferrer">
+              {url}
+            </a>
+          </>
+        ) : null}
+        {busy && !url ? (
+          <p className="mt-3 text-sm text-slate-300">
+            {tr('Đang tạo link...', 'Creating the link...', '正在生成链接...', 'リンクを作成中...', '링크 생성 중...')}
+          </p>
+        ) : null}
+        {error ? <p className="mt-3 text-sm text-amber-200">{error}</p> : null}
+        <button
+          type="button"
+          onClick={onClose}
+          className="mt-4 inline-flex h-10 items-center rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-500"
+        >
+          {tr('Đóng', 'Close', '关闭', '閉じる', '닫기')}
+        </button>
+      </div>
+    </div>
+  )
+}
+
 function ZaloMark() {
   return (
     <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden>
       <path fill="currentColor" d="M6.4 6.2h11.2v2.2L10.7 15.4h7v2.4H6.4v-2.2l6.9-7H6.4z" />
+    </svg>
+  )
+}
+
+function FacebookMark() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden>
+      <path fill="currentColor" d="M14.5 8.5V6.8c0-.7.5-1 1.1-1H17V3.2h-1.8C12.8 3.2 12 4.6 12 6.5v2H9.8V11H12v8h2.5v-8h2.1l.4-2.5h-2.5z" />
     </svg>
   )
 }

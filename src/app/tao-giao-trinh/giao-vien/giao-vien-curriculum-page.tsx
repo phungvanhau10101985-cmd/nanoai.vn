@@ -20,8 +20,8 @@ import { SlideEditHistorySheet } from '../components/slide-edit-history-sheet'
 import { PresentationControlBar } from '../components/presentation-control-bar'
 import { TeacherPhoneSandTimerPicker } from '../components/teacher-phone-sand-timer-picker'
 import { TeacherPhoneAutoPlayPicker } from '../components/teacher-phone-autoplay-picker'
-import { TeacherPhoneRemoteDialog } from '../components/teacher-phone-remote-dialog'
-import { StudentDisplayShareDialog, TeacherWorkspaceNotice, FullSlideToggleButton } from '../components/teacher-workspace-notice'
+import { ComputerLessonLinkDialog, TeacherPhoneRemoteDialog } from '../components/teacher-phone-remote-dialog'
+import { StudentDisplayShareDialog, TeacherWorkspaceNotice, FullSlideToggleButton, type StudentTvNotice } from '../components/teacher-workspace-notice'
 import { ExpandedImageNav, ExpandedImageStage, expandedGalleryImageUrl, useExpandedImageSwipe } from '../components/expanded-image-nav'
 import { AnswerScanLaunch, scanQuestionsFromSlide } from '@/components/lop/answer-scan-launch'
 import { openDetachedTeacherSlideWindow } from '@/lib/tao-giao-trinh/teacher-slide-window'
@@ -54,7 +54,8 @@ import {
   SLIDE_SYNC_MARKDOWN_CLASS,
 } from '../components/slide-sync-markdown-classes'
 import { slideProjectionStyle } from '../lib/slide-projection-type'
-import { readPointerTextHit } from '../components/slide-pointer-text-hit'
+import { clientPointForPointerTextHit, readPointerTextHit } from '../components/slide-pointer-text-hit'
+import { revealClientPointInScroller, scrollerContaining } from '../lib/reveal-pointer-in-view'
 import { pickChainImageSlideIndex } from '../components/student-chain-image-index'
 import { bindLatestPointerFrame, VirtualMouseOverlay, type VirtualMouseController } from '../components/virtual-mouse-overlay'
 import { AnswerTypingPositionPopover } from '../components/answer-typing-position-popover'
@@ -62,16 +63,21 @@ import {
   blockTypingSegmentCount,
   curriculumSlideTitleRevealKey,
   curriculumSlideTitleTypingText,
+  curriculumTypingIncludesHeaders,
   distributeGlobalRevealAcrossSlide,
   findFirstSequentialSolutionBlockIndex,
   globalRevealedSegmentsOnSlide,
+  healSequentialReveal,
+  runTypingClockTick,
   slideSolutionSegmentsGlobalTotal,
   splitBlockTypingReveal,
   typableSolutionBlockIndices,
+  typingCursorPhase,
   worksheetAnswerSegmentCount,
 } from '@/app/tao-giao-trinh/lib/worksheet-answer-segments'
+import { typingRevealBus } from '@/app/tao-giao-trinh/lib/typing-reveal-bus'
 import { getOrCreatePresentationSyncId, getPresentationBroadcastChannelName } from '../lib/presentation-broadcast'
-import { getStudentSlideWindowConfig, isPathMatchingStudentSlideKind, moveWindowToExternalScreen, shareStudentWindowOnExternalDisplay, STUDENT_WINDOW_TO_TV, STUDENT_WINDOW_TO_TV_RESULT, studentSlideUrlWithSync, studentTvCommandIsLive } from '../lib/student-slide-window'
+import { getStudentSlideWindowConfig, isPathMatchingStudentSlideKind, onlyOneDisplayConnected, placeStudentWindowOnDisplay, shareStudentWindowOnExternalDisplay, warmDisplayPermission, STUDENT_WINDOW_TO_TV, STUDENT_WINDOW_TO_TV_RESULT, studentSlideUrlWithSync, studentTvCommandIsLive } from '../lib/student-slide-window'
 import { TEACHER_SLIDE_WINDOW_TARGET_NAME } from '@/lib/tao-giao-trinh/teacher-slide-window'
 import { QuizPopupDialog } from '../components/quiz-popup-dialog'
 import { getCurriculumById, getSlideProposalsForCurriculum, readLessonAssistantImagesAction, resetPersonalToOriginal, saveSlidesToCurriculum, saveUserCustomizedSlides, saveWorksheetContent } from '../actions'
@@ -97,12 +103,20 @@ import { useToast } from '@/hooks/use-toast'
 import { Toaster } from '@/components/ui/toaster'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { ensureCurriculumLessonSlidesPreparedAction, getCurriculumLessonMetaAction, getCurriculumSlidesByLessonCachedAction, lessonHasOpenSlideEditAction, markTeacherReviewedLessonAction, saveCurriculumLessonInfographicAction, saveReviewedLessonMarkdownAction, teacherHasReviewedLessonAction } from '../lesson-actions'
+import { getCurriculumSlidesByLessonCachedAction, lessonHasOpenSlideEditAction, markTeacherReviewedLessonAction, saveCurriculumLessonInfographicAction, saveReviewedLessonMarkdownAction, teacherHasReviewedLessonAction } from '../lesson-actions'
 import { replaceCurriculumExercise } from '@/app/tao-giao-trinh/lib/curriculum-math-check'
 import { LessonExampleReviewDialog, patchSlidesWithReviewedExercise } from './lesson-example-review-dialog'
 import { detectAppleSlideDevice, useAppleSlideShell } from '../lib/apple-slide-shell'
 
 const TEACHER_CURRICULUM_RUNTIME_CACHE_KEY = 'tao-giao-trinh:teacher-curriculum-runtime:v1'
+const TEACHER_CAST_COMPUTER_KEY = 'nano-teacher-cast-computer'
+
+/** Cùng đường điện thoại mở sau khi quét QR. */
+function teacherPhoneFollowerPath(sessionId: string): string {
+  const params = new URLSearchParams()
+  params.set('phone', sessionId)
+  return `/giao-trinh/giao-vien?${params.toString()}`
+}
 
 type VisualCell = { visualEmbed?: string; imageUrl?: string }
 type SlideItem = {
@@ -1016,6 +1030,14 @@ function isTypingHeartbeat(msg: Record<string, unknown>): boolean {
   return msg.type === 'worksheet-answer-reveal' && msg.control !== true
 }
 
+/** Điện thoại hoặc máy tính bảng đang xem slide. Máy tính bàn không vào nhánh này. */
+function isHandheldLessonScreen(): boolean {
+  if (typeof navigator === 'undefined') return false
+  const ua = navigator.userAgent || ''
+  if (/Android|iPhone|iPod|iPad|Mobile/i.test(ua)) return true
+  return (navigator.platform || '') === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1
+}
+
 /** Lệnh phiên, kể cả chuột. Bản giáo trình đầy đủ không đi đường này. */
 function sessionCommandReachesOtherTeacher(type: string): boolean {
   return type.startsWith('whiteboard-') || (
@@ -1064,6 +1086,52 @@ function readInfographicStroke(raw: unknown): InfographicDrawStroke | null {
   }
 }
 
+function teacherChainGapClientPoint(data: Record<string, unknown>): { x: number; y: number; el: HTMLElement } | null {
+  const aboveIndex = typeof data.aboveSlideIndex === 'number' ? Math.floor(data.aboveSlideIndex) : NaN
+  const belowIndex = typeof data.belowSlideIndex === 'number' ? Math.floor(data.belowSlideIndex) : NaN
+  if (!Number.isFinite(aboveIndex) || !Number.isFinite(belowIndex)) return null
+  const above = document.getElementById(`teacher-chain-slide-${aboveIndex}`)
+  const below = document.getElementById(`teacher-chain-slide-${belowIndex}`)
+  if (!(above instanceof HTMLElement) || !(below instanceof HTMLElement)) return null
+  const ar = above.getBoundingClientRect()
+  const br = below.getBoundingClientRect()
+  if (ar.height < 1 || br.height < 1) return null
+  const gapRel = typeof data.gapRelY === 'number' ? Math.max(0, Math.min(1, data.gapRelY)) : 0.5
+  const relX = typeof data.relX === 'number' ? Math.max(0, Math.min(1, data.relX)) : 0.5
+  return {
+    x: ar.left + relX * ar.width,
+    y: ar.bottom + gapRel * Math.max(0, br.top - ar.bottom),
+    el: above,
+  }
+}
+
+function teacherProseClientPoint(data: Record<string, unknown>): { x: number; y: number; el: HTMLElement } | null {
+  if (typeof data.pointerTextOffset !== 'number') return null
+  if (typeof data.pointerSlideIndex !== 'number' || typeof data.pointerBlockIndex !== 'number') return null
+  const nodes = document.querySelectorAll(
+    `[data-pointer-prose-root][data-slide-index="${data.pointerSlideIndex}"][data-block-index="${data.pointerBlockIndex}"]`
+  )
+  let proseEl: HTMLElement | null = null
+  let bestArea = 0
+  for (const node of nodes) {
+    if (!(node instanceof HTMLElement)) continue
+    const rect = node.getBoundingClientRect()
+    const area = rect.width * rect.height
+    if (area > bestArea) {
+      bestArea = area
+      proseEl = node
+    }
+  }
+  if (!proseEl) return null
+  const point = clientPointForPointerTextHit(proseEl, {
+    textOffset: data.pointerTextOffset,
+    lineRelX: typeof data.pointerLineRelX === 'number' ? data.pointerLineRelX : 0,
+    lineRelY: typeof data.pointerLineRelY === 'number' ? data.pointerLineRelY : 0.5,
+  })
+  if (!point) return null
+  return { x: point.x, y: point.y, el: proseEl }
+}
+
 function pausedKeysOnSlide(paused: Record<string, boolean>, slideIndex: number): boolean {
   const prefix = `${slideIndex}-`
   for (const [key, value] of Object.entries(paused)) {
@@ -1081,8 +1149,10 @@ export default function CurriculumViewPage() {
   const [studentGateWaiting, setStudentGateWaiting] = useState(false)
   const [studentGateSlow, setStudentGateSlow] = useState(false)
   const studentOpenAttemptRef = useRef(false)
-  /** Điện thoại đã quét QR: id phiên, không phải máy chiếu desktop. */
+  /** Điện thoại đã quét QR, hoặc vừa mở lại sau khi máy tính nhận link: cùng một vai điều khiển. */
   const phoneFollowerId = (searchParams?.get('phone') || '').trim()
+  /** Máy tính mở link từ điện thoại. Giữ giao diện giáo viên, nhận lệnh như máy vừa hiện QR. */
+  const deskLinkId = (searchParams?.get('may') || '').trim()
   /** Một tab GV = một kênh BroadcastChannel riêng — tránh hai cửa sổ HS nhận lẫn dữ liệu. */
   const [presentationSyncId] = useState(() => getOrCreatePresentationSyncId('teacher-curriculum'))
   useEffect(() => {
@@ -1252,7 +1322,9 @@ export default function CurriculumViewPage() {
   const answerTypingPausedRef = useRef<Record<string, boolean>>({})
   answerTypingPausedRef.current = answerTypingPaused
   const answerRevealProgressRef = useRef<Record<string, number>>({})
-  answerRevealProgressRef.current = answerRevealProgress
+  const typingAimRef = useRef<Record<string, number> | null>(null)
+  const typingPhaseRef = useRef('')
+  const commitRevealRef = useRef<(next: Record<string, number>, react: boolean) => void>(() => {})
   const answerTypingOnRef = useRef(answerTypingSegmentsGloballyEnabled)
   answerTypingOnRef.current = answerTypingSegmentsGloballyEnabled
   const answerVisibilityRef = useRef<Record<string, boolean>>({})
@@ -1542,12 +1614,28 @@ export default function CurriculumViewPage() {
   const studentViewWindowRef = useRef<Window | null>(null)
   /** Nút Trình chiếu HS đang chờ cửa sổ học sinh vừa mở lắng nghe tín hiệu fullscreen. */
   const projectorPendingRef = useRef(false)
-  const [studentDisplayShare, setStudentDisplayShare] = useState<'shared' | 'no-display' | 'no-link' | null>(null)
+  const [studentDisplayShare, setStudentDisplayShare] = useState<StudentTvNotice | null>(null)
+  const [computerLinkOpen, setComputerLinkOpen] = useState(false)
+  const [computerLinkUrl, setComputerLinkUrl] = useState<string | null>(null)
+  const [computerLinkBusy, setComputerLinkBusy] = useState(false)
+  const [computerLinkError, setComputerLinkError] = useState('')
+  const [computerLinked, setComputerLinked] = useState(false)
+  const [castWaitId, setCastWaitId] = useState('')
+  const [deskLinkError, setDeskLinkError] = useState('')
+  const computerLinkUrlRef = useRef<string | null>(null)
+  computerLinkUrlRef.current = computerLinkUrl
+  const computerLinkBusyRef = useRef(false)
+  const castRedirectRef = useRef(false)
+  const deskHydratedRef = useRef(false)
+  const openComputerLessonLinkRef = useRef<() => void>(() => {})
+  const applyDeskSnapshotRef = useRef<(snap: Record<string, unknown>, index: number) => boolean>(() => false)
   const tvRequestIdRef = useRef('')
   const tvRequestTimerRef = useRef(0)
   const projectorBusyRef = useRef(false)
   const flushPendingProjectorRef = useRef<(w: Window | null) => void>(() => {})
   const [studentViewOpened, setStudentViewOpened] = useState(false)
+  const studentViewOpenedRef = useRef(false)
+  studentViewOpenedRef.current = studentViewOpened
   /** Nút QR điện thoại chỉ bật sau khi giao diện học sinh tải xong. Mở cửa sổ giáo viên không bật. */
   const [studentViewerReady, setStudentViewerReady] = useState(false)
   /** Slide index trước lần đổi `currentIndex` — kế thừa trạng thái tạm dừng gõ sang slide sau. */
@@ -1598,6 +1686,8 @@ export default function CurriculumViewPage() {
   const commitWhiteboardRef = useRef<(next: WhiteboardState) => void>(() => {})
   const applySharedWhiteboardRef = useRef<(raw: unknown) => void>(() => {})
   const chainProgrammaticScrollUntilRef = useRef(0)
+  /** Chuột từ máy khác vừa kéo khung nhìn. Lệnh cuộn chuỗi không kéo ngược trong lúc đó. */
+  const remotePointerScrollUntilRef = useRef(0)
   /** Máy này vừa cuộn bằng tay. Lệnh cuộn từ máy khác không kéo ngược trong lúc đó. */
   const localChainScrollHostUntilRef = useRef(0)
   const visualAutoFillBlockedRef = useRef<Record<number, { visualInput1?: boolean; visualInput2?: boolean; visualInput3?: boolean; visualInput4?: boolean }>>({})
@@ -1720,6 +1810,7 @@ export default function CurriculumViewPage() {
     const pane = teacherSlideContentPaneRef.current
     if (!pane || !data || data.gesture !== true) return
     if (Date.now() < localChainScrollHostUntilRef.current) return
+    if (Date.now() < remotePointerScrollUntilRef.current) return
     if (data.anchor === 'start') {
       if (Math.abs(pane.scrollTop) <= 1) return
       chainProgrammaticScrollUntilRef.current = Date.now() + 500
@@ -2088,7 +2179,8 @@ export default function CurriculumViewPage() {
     if (typeof window === 'undefined') return
     if (runtimeHydratedRef.current) return
     const phoneInUrl = new URLSearchParams(window.location.search).get('phone')
-    if (phoneFollowerId || phoneInUrl) {
+    const deskInUrl = new URLSearchParams(window.location.search).get('may')
+    if (phoneFollowerId || phoneInUrl || deskInUrl) {
       runtimeHydratedRef.current = true
       return
     }
@@ -2499,7 +2591,11 @@ export default function CurriculumViewPage() {
   }, [])
 
   useEffect(() => {
-    if (phoneFollowerId) inkDriveRef.current = false
+    if (!phoneFollowerId) return
+    inkDriveRef.current = false
+    timerHostRef.current = false
+    figureSimHostRef.current = false
+    setFigureSimHost(false)
   }, [phoneFollowerId])
 
   useEffect(() => {
@@ -3427,7 +3523,7 @@ export default function CurriculumViewPage() {
     }
 
     if (!phoneFollowerIdRef.current || typingClaimedRef.current) {
-      setAnswerRevealProgress({})
+      commitRevealRef.current({}, true)
     }
     if (carryPause) {
       const s = sl[currentIndex]
@@ -3456,53 +3552,100 @@ export default function CurriculumViewPage() {
   }, [currentIndex, worksheetId, curriculumId])
 
 
-  /** Tăng segment hiển thị cho HS (GV màn hình đồng bộ tiến độ gõ) */
+  commitRevealRef.current = (next, react) => {
+    const index = currentIndexRef.current
+    const slide = slidesRef.current[index]
+    const opts = {
+      worksheetPresentation: !!worksheetId,
+      hasCurriculumSegmentTyping: !!curriculumId,
+      numberedTitle: !worksheetId && studentCurriculumRemoteMode === 'markdown-all',
+      typingEnabled: answerTypingEnabledRef.current,
+      typingPaused: answerTypingPausedRef.current,
+      answerVisibility: answerVisibilityRef.current,
+      activeBlockIndex: worksheetId ? undefined : activeBlockIndexRef.current,
+    }
+    const healed = healSequentialReveal(next, slide, index, opts)
+    answerRevealProgressRef.current = healed
+    typingPhaseRef.current = typingCursorPhase(slide, index, healed, opts)
+    typingRevealBus.publish(healed, typingPhaseRef.current)
+    if (react) setAnswerRevealProgress(healed)
+  }
+
   useEffect(() => {
-    if (!worksheetId && !curriculumId) return
+    if (answerRevealProgress === answerRevealProgressRef.current) return
+    commitRevealRef.current(answerRevealProgress, false)
+  }, [answerRevealProgress])
+
+  /** Giáo trình: gõ theo khung hình, chỉ vẽ ô chữ đang gõ. Phiếu giữ nhịp cũ. */
+  useEffect(() => {
+    if (worksheetId || !curriculumId) return
+    let raf = 0
+    let acc = 0
+    let last = performance.now()
+    let lastBeat = 0
+    const loop = (now: number) => {
+      raf = requestAnimationFrame(loop)
+      if (document.hidden) {
+        last = now
+        acc = 0
+        return
+      }
+      const speed = Math.max(15, answerTypingSpeedMsRef.current)
+      acc += now - last
+      last = now
+      let budget = 0
+      while (acc >= speed && budget < 2) {
+        acc -= speed
+        budget += 1
+      }
+      if (acc > speed * 2) acc = speed * 2
+      const index = currentIndexRef.current
+      const slide = slidesRef.current[index]
+      if (!slide || budget === 0) return
+      const opts = {
+        worksheetPresentation: false as const,
+        hasCurriculumSegmentTyping: true,
+        numberedTitle: studentCurriculumRemoteMode === 'markdown-all',
+        typingEnabled: answerTypingEnabledRef.current,
+        typingPaused: answerTypingPausedRef.current,
+        answerVisibility: answerVisibilityRef.current,
+        activeBlockIndex: activeBlockIndexRef.current,
+      }
+      const beforePhase = typingPhaseRef.current
+      const aim = typingDriverRef.current ? null : typingAimRef.current
+      const next = runTypingClockTick(answerRevealProgressRef.current, aim, slide, index, opts, budget)
+      if (next !== answerRevealProgressRef.current) {
+        commitRevealRef.current(next, false)
+        if (typingPhaseRef.current !== beforePhase) setAnswerRevealProgress(answerRevealProgressRef.current)
+      }
+      const linked = studentViewOpenedRef.current || !!phoneFollowerIdRef.current || !!phoneSessionIdRef.current
+      if (linked && typingDriverRef.current && typingPhaseRef.current && now - lastBeat >= 280) {
+        lastBeat = now
+        publishSessionCommandRef.current(buildTypingMessage(false))
+      }
+    }
+    raf = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(raf)
+  }, [worksheetId, curriculumId, studentCurriculumRemoteMode, buildTypingMessage])
+
+  /** Phiếu bài tập trên cùng trang: giữ nhịp setInterval cũ. */
+  useEffect(() => {
+    if (!worksheetId) return
     const ms = Math.max(15, answerTypingSpeedMs)
     const id = window.setInterval(() => {
       setAnswerRevealProgress((prev) => {
-        const slide = slides[currentIndex]
-        if (!slide) return prev
-
+        const slide = slidesRef.current[currentIndexRef.current]
+        if (!slide?.blocks?.length) return prev
         const next = { ...prev }
-
-        if (!worksheetId && curriculumId) {
-          const numberedTitle = studentCurriculumRemoteMode === 'markdown-all'
-          const titleText = curriculumSlideTitleTypingText(currentIndex, slide.title ?? '', numberedTitle)
-          const titleTotal = worksheetAnswerSegmentCount(titleText)
-          if (titleTotal > 0) {
-            const titleKey = curriculumSlideTitleRevealKey(currentIndex)
-            if (answerTypingPaused[titleKey] === true) return prev
-            if (answerVisibility[titleKey] !== false && answerTypingEnabled[titleKey] !== false) {
-              const tCur = next[titleKey] ?? 0
-              if (tCur < titleTotal) {
-                next[titleKey] = tCur + 1
-                return next
-              }
-            }
-          }
-        }
-
-        if (!slide.blocks?.length) return prev
-
-        // Một tick chỉ +1 segment cho **một** block: tiêu đề khối rồi nội dung, trên xuống.
-        const typingOpts = {
-          worksheetPresentation: !!worksheetId,
-          hasCurriculumSegmentTyping: !!curriculumId,
-        }
+        const typingOpts = { worksheetPresentation: true, hasCurriculumSegmentTyping: !!curriculumId }
         let targetBi = -1
         for (let bi = 0; bi < slide.blocks.length; bi++) {
-          if (!worksheetId && bi > activeBlockIndexRef.current) break
-          if (!worksheetId && bi < activeBlockIndexRef.current) continue
           const b = slide.blocks[bi]
-          const shouldTypeBySegments = worksheetId ? Boolean((b as { isAnswer?: boolean }).isAnswer) : !!curriculumId
-          if (!shouldTypeBySegments) continue
-          const key = `${currentIndex}-${bi}`
-          if (answerVisibility[key] === false) continue
-          if (answerTypingPaused[key] === true) break
-          const typingOn = answerTypingEnabled[key] !== false
-          if (!typingOn) continue
+          if (!Boolean((b as { isAnswer?: boolean }).isAnswer)) continue
+          const key = `${currentIndexRef.current}-${bi}`
+          if (answerVisibilityRef.current[key] === false) continue
+          if (answerTypingPausedRef.current[key] === true) break
+          if (answerTypingEnabledRef.current[key] === false) continue
           const total = blockTypingSegmentCount(b, typingOpts)
           const cur = next[key] ?? 0
           if (cur < total) {
@@ -3511,14 +3654,13 @@ export default function CurriculumViewPage() {
           }
         }
         if (targetBi < 0) return prev
-        const tKey = `${currentIndex}-${targetBi}`
-        const tCur = next[tKey] ?? 0
-        next[tKey] = tCur + 1
+        const tKey = `${currentIndexRef.current}-${targetBi}`
+        next[tKey] = (next[tKey] ?? 0) + 1
         return next
       })
     }, ms)
     return () => window.clearInterval(id)
-  }, [worksheetId, curriculumId, answerTypingSpeedMs, currentIndex, slides, answerVisibility, answerTypingEnabled, answerTypingPaused, studentCurriculumRemoteMode])
+  }, [worksheetId, curriculumId, answerTypingSpeedMs])
 
   /** Nhịp gõ chạy local trên mọi máy. Mạng chỉ gửi hiệu chỉnh ~280ms và lệnh bấm (tạm dừng / bật tắt). */
   useEffect(() => {
@@ -3683,7 +3825,8 @@ export default function CurriculumViewPage() {
       if (leaving) {
         const total = blockTypingSegmentCount(leaving, { worksheetPresentation: false, hasCurriculumSegmentTyping: true })
         const key = `${fromIndex}-${fromBlock}`
-        setAnswerRevealProgress((prev) => ((prev[key] ?? 0) >= total ? prev : { ...prev, [key]: total }))
+        const prev = answerRevealProgressRef.current
+        if ((prev[key] ?? 0) < total) commitRevealRef.current({ ...prev, [key]: total }, true)
       }
     }
     slideFollowHoldRef.current = { index: stepped.index, until: Date.now() + 900 }
@@ -4485,56 +4628,37 @@ export default function CurriculumViewPage() {
   }, [worksheetId, curriculumId, activeLessonNo, slides.length, lessonSlidesPending])
 
   useEffect(() => {
-    if (worksheetId || phoneFollowerId || !curriculumId || slides.length === 0 || lessonSlidesPending) return
+    if (worksheetId || !curriculumId || slides.length === 0 || lessonSlidesPending) return
+    const lessonNo = activeLessonNo && activeLessonNo > 0 ? activeLessonNo : 0
+    if (!lessonNo) return
     let cancel = false
-    const currentLesson = activeLessonNo && activeLessonNo > 0 ? activeLessonNo : 1
-    void (async () => {
-      const meta = await getCurriculumLessonMetaAction(curriculumId, 'shared')
-      if (cancel || !meta || !('success' in meta) || !meta.success) return
-      const count = Math.max(0, Math.floor(Number(meta.lessonCount) || 0))
-      for (let lessonNo = 1; lessonNo <= count; lessonNo += 1) {
-        if (cancel) return
-        if (lessonNo === currentLesson) continue
-        await ensureCurriculumLessonSlidesPreparedAction(curriculumId, lessonNo)
-        if (cancel) return
-        const loaded = await getCurriculumSlidesByLessonCachedAction(curriculumId, 'shared', lessonNo)
-        if (!loaded?.success || !Array.isArray(loaded.slides)) continue
-        for (let slideIndex = 0; slideIndex < loaded.slides.length; slideIndex += 1) {
-          if (cancel) return
-          const slide = loaded.slides[slideIndex] as { title?: string; content?: string; blocks?: Array<{ header?: string; content?: string }>; assistantImage?: { imageUrl?: string } }
-          if (String(slide?.assistantImage?.imageUrl ?? '').trim()) continue
-          const parts: string[] = []
-          if (slide?.title?.trim()) parts.push(slide.title.trim())
-          for (const block of slide?.blocks ?? []) {
-            const header = String(block.header ?? '').trim()
-            const content = String(block.content ?? '').trim()
-            if (header || content) parts.push([header, content].filter(Boolean).join('\n'))
-          }
-          if (slide?.content?.trim()) parts.push(slide.content.trim())
-          const lessonText = parts.join('\n\n').trim()
-          if (lessonText.length < 40) continue
-          await fetch('/api/curriculum-slide-infographic', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'same-origin',
-            body: JSON.stringify({
-              curriculumId,
-              topic: slide.title || `Slide ${slideIndex + 1}`,
-              lessonText,
-              outputLocale: getWebLocaleFromCookie(),
-              scope: 'slide',
-              lessonNo,
-              slideIndex,
-              regenerate: false,
-              imageEngine: 'gpt',
-              gptQuality: 'medium',
-            }),
-          }).catch(() => null)
-        }
-      }
-    })()
-    return () => { cancel = true }
-  }, [worksheetId, phoneFollowerId, curriculumId, activeLessonNo, slides.length, lessonSlidesPending])
+    const pull = () => {
+      const missing = slidesRef.current.some(
+        (slide) => slide.teacherNotes !== 'pending-lesson-slides' && !String(slide.assistantImage?.imageUrl ?? '').trim()
+      )
+      if (!missing) return
+      void readLessonAssistantImagesAction(curriculumId, 'shared', lessonNo).then((saved) => {
+        if (cancel || !saved || !('success' in saved) || !saved.success || !Array.isArray(saved.images)) return
+        const current = slidesRef.current
+        let changed = false
+        const next = current.map((slide, index) => {
+          const incoming = saved.images[index]
+          if (!incoming?.imageUrl || String(slide.assistantImage?.imageUrl ?? '').trim()) return slide
+          changed = true
+          return { ...slide, assistantImage: incoming }
+        })
+        if (!changed) return
+        slidesRef.current = next
+        setSlides(next)
+      })
+    }
+    pull()
+    const timer = window.setInterval(pull, 8000)
+    return () => {
+      cancel = true
+      window.clearInterval(timer)
+    }
+  }, [worksheetId, curriculumId, activeLessonNo, slides.length, lessonSlidesPending])
 
   const openTeacherWhiteboard = useCallback(() => {
     setLeftPanelMode('whiteboard')
@@ -6113,7 +6237,7 @@ export default function CurriculumViewPage() {
     try {
       w.postMessage({ type: 'request-projector-mode' }, window.location.origin)
     } catch { /* ignore */ }
-    void moveWindowToExternalScreen(w).catch(() => {})
+    void placeStudentWindowOnDisplay(w).catch(() => {})
   }, [])
 
   const flushPendingProjector = useCallback((w: Window | null) => {
@@ -6126,6 +6250,7 @@ export default function CurriculumViewPage() {
 
   const openStudentViewNow = useCallback(() => {
     if (typeof window === 'undefined') return null
+    warmDisplayPermission()
     const sw = typeof screen !== 'undefined' ? screen.availWidth || 1920 : 1920
     const sh = typeof screen !== 'undefined' ? screen.availHeight || 1080 : 1080
     const features = `width=${sw},height=${sh},left=0,top=0,scrollbars=no,resizable=yes`
@@ -6222,33 +6347,54 @@ export default function CurriculumViewPage() {
     return targetWin
   }, [sendCurriculumDataToStudent, content, topic, currentIndex, curriculumId, slideMode, personalViewSubMode, hasOriginalSlides, slides, teacherTimerSeconds, teacherTimerRunning, visualFullscreenOpen, teacherExpandedCellIndex, infographicFullscreenOpen, toast, tr, worksheetId, answerRevealProgress, answerTypingEnabled, toStudentSlidePayload, presentationSyncId, studentCurriculumRemoteMode, activeVisualInfographic, lessonInfographic, leftPanelMode, infographicDrawStrokesBySlide, compactSlidesForStudentWire, flushPendingProjector])
 
-  const shareStudentWindowToDisplay = useCallback(async (opts?: { silent?: boolean }) => {
+  const shareStudentWindowToDisplay = useCallback(async (opts?: { silent?: boolean }): Promise<'shared' | 'no-display' | 'no-window' | 'failed'> => {
+    if (onlyOneDisplayConnected()) {
+      if (!opts?.silent) setStudentDisplayShare('no-display')
+      return 'no-display'
+    }
+    if (!opts?.silent) {
+      warmDisplayPermission()
+      setStudentDisplayShare('pending')
+    }
     let target = studentViewWindowRef.current
     if (!target || target.closed) target = openStudentViewNow()
-    const result = await shareStudentWindowOnExternalDisplay(target)
-    if (!opts?.silent) setStudentDisplayShare(result)
-    return result
+    if (!target || target.closed) {
+      if (!opts?.silent) setStudentDisplayShare('no-window')
+      return 'no-window'
+    }
+    const placed = await shareStudentWindowOnExternalDisplay(target)
+    if (placed === 'shared') {
+      try { target.focus() } catch { /* ignore */ }
+      try { target.postMessage({ type: 'request-projector-mode' }, window.location.origin) } catch { /* ignore */ }
+    }
+    if (!opts?.silent) setStudentDisplayShare(placed)
+    return placed
   }, [openStudentViewNow])
 
   const requestStudentWindowOnTv = useCallback(() => {
+    if (deskLinkId) {
+      void shareStudentWindowToDisplay()
+      return
+    }
     if (!phoneFollowerId) {
-      setStudentDisplayShare('no-link')
+      openComputerLessonLinkRef.current()
       return
     }
     const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
     tvRequestIdRef.current = requestId
+    setStudentDisplayShare('pending')
     window.clearTimeout(tvRequestTimerRef.current)
     tvRequestTimerRef.current = window.setTimeout(() => {
       if (tvRequestIdRef.current !== requestId) return
       tvRequestIdRef.current = ''
-      setStudentDisplayShare('no-link')
-    }, 60000)
+      setStudentDisplayShare('failed')
+    }, 8000)
     queueOtherTeacher({
       type: STUDENT_WINDOW_TO_TV,
       requestId,
       sentAt: Date.now(),
     })
-  }, [phoneFollowerId, queueOtherTeacher])
+  }, [deskLinkId, phoneFollowerId, queueOtherTeacher, shareStudentWindowToDisplay])
 
   useEffect(() => () => { window.clearTimeout(tvRequestTimerRef.current) }, [])
 
@@ -7780,6 +7926,81 @@ export default function CurriculumViewPage() {
     setWhiteboardLinkReady(true)
   }
 
+  applyDeskSnapshotRef.current = (snap, index) => {
+    if (snap.whiteboard) applySharedWhiteboardRef.current(snap.whiteboard)
+    markWhiteboardLinkReady()
+    const sl = Array.isArray(snap.slides) ? (snap.slides as SlideItem[]) : []
+    const sanitized = withoutAutoAddedReviewSlides(sl.map((s) => normalizeSlideVisualInputs(s)))
+    const incomingContent = typeof snap.content === 'string' ? snap.content : ''
+    if (!incomingContent.trim() && sanitized.length === 0) return false
+    setContent(incomingContent)
+    setTopic(typeof snap.topic === 'string' ? snap.topic : '')
+    if (typeof snap.curriculumId === 'string') setCurriculumId(snap.curriculumId)
+    setActiveLessonNo(Number.isFinite(Number(snap.lessonNo)) ? Math.max(1, Math.floor(Number(snap.lessonNo))) : null)
+    if (typeof snap.subjectId === 'string' && snap.subjectId.trim()) setLessonSubjectId(snap.subjectId.trim())
+    if (typeof snap.gradeLevelId === 'string' && snap.gradeLevelId.trim()) setLessonGradeLevelId(snap.gradeLevelId.trim())
+    const mode = snap.slideMode === 'personal' || snap.slideMode === 'shared' || snap.slideMode === 'original' ? snap.slideMode : null
+    setSlideMode(mode)
+    setPersonalViewSubMode(snap.personalViewSubMode === 'original' ? 'original' : 'current')
+    setHasOriginalSlides(Boolean(snap.hasOriginalSlides))
+    const ci = snap.curriculumInfographic
+    if (ci && typeof ci === 'object' && typeof (ci as SlideInfographic).imageUrl === 'string') {
+      setCurriculumInfographic(ci as SlideInfographic)
+    }
+    const li = snap.lessonInfographic
+    if (li && typeof li === 'object' && typeof (li as SlideInfographic).imageUrl === 'string') {
+      setLessonInfographic(li as SlideInfographic)
+    }
+    if (snap.studentCurriculumRightMode === 'markdown-all' || snap.studentCurriculumRightMode === 'single-slide') {
+      setStudentCurriculumRemoteMode('markdown-all')
+    }
+    if (isInfographicSourceView(snap.infographicSourceView)) {
+      manualInfographicPinRef.current = snap.infographicSourceView === 'slide' ? null : Math.max(0, Math.floor(index) || 0)
+      keepInfographicPinRef.current = snap.infographicSourceView !== 'slide'
+      layoutPaneRef.current = true
+      setInfographicSourceView(snap.infographicSourceView)
+    }
+    setSlideTitles(sanitized.map((s) => s?.title ?? ''))
+    setSlides(sanitized)
+    slidesRef.current = sanitized
+    hasHydratedFromCurriculumRef.current = true
+    const max = Math.max(0, sanitized.length - 1)
+    const idx = Math.max(0, Math.min(Math.floor(index) || 0, max))
+    setCurrentIndex(idx)
+    if (
+      snap.leftPanelMode === 'curriculum' ||
+      snap.leftPanelMode === 'slide' ||
+      snap.leftPanelMode === 'visual' ||
+      snap.leftPanelMode === 'infographic' ||
+      snap.leftPanelMode === 'whiteboard'
+    ) {
+      layoutPaneRef.current = true
+      setLeftPanelMode(snap.leftPanelMode)
+    }
+    if (typeof snap.fullSlide === 'boolean') {
+      fullSlideRef.current = snap.fullSlide
+      setFullSlide(snap.fullSlide)
+    }
+    if (typeof snap.remoteAutoPlay === 'boolean') setRemoteAutoPlay(snap.remoteAutoPlay)
+    if (typeof snap.remoteAutoPlayIntervalMs === 'number' && snap.remoteAutoPlayIntervalMs >= 1000) {
+      setRemoteAutoPlayIntervalMs(snap.remoteAutoPlayIntervalMs)
+    }
+    if (typeof snap.answerTypingSegmentsGloballyEnabled === 'boolean') {
+      setAnswerTypingSegmentsGloballyEnabled(snap.answerTypingSegmentsGloballyEnabled)
+    }
+    const snapReveal = asNumberRecord(snap.answerRevealProgress)
+    if (snapReveal) setAnswerRevealProgress(snapReveal)
+    const snapPaused = asBoolRecord(snap.answerTypingPaused)
+    if (snapPaused) setAnswerTypingPaused(snapPaused)
+    const snapVisible = asBoolRecord(snap.answerVisibility)
+    if (snapVisible) setAnswerVisibility(snapVisible)
+    if (typeof snap.answerTypingSpeedMs === 'number' && snap.answerTypingSpeedMs >= 15 && snap.answerTypingSpeedMs <= 180) {
+      setAnswerTypingSpeedMs(snap.answerTypingSpeedMs)
+    }
+    typingHydratedRef.current = true
+    return true
+  }
+
   phoneSnapshotRef.current = () => ({
     content,
     topic,
@@ -7826,6 +8047,7 @@ export default function CurriculumViewPage() {
       return
     }
     let point: { x: number; y: number } | null = null
+    let anchorEl: HTMLElement | null = null
     if (msg.whiteboard === true) {
       point = clientPointForWhiteboardPointer(
         {
@@ -7842,16 +8064,28 @@ export default function CurriculumViewPage() {
       const rect = el?.getBoundingClientRect()
       if (rect && rect.width > 0 && rect.height > 0) {
         point = { x: rect.left + msg.relX * rect.width, y: rect.top + msg.relY * rect.height }
+        if (!msg.syncAnchor.startsWith('student-mode-') && !msg.syncAnchor.startsWith('ctrl-')) anchorEl = el
       }
     } else if (msg.quizPopup === true && typeof msg.relX === 'number' && typeof msg.relY === 'number') {
       const el = document.querySelector('[data-quiz-popup]') as HTMLElement | null
       const rect = el?.getBoundingClientRect()
       if (rect) point = { x: rect.right - msg.relX, y: rect.top + msg.relY }
     } else if (msg.slideContentPane === true && typeof msg.relX === 'number' && typeof msg.relY === 'number') {
-      const el = teacherSlideContentLayoutRef.current ?? teacherSlideContentPaneRef.current
-      const rect = el?.getBoundingClientRect()
-      if (rect && rect.width > 0 && rect.height > 0) {
-        point = { x: rect.left + msg.relX * rect.width, y: rect.top + msg.relY * rect.height }
+      const gap = msg.chainGap === true ? teacherChainGapClientPoint(msg) : null
+      const prose = gap ? null : teacherProseClientPoint(msg)
+      if (gap) {
+        point = { x: gap.x, y: gap.y }
+        anchorEl = gap.el
+      } else if (prose) {
+        point = { x: prose.x, y: prose.y }
+        anchorEl = prose.el
+      } else {
+        const el = teacherSlideContentLayoutRef.current ?? teacherSlideContentPaneRef.current
+        const rect = el?.getBoundingClientRect()
+        if (rect && rect.width > 0 && rect.height > 0) {
+          point = { x: rect.left + msg.relX * rect.width, y: rect.top + msg.relY * rect.height }
+          if (el && el !== teacherSlideContentPaneRef.current) anchorEl = el
+        }
       }
     } else if (
       msg.visualFrame === true &&
@@ -7883,6 +8117,18 @@ export default function CurriculumViewPage() {
       point = { x: msg.x * (window.innerWidth || 1), y: msg.y * (window.innerHeight || 1) }
     }
     if (!point) return
+    const scroller = scrollerContaining(anchorEl, [
+      teacherSlideContentPaneRef.current,
+      teacherLeftColumnScrollRef.current,
+    ])
+    if (scroller) {
+      const prevProgrammatic = chainProgrammaticScrollUntilRef.current
+      chainProgrammaticScrollUntilRef.current = Math.max(prevProgrammatic, Date.now() + 450)
+      const revealed = revealClientPointInScroller(scroller, point.x, point.y)
+      if (revealed.scrolled) remotePointerScrollUntilRef.current = Date.now() + 450
+      else chainProgrammaticScrollUntilRef.current = prevProgrammatic
+      point = { x: revealed.x, y: revealed.y }
+    }
     if (click) {
       studentMouseRef.current?.moveTo(point.x, point.y, { snap: true })
       studentMouseRef.current?.pulseClick(point.x, point.y)
@@ -7928,6 +8174,13 @@ export default function CurriculumViewPage() {
           result,
           sentAt: Date.now(),
         })
+      }).catch(() => {
+        queueOtherTeacherRef.current({
+          type: STUDENT_WINDOW_TO_TV_RESULT,
+          requestId,
+          result: 'failed',
+          sentAt: Date.now(),
+        })
       })
       return
     }
@@ -7937,7 +8190,11 @@ export default function CurriculumViewPage() {
       if (!requestId || requestId !== tvRequestIdRef.current) return
       tvRequestIdRef.current = ''
       window.clearTimeout(tvRequestTimerRef.current)
-      setStudentDisplayShare(msg.result === 'shared' ? 'shared' : 'no-display')
+      const raw = msg.result
+      const next: StudentTvNotice = raw === 'shared' || raw === 'no-display' || raw === 'no-window' || raw === 'failed' || raw === 'no-link'
+        ? raw
+        : 'no-display'
+      setStudentDisplayShare(next)
       return
     }
     if (type === 'chain-pane-scroll') {
@@ -7975,7 +8232,13 @@ export default function CurriculumViewPage() {
       }
       const reveal = asNumberRecord(msg.worksheetAnswerReveal)
       if (reveal && (msg.control === true || !pausedKeysOnSlide(answerTypingPausedRef.current, currentIndexRef.current))) {
-        setAnswerRevealProgress((prev) => mergeTypingReveal(prev, reveal, exact))
+        if (exact) {
+          const merged = mergeTypingReveal(answerRevealProgressRef.current, reveal, true)
+          typingAimRef.current = merged
+          commitRevealRef.current(merged, true)
+        } else if (!typingDriverRef.current) {
+          typingAimRef.current = reveal
+        }
       }
       relayStudent()
       return
@@ -8263,8 +8526,9 @@ export default function CurriculumViewPage() {
   }, [phoneSessionId, phoneFollowerId, phoneRemoteOpen, sendToStudentView])
 
   useEffect(() => {
-    if (phoneFollowerId || typeof window === 'undefined') return
+    if (phoneFollowerId || deskLinkId || typeof window === 'undefined') return
     try {
+      if (window.sessionStorage.getItem(TEACHER_CAST_COMPUTER_KEY)) return
       const raw = window.sessionStorage.getItem('nano-teacher-phone-remote')
       if (!raw) return
       const saved = JSON.parse(raw) as { id?: string; loginUrl?: string }
@@ -8275,7 +8539,7 @@ export default function CurriculumViewPage() {
     } catch {
       /* bỏ bản nhớ hỏng */
     }
-  }, [phoneFollowerId])
+  }, [phoneFollowerId, deskLinkId])
 
   useEffect(() => {
     if (phoneFollowerId || typeof window === 'undefined' || !phoneSessionId) return
@@ -8293,6 +8557,14 @@ export default function CurriculumViewPage() {
     if (phoneFollowerId) return
     const onAsk = (data: { type?: string } | null) => {
       if (data?.type !== 'student-request-phone-remote') return
+      if (deskLinkId && phoneSessionIdRef.current) {
+        sendToStudentViewRef.current({
+          type: 'phone-remote-bind',
+          id: phoneSessionIdRef.current,
+          phoneReady: phoneLinkReadyRef.current,
+        })
+        return
+      }
       if (phoneSessionIdRef.current && phoneLoginUrlRef.current) {
         sendToStudentViewRef.current({
           type: 'phone-remote-login',
@@ -8317,7 +8589,7 @@ export default function CurriculumViewPage() {
       window.removeEventListener('message', onMsg)
       channel?.close()
     }
-  }, [phoneFollowerId, presentationSyncId])
+  }, [phoneFollowerId, deskLinkId, presentationSyncId])
 
   useEffect(() => {
     if (studentPhoneAsk === 0 || !phoneSessionId || !phoneLoginUrl || phoneFollowerId) return
@@ -8325,7 +8597,7 @@ export default function CurriculumViewPage() {
   }, [studentPhoneAsk, phoneSessionId, phoneLoginUrl, phoneFollowerId, sendToStudentView])
 
   useEffect(() => {
-    if ((!phoneRemoteOpen && studentPhoneAsk === 0) || phoneLoginUrl || phoneFollowerId) return
+    if (deskLinkId || (!phoneRemoteOpen && studentPhoneAsk === 0) || phoneLoginUrl || phoneFollowerId) return
     let cancel = false
     setPhoneRemoteBusy(true)
     setPhoneRemoteError('')
@@ -8362,7 +8634,7 @@ export default function CurriculumViewPage() {
       }
     })()
     return () => { cancel = true }
-  }, [phoneRemoteOpen, studentPhoneAsk, phoneLoginUrl, phoneFollowerId, tr])
+  }, [deskLinkId, phoneRemoteOpen, studentPhoneAsk, phoneLoginUrl, phoneFollowerId, tr])
 
   useEffect(() => {
     if (!phoneSessionId || phoneFollowerId) return
@@ -8464,6 +8736,7 @@ export default function CurriculumViewPage() {
 
   useEffect(() => {
     if (phoneFollowerId) return
+    if (deskLinkId && !deskHydratedRef.current) return
     const id = phoneSessionId || phoneFollowerId
     if (!id) return
     if (applyingSharedRef.current) {
@@ -8498,7 +8771,7 @@ export default function CurriculumViewPage() {
       }).catch(() => { /* lần sau */ })
     }, 500)
     return () => window.clearTimeout(handle)
-  }, [phoneSessionId, phoneFollowerId, slides, content, studentCurriculumRemoteMode, leftPanelMode, infographicSourceView, currentIndex, remoteAutoPlay, remoteAutoPlayIntervalMs])
+  }, [deskLinkId, phoneSessionId, phoneFollowerId, slides, content, studentCurriculumRemoteMode, leftPanelMode, infographicSourceView, currentIndex, remoteAutoPlay, remoteAutoPlayIntervalMs])
 
   useEffect(() => {
     if (phoneFollowerId || !phoneSessionId) return
@@ -8873,6 +9146,309 @@ export default function CurriculumViewPage() {
     return () => window.clearTimeout(timer)
   }, [studentGateWaiting, studentViewerReady])
 
+  useEffect(() => {
+    if (phoneFollowerId || deskLinkId || typeof window === 'undefined') return
+    try {
+      const raw = window.sessionStorage.getItem(TEACHER_CAST_COMPUTER_KEY)
+      if (!raw) return
+      const saved = JSON.parse(raw) as { id?: string; loginUrl?: string; linked?: boolean }
+      if (typeof saved.id !== 'string' || !/^[A-Za-z0-9_-]{6,40}$/.test(saved.id)) return
+      if (saved.linked) {
+        window.location.replace(teacherPhoneFollowerPath(saved.id))
+        return
+      }
+      setCastWaitId(saved.id)
+      if (typeof saved.loginUrl === 'string' && saved.loginUrl.includes('/giao-trinh/may-tinh?k=')) {
+        void phoneOpenableUrl(saved.loginUrl).then((url) => {
+          if (!url) return
+          computerLinkUrlRef.current = url
+          setComputerLinkUrl(url)
+        })
+      }
+    } catch {
+      /* bỏ bản nhớ hỏng */
+    }
+  }, [phoneFollowerId, deskLinkId])
+
+  const openComputerLessonLink = useCallback(() => {
+    setComputerLinkOpen(true)
+    if (computerLinkUrlRef.current || computerLinkBusyRef.current) return
+    computerLinkBusyRef.current = true
+    setComputerLinkBusy(true)
+    setComputerLinkError('')
+    try { window.sessionStorage.removeItem('nano-teacher-phone-remote') } catch { /* bỏ bản máy tính cũ */ }
+    setPhoneSessionId(null)
+    void (async () => {
+      try {
+        const res = await fetch('/api/giao-trinh/phone-remote', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ snapshot: phoneSnapshotRef.current(), index: currentIndexRef.current }),
+        })
+        const data = await res.json().catch(() => null)
+        if (!res.ok || !data?.ok || typeof data.id !== 'string' || typeof data.secret !== 'string') {
+          const tooBig = res.status === 413 || data?.error === 'too_large'
+          setComputerLinkError(res.status === 401
+            ? tr('Đăng nhập tài khoản giáo viên rồi tạo link.', 'Sign in as the teacher, then create the link.', '请先登录教师账号再生成链接。', '教師アカウントでログインしてからリンクを作成してください。', '교사 계정으로 로그인한 뒤 링크를 만드세요.')
+            : tooBig
+              ? tr('Bài này lớn quá, chưa tạo được link.', 'This lesson is too large to make a link.', '这一课太大，还不能生成链接。', 'この授業は大きすぎてリンクを作れません。', '이 수업이 너무 커서 링크를 만들지 못합니다.')
+              : tr('Không tạo được link.', 'Could not create the link.', '无法生成链接。', 'リンクを作成できません。', '링크를 만들지 못했습니다.'))
+          return
+        }
+        const loginUrl = await phoneOpenableUrl(`/giao-trinh/may-tinh?k=${data.id}.${data.secret}`)
+        if (!loginUrl) {
+          setComputerLinkError(tr('Không tạo được link.', 'Could not create the link.', '无法生成链接。', 'リンクを作成できません。', '링크를 만들지 못했습니다.'))
+          return
+        }
+        seenRevisionRef.current = 1
+        seenGenRef.current = 1
+        computerLinkUrlRef.current = loginUrl
+        setCastWaitId(data.id)
+        setComputerLinkUrl(loginUrl)
+        try {
+          window.sessionStorage.setItem(TEACHER_CAST_COMPUTER_KEY, JSON.stringify({ id: data.id, loginUrl, linked: false }))
+        } catch {
+          /* tab không lưu được */
+        }
+      } catch {
+        setComputerLinkError(tr('Không tạo được link.', 'Could not create the link.', '无法生成链接。', 'リンクを作成できません。', '링크를 만들지 못했습니다.'))
+      } finally {
+        computerLinkBusyRef.current = false
+        setComputerLinkBusy(false)
+      }
+    })()
+  }, [tr])
+  openComputerLessonLinkRef.current = openComputerLessonLink
+
+  useEffect(() => {
+    if (!castWaitId || phoneFollowerId || deskLinkId) return
+    const handle = window.setTimeout(() => {
+      void (async () => {
+        const snap = phoneSnapshotRef.current()
+        const hasLesson = (typeof snap.content === 'string' && snap.content.trim().length > 0)
+          || (Array.isArray(snap.slides) && snap.slides.length > 0)
+        if (!hasLesson) return
+        if (seenRevisionRef.current === 0) {
+          const live = await fetch(`/api/giao-trinh/phone-remote?id=${encodeURIComponent(castWaitId)}&live=1`, { credentials: 'same-origin', cache: 'no-store' }).catch(() => null)
+          const meta = await live?.json().catch(() => null)
+          if (meta?.ok) {
+            if (typeof meta.revision === 'number') seenRevisionRef.current = meta.revision
+            if (seenGenRef.current === 0 && typeof meta.indexGen === 'number') seenGenRef.current = meta.indexGen
+          }
+        }
+        const res = await fetch('/api/giao-trinh/phone-remote', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            id: castWaitId,
+            snapshot: phoneSnapshotRef.current(),
+            index: currentIndexRef.current,
+            seenRevision: seenRevisionRef.current,
+            seenGen: seenGenRef.current,
+          }),
+        }).catch(() => null)
+        const data = await res?.json().catch(() => null)
+        if (!data?.ok) return
+        if (typeof data.revision === 'number') seenRevisionRef.current = data.revision
+        if (typeof data.indexGen === 'number') seenGenRef.current = Math.max(seenGenRef.current, data.indexGen)
+      })()
+    }, 400)
+    return () => window.clearTimeout(handle)
+  }, [castWaitId, phoneFollowerId, deskLinkId, slides, content, currentIndex, studentCurriculumRemoteMode, leftPanelMode, infographicSourceView, remoteAutoPlay, remoteAutoPlayIntervalMs])
+
+  useEffect(() => {
+    if (!castWaitId || phoneFollowerId || deskLinkId) return
+    let stop = false
+    const tick = async () => {
+      try {
+        const res = await fetch(`/api/giao-trinh/phone-remote?id=${encodeURIComponent(castWaitId)}&live=1`, { credentials: 'same-origin', cache: 'no-store' })
+        if (!res.ok || stop) return
+        const data = await res.json().catch(() => null)
+        if (!data?.ok || stop) return
+        if (seenRevisionRef.current === 0 && typeof data.revision === 'number') seenRevisionRef.current = data.revision
+        if (seenGenRef.current === 0 && typeof data.indexGen === 'number') seenGenRef.current = data.indexGen
+        if (data.computerReady !== true || castRedirectRef.current) return
+        castRedirectRef.current = true
+        stop = true
+        setComputerLinked(true)
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          const live = await fetch(`/api/giao-trinh/phone-remote?id=${encodeURIComponent(castWaitId)}&live=1`, {
+            credentials: 'same-origin',
+            cache: 'no-store',
+          }).catch(() => null)
+          const meta = await live?.json().catch(() => null)
+          if (meta?.ok) {
+            if (typeof meta.revision === 'number') seenRevisionRef.current = meta.revision
+            if (typeof meta.indexGen === 'number') seenGenRef.current = meta.indexGen
+          }
+          const saved = await fetch('/api/giao-trinh/phone-remote', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            credentials: 'same-origin',
+            keepalive: true,
+            body: JSON.stringify({
+              id: castWaitId,
+              snapshot: phoneSnapshotRef.current(),
+              index: currentIndexRef.current,
+              seenRevision: seenRevisionRef.current,
+              seenGen: seenGenRef.current,
+            }),
+          }).catch(() => null)
+          const body = await saved?.json().catch(() => null)
+          if (body?.ok) break
+        }
+        try {
+          const raw = window.sessionStorage.getItem(TEACHER_CAST_COMPUTER_KEY)
+          const saved = raw ? JSON.parse(raw) as { loginUrl?: string } : {}
+          window.sessionStorage.setItem(TEACHER_CAST_COMPUTER_KEY, JSON.stringify({
+            id: castWaitId,
+            loginUrl: typeof saved.loginUrl === 'string' ? saved.loginUrl : computerLinkUrlRef.current ?? '',
+            linked: true,
+            toast: true,
+          }))
+        } catch {
+          /* tab không lưu được */
+        }
+        window.location.replace(teacherPhoneFollowerPath(castWaitId))
+      } catch {
+        /* lần sau */
+      }
+    }
+    void tick()
+    const id = window.setInterval(() => { void tick() }, 700)
+    return () => {
+      stop = true
+      window.clearInterval(id)
+    }
+  }, [castWaitId, phoneFollowerId, deskLinkId])
+
+  useEffect(() => {
+    if (!phoneFollowerId || typeof window === 'undefined') return
+    try {
+      const raw = window.sessionStorage.getItem(TEACHER_CAST_COMPUTER_KEY)
+      if (!raw) return
+      const saved = JSON.parse(raw) as { id?: string; toast?: boolean; loginUrl?: string; linked?: boolean }
+      if (saved.toast !== true || saved.id !== phoneFollowerId) return
+      window.sessionStorage.setItem(TEACHER_CAST_COMPUTER_KEY, JSON.stringify({ ...saved, toast: false }))
+      toast({
+        title: tr(
+          'Kết nối với máy tính thành công',
+          'Connected to the computer',
+          '已成功连接电脑',
+          'パソコンに接続しました',
+          '컴퓨터에 연결되었습니다'
+        ),
+      })
+    } catch {
+      /* bỏ bản nhớ hỏng */
+    }
+  }, [phoneFollowerId, toast, tr])
+
+  useEffect(() => {
+    if (!deskLinkId || phoneFollowerId) return
+    if (deskHydratedRef.current) return
+    let cancel = false
+    void (async () => {
+      try {
+        const res = await fetch(`/api/giao-trinh/phone-remote?id=${encodeURIComponent(deskLinkId)}`, {
+          credentials: 'same-origin',
+          cache: 'no-store',
+        })
+        if (!res.ok || cancel) {
+          if (!cancel) {
+            setDeskLinkError(tr(
+              'Link không còn hiệu lực. Tạo link mới trên điện thoại.',
+              'This link is no longer valid. Create a new one on the phone.',
+              '链接已失效。请在手机上重新生成。',
+              'このリンクは無効です。スマホで新しいリンクを作ってください。',
+              '이 링크는 더 이상 유효하지 않습니다. 휴대폰에서 새 링크를 만드세요.'
+            ))
+          }
+          return
+        }
+        const data = await res.json().catch(() => null)
+        if (cancel || !data?.ok || !data.snapshot || typeof data.snapshot !== 'object') {
+          if (!cancel) {
+            setDeskLinkError(tr(
+              'Link không còn hiệu lực. Tạo link mới trên điện thoại.',
+              'This link is no longer valid. Create a new one on the phone.',
+              '链接已失效。请在手机上重新生成。',
+              'このリンクは無効です。スマホで新しいリンクを作ってください。',
+              '이 링크는 더 이상 유효하지 않습니다. 휴대폰에서 새 링크를 만드세요.'
+            ))
+          }
+          return
+        }
+        const snap = data.snapshot as Record<string, unknown>
+        const fromSnap = Number(snap.currentIndex)
+        const fromRow = Number(data.index)
+        const index = Number.isFinite(fromSnap) ? fromSnap : (Number.isFinite(fromRow) ? fromRow : 0)
+        if (!applyDeskSnapshotRef.current(snap, index)) {
+          if (!cancel) {
+            setDeskLinkError(tr(
+              'Link không còn hiệu lực. Tạo link mới trên điện thoại.',
+              'This link is no longer valid. Create a new one on the phone.',
+              '链接已失效。请在手机上重新生成。',
+              'このリンクは無効です。スマホで新しいリンクを作ってください。',
+              '이 링크는 더 이상 유효하지 않습니다. 휴대폰에서 새 링크를 만드세요.'
+            ))
+          }
+          return
+        }
+        if (typeof data.revision === 'number') seenRevisionRef.current = data.revision
+        if (typeof data.indexGen === 'number') seenGenRef.current = data.indexGen
+        if (typeof data.whiteboardGen === 'number') seenWhiteboardGenRef.current = data.whiteboardGen
+        await fetch('/api/giao-trinh/phone-remote', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ id: deskLinkId, computerReady: true }),
+        }).catch(() => { /* điện thoại hỏi lại */ })
+        if (cancel) return
+        deskHydratedRef.current = true
+        setPhoneSessionId(deskLinkId)
+      } catch {
+        if (!cancel) {
+          setDeskLinkError(tr(
+            'Chưa mở được tiết trên máy tính. Mở lại link.',
+            'The lesson did not open on the computer. Open the link again.',
+            '电脑上还没打开这一课。请重新打开链接。',
+            'パソコンで授業を開けませんでした。リンクを開き直してください。',
+            '컴퓨터에서 수업을 열지 못했습니다. 링크를 다시 여세요.'
+          ))
+        }
+      }
+    })()
+    return () => { cancel = true }
+  }, [deskLinkId, phoneFollowerId, tr])
+
+  useEffect(() => {
+    if (!deskLinkId || !phoneSessionId || phoneFollowerId || phoneLinkReady) return
+    let stop = false
+    const tick = async () => {
+      try {
+        const res = await fetch(`/api/giao-trinh/phone-remote?id=${encodeURIComponent(deskLinkId)}&live=1`, {
+          credentials: 'same-origin',
+          cache: 'no-store',
+        })
+        if (!res.ok || stop) return
+        const data = await res.json().catch(() => null)
+        if (!data?.ok || data.phoneReady !== true || stop) return
+        setPhoneLinkReady(true)
+      } catch {
+        /* lần sau */
+      }
+    }
+    void tick()
+    const id = window.setInterval(() => { void tick() }, 400)
+    return () => {
+      stop = true
+      window.clearInterval(id)
+    }
+  }, [deskLinkId, phoneSessionId, phoneFollowerId, phoneLinkReady])
+
   const quizPopupSlideIndex = quizFocusSlideIndex ?? currentIndex
 
   return (
@@ -9041,7 +9617,10 @@ export default function CurriculumViewPage() {
           nextDisabled={beatAtEnd}
           onOpenStudentView={!phoneFollowerId && slides.length > 0 ? openStudentView : undefined}
           onPhoneControl={!phoneFollowerId && studentViewerReady ? () => setPhoneRemoteOpen(true) : undefined}
-          onShareStudentDisplay={() => { void shareStudentWindowToDisplay() }}
+          onShareStudentDisplay={() => {
+            if (isHandheldLessonScreen()) requestStudentWindowOnTv()
+            else void shareStudentWindowToDisplay()
+          }}
           hideIndex
           hideInsert
           hideTeacherLeftButtons
@@ -9229,6 +9808,8 @@ export default function CurriculumViewPage() {
           <div className="text-center space-y-4 md:space-y-6 max-w-sm px-2">
             {phoneFollowerId ? (
               <p className="text-slate-400 text-sm">{phoneRemoteError || tr('Đang mở bảng điều khiển trên điện thoại...', 'Opening the phone remote...', '正在打开手机操控...', 'スマホ操作を開いています...', '휴대폰 조작 화면을 여는 중...')}</p>
+            ) : deskLinkId ? (
+              <p className="text-slate-300 text-sm">{deskLinkError || tr('Đang mở tiết trên máy tính...', 'Opening this lesson on the computer...', '正在电脑上打开这一课...', 'パソコンでこの授業を開いています...', '컴퓨터에서 이 수업을 여는 중...')}</p>
             ) : worksheetLoading ? (
               <p className="text-slate-400 text-sm">{tr('Đang tải phiếu bài tập...', 'Loading worksheet...', '正在加载练习...', 'ワークシートを読み込み中...', '워크시트 로딩 중...')}</p>
             ) : worksheetId ? (
@@ -10346,6 +10927,8 @@ export default function CurriculumViewPage() {
                               <AnimatedCharReveal
                                 text={titleText}
                                 visibleCount={preview ?? revealed}
+                                liveKey={preview == null && !worksheetId ? titleK : null}
+                                livePhase={preview == null && !worksheetId ? titleK : null}
                                 showCursor={sequentialSolutionLeaderBlockIndex === -1}
                                 penWhenEmpty={sequentialSolutionLeaderBlockIndex === -1}
                                 pendingClassName="text-amber-200/40"
@@ -10375,6 +10958,9 @@ export default function CurriculumViewPage() {
                                 hasCurriculumSegmentTyping: !!curriculumId,
                                 typingOn: showSolutionTypingToolbar && answerTypingEnabled[blockKey] !== false,
                               }
+                              const typeHeaders = curriculumTypingIncludesHeaders(headerTypingOpts)
+                              const previewingBlock = answerRevealJumpPopoverSlideIndex === currentIndex && !!answerRevealJumpPreviewByBlock
+                              const liveBlock = !worksheetId && !previewingBlock && !chainOpenedBeat && headerTypingOpts.typingOn
                               const headerSplit = splitBlockTypingReveal(
                                 b,
                                 chainOpenedBeat
@@ -10426,6 +11012,8 @@ export default function CurriculumViewPage() {
                                             <AnimatedCharReveal
                                               text={headerLabel}
                                               visibleCount={headerSplit.headerVisible}
+                                              liveKey={liveBlock && typeHeaders ? blockKey : null}
+                                              livePhase={liveBlock && typeHeaders ? `${blockKey}:header` : null}
                                               showCursor={headerIsLeader}
                                               penWhenEmpty={headerIsLeader}
                                               pendingClassName="text-amber-200/40"
@@ -10442,6 +11030,8 @@ export default function CurriculumViewPage() {
                                                 <AnimatedCharReveal
                                                   text={headerLabel}
                                                   visibleCount={headerSplit.headerVisible}
+                                                  liveKey={liveBlock && typeHeaders ? blockKey : null}
+                                                  livePhase={liveBlock && typeHeaders ? `${blockKey}:header` : null}
                                                   showCursor={headerIsLeader}
                                                   penWhenEmpty={headerIsLeader}
                                                   pendingClassName="text-amber-200/40"
@@ -10500,6 +11090,8 @@ export default function CurriculumViewPage() {
                                           typingEnabled={answerTypingEnabled[`${currentIndex}-${i}`] !== false}
                                           typingPaused={answerVisibility[`${currentIndex}-${i}`] === false || answerTypingPaused[`${currentIndex}-${i}`] === true}
                                           revealedSegments={headerSplit.contentVisible}
+                                          revealKey={liveBlock ? blockKey : null}
+                                          headerSegments={typeHeaders ? headerSplit.headerTotal : 0}
                                           isSequentialTypingLeader={contentIsLeader}
                                           revealPreviewSegments={
                                             answerRevealJumpPopoverSlideIndex === currentIndex && answerRevealJumpPreviewByBlock
@@ -10873,11 +11465,11 @@ export default function CurriculumViewPage() {
             onClick={requestStudentWindowOnTv}
             className="flex h-11 min-w-0 shrink items-center justify-center gap-1 rounded-xl bg-violet-600 px-2.5 text-sm font-semibold text-white"
             title={tr(
-              'Bảo máy tính đưa cửa sổ học sinh lên tivi. Điện thoại chỉ báo kết nối được hay không.',
-              'Ask the computer to put the student window on the TV. The phone only shows whether it connected.',
-              '让电脑把学生窗口投到电视。手机只显示是否连接成功。',
-              'パソコンに生徒画面をテレビへ出すよう頼む。スマホは接続できたかだけ表示します。',
-              '컴퓨터가 학생 창을 TV에 띄우게 합니다. 휴대폰은 연결 여부만 보여 줍니다.'
+              'Chưa nối máy tính thì mở link giáo viên của tiết này trên máy tính. Đã nối thì đưa giao diện học sinh lên tivi hoặc máy chiếu.',
+              'Before the computer is connected, open this lesson’s teacher link on the computer. After that, put the student view on a TV or projector.',
+              '电脑未连接时，请在电脑上打开这一课时的教师链接。连接后把学生界面投到电视或投影仪。',
+              'パソコン未接続のときは、この授業の教師リンクをパソコンで開きます。接続後は生徒画面をテレビかプロジェクターへ出します。',
+              '컴퓨터가 연결되기 전에는 이 차시의 교사 링크를 컴퓨터에서 엽니다. 연결되면 학생 화면을 TV나 프로젝터에 띄웁니다.'
             )}
           >
             <Tv className="h-4 w-4 shrink-0" />
@@ -11318,9 +11910,9 @@ export default function CurriculumViewPage() {
             answerRevealJumpOpts,
             curriculumSlideTitleTypingText(si, slideRow?.title ?? '', numberedTitle)
           )
-          const nextReveal = { ...answerRevealProgress, ...distributed }
-          setAnswerRevealProgress(nextReveal)
-          publishTypingState(true, { reveal: nextReveal })
+          const nextReveal = { ...answerRevealProgressRef.current, ...distributed }
+          commitRevealRef.current(nextReveal, true)
+          publishTypingState(true, { reveal: answerRevealProgressRef.current })
         }}
         tr={tr}
       />
@@ -11328,6 +11920,15 @@ export default function CurriculumViewPage() {
       <StudentDisplayShareDialog
         result={studentDisplayShare}
         onClose={() => setStudentDisplayShare(null)}
+        tr={tr}
+      />
+      <ComputerLessonLinkDialog
+        open={computerLinkOpen}
+        url={computerLinkUrl}
+        busy={computerLinkBusy}
+        error={computerLinkError}
+        linked={computerLinked}
+        onClose={() => setComputerLinkOpen(false)}
         tr={tr}
       />
       <TeacherWorkspaceNotice

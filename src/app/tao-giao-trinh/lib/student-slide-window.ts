@@ -70,6 +70,8 @@ type ScreenDetailsScreen = {
   availWidth: number
   availHeight: number
   isPrimary?: boolean
+  /** false = tivi, máy chiếu hoặc màn rời. true = màn gắn trong máy. */
+  isInternal?: boolean
   label?: string
 }
 type ScreenDetailsLike = {
@@ -80,6 +82,119 @@ type NavigatorWithScreenDetails = Navigator & {
   getScreenDetails?: () => Promise<ScreenDetailsLike>
 }
 
+const SCREEN_DETAILS_MS = 1200
+
+type ScreenBox = {
+  availLeft: number
+  availTop: number
+  availWidth: number
+  availHeight: number
+}
+
+/** Xin quyền màn hình trong lần bấm. Lần sau điện thoại bảo đưa lên tivi thì máy tính di chuyển được ngay. */
+export function warmDisplayPermission(): void {
+  if (typeof navigator === 'undefined') return
+  const nav = navigator as NavigatorWithScreenDetails
+  if (typeof nav.getScreenDetails !== 'function') return
+  try {
+    void nav.getScreenDetails().catch(() => {})
+  } catch {
+    /* trình duyệt không cho hỏi lúc này */
+  }
+}
+
+function readScreenDetails(timeoutMs = SCREEN_DETAILS_MS): Promise<ScreenDetailsLike | null> {
+  if (typeof navigator === 'undefined') return Promise.resolve(null)
+  const nav = navigator as NavigatorWithScreenDetails
+  if (typeof nav.getScreenDetails !== 'function') return Promise.resolve(null)
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(() => resolve(null), timeoutMs)
+    nav.getScreenDetails!()
+      .then((details) => {
+        window.clearTimeout(timer)
+        resolve(details ?? null)
+      })
+      .catch(() => {
+        window.clearTimeout(timer)
+        resolve(null)
+      })
+  })
+}
+
+function screenIsExtended(): boolean | undefined {
+  if (typeof screen === 'undefined') return undefined
+  const value = (screen as Screen & { isExtended?: boolean }).isExtended
+  return typeof value === 'boolean' ? value : undefined
+}
+
+/** Windows/macOS chỉ báo một màn hình: chưa cắm tivi/máy chiếu, hoặc đang để Nhân bản. */
+export function onlyOneDisplayConnected(): boolean {
+  return screenIsExtended() === false
+}
+
+function currentScreenBox(): ScreenBox | null {
+  if (typeof screen === 'undefined') return null
+  const box = screen as Screen & { availLeft?: number; availTop?: number }
+  const availWidth = box.availWidth || box.width || 0
+  const availHeight = box.availHeight || box.height || 0
+  if (availWidth < 200 || availHeight < 200) return null
+  return {
+    availLeft: box.availLeft ?? 0,
+    availTop: box.availTop ?? 0,
+    availWidth,
+    availHeight,
+  }
+}
+
+function placeWindowOnBox(target: Window, box: ScreenBox): boolean {
+  try {
+    target.focus()
+    target.moveTo(box.availLeft, box.availTop)
+    target.resizeTo(Math.floor(box.availWidth), Math.floor(box.availHeight))
+    return true
+  } catch {
+    return false
+  }
+}
+
+function sameScreen(a: ScreenBox, b: ScreenBox): boolean {
+  return a.availLeft === b.availLeft
+    && a.availTop === b.availTop
+    && a.availWidth === b.availWidth
+    && a.availHeight === b.availHeight
+}
+
+/** Màn hình không phải màn đang bấm. Ưu tiên màn rời (isInternal === false): tivi hoặc máy chiếu. */
+function externalScreen(details: ScreenDetailsLike): ScreenDetailsScreen | null {
+  if (!details || !Array.isArray(details.screens) || details.screens.length < 2 || !details.currentScreen) return null
+  const current = details.currentScreen
+  const others = details.screens.filter((s) => !sameScreen(s, current))
+  const wired = others.find((s) => s.isInternal === false)
+  if (wired) return wired
+  if (current.isInternal === false) return current
+  return others[0] ?? null
+}
+
+/**
+ * Đưa cửa sổ học sinh lên màn hình ngoài nếu có.
+ * Không có màn hình thứ hai thì phủ kín màn hình đang chiếu, để máy chiếu nhân bản vẫn thấy giao diện học sinh.
+ */
+export async function placeStudentWindowOnDisplay(target: Window | null): Promise<'external' | 'current' | 'none'> {
+  if (!target || target.closed) return 'none'
+  const current = currentScreenBox()
+  const filled = current ? placeWindowOnBox(target, current) : false
+  const details = await readScreenDetails()
+  const external = details ? externalScreen(details) : null
+  if (external && placeWindowOnBox(target, external)) return 'external'
+  if (filled) return 'current'
+  try {
+    target.focus()
+    return 'current'
+  } catch {
+    return 'none'
+  }
+}
+
 /**
  * Tự đẩy một cửa sổ học sinh sang màn hình khác (máy chiếu/extend) nếu trình duyệt hỗ trợ Window Management API.
  * Trả về `true` nếu đã di chuyển thành công, `false` nếu không hỗ trợ hoặc chỉ có 1 màn hình.
@@ -87,32 +202,11 @@ type NavigatorWithScreenDetails = Navigator & {
  * - Lần đầu sẽ xin quyền "Xem thông tin màn hình" (chỉ 1 lần).
  */
 export async function moveWindowToExternalScreen(target: Window | null): Promise<boolean> {
-  if (!target || target.closed || typeof navigator === 'undefined') return false
-  const nav = navigator as NavigatorWithScreenDetails
-  if (typeof nav.getScreenDetails !== 'function') return false
-  let details: ScreenDetailsLike | null = null
-  try {
-    details = await nav.getScreenDetails()
-  } catch {
-    return false
-  }
-  if (!details || !Array.isArray(details.screens) || details.screens.length < 2) return false
-  const current = details.currentScreen
-  const external = details.screens.find(
-    (s) =>
-      s.availLeft !== current.availLeft ||
-      s.availTop !== current.availTop ||
-      s.availWidth !== current.availWidth ||
-      s.availHeight !== current.availHeight
-  )
+  if (!target || target.closed) return false
+  const details = await readScreenDetails()
+  const external = details ? externalScreen(details) : null
   if (!external) return false
-  try {
-    target.moveTo(external.availLeft, external.availTop)
-    target.resizeTo(external.availWidth, external.availHeight)
-    return true
-  } catch {
-    return false
-  }
+  return placeWindowOnBox(target, external)
 }
 
 type AirPlayVideo = HTMLVideoElement & {
@@ -184,42 +278,45 @@ function shareStudentViaAirPlay(target: Window): Promise<'shared' | 'no-display'
 
 /** Có tivi hoặc máy chiếu (màn hình thứ hai) hay không. Không mở hộp chọn cửa sổ. */
 export async function hasExternalDisplay(): Promise<boolean> {
-  const extended = (typeof screen !== 'undefined' ? (screen as Screen & { isExtended?: boolean }).isExtended : undefined)
-  if (extended === false) return false
-  const nav = navigator as NavigatorWithScreenDetails
-  if (typeof nav.getScreenDetails !== 'function') return false
+  if (onlyOneDisplayConnected()) return false
+  const details = await readScreenDetails()
+  return Boolean(details && externalScreen(details))
+}
+
+function requestStudentFullscreen(target: Window): Promise<boolean> {
   try {
-    const details = await nav.getScreenDetails()
-    return Array.isArray(details?.screens) && details.screens.length >= 2
+    const root = target.document.documentElement
+    const reqFs =
+      root.requestFullscreen ??
+      (root as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> }).webkitRequestFullscreen
+    if (!reqFs) return Promise.resolve(false)
+    const pending = reqFs.call(root) as Promise<void> | undefined
+    if (!pending) return Promise.resolve(false)
+    return pending.then(() => true).catch(() => false)
   } catch {
-    return false
+    return Promise.resolve(false)
   }
 }
+
+const SCREEN_DETAILS_SHARE_MS = 20_000
 
 /**
  * Đưa đúng cửa sổ học sinh sang tivi hoặc máy chiếu.
- * Không dùng hộp chọn màn hình, nên không chia sẻ cửa sổ giáo viên hay cửa sổ khác.
+ * Chỉ báo đã đưa khi hệ điều hành thấy màn hình thứ hai và cửa sổ đã sang màn đó.
+ * Phủ kín màn laptop hoặc bật fullscreen trên màn đang dùng không tính là đã lên tivi.
  */
-export function shareStudentWindowOnExternalDisplay(target: Window | null): Promise<'shared' | 'no-display'> {
+export function shareStudentWindowOnExternalDisplay(target: Window | null): Promise<'shared' | 'no-display' | 'failed'> {
   if (!target || target.closed) return Promise.resolve('no-display')
   if (isIosDevice()) return shareStudentViaAirPlay(target)
-  return shareStudentWindowOnDesktopDisplay(target)
-}
-
-async function shareStudentWindowOnDesktopDisplay(target: Window): Promise<'shared' | 'no-display'> {
-  if (!(await hasExternalDisplay())) return 'no-display'
-  const moved = await moveWindowToExternalScreen(target)
-  if (!moved) return 'no-display'
-  if (target === window) {
-    try {
-      const root = document.documentElement
-      const reqFs =
-        root.requestFullscreen ??
-        (root as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> }).webkitRequestFullscreen
-      await reqFs?.call(root)
-    } catch {
-      /* cửa sổ đã nằm trên màn hình ngoài dù trình duyệt chưa cho toàn màn hình */
-    }
-  }
-  return 'shared'
+  if (onlyOneDisplayConnected()) return Promise.resolve('no-display')
+  const nav = typeof navigator === 'undefined' ? null : navigator as NavigatorWithScreenDetails
+  if (!nav || typeof nav.getScreenDetails !== 'function') return Promise.resolve('no-display')
+  warmDisplayPermission()
+  return readScreenDetails(SCREEN_DETAILS_SHARE_MS).then((details) => {
+    const external = details ? externalScreen(details) : null
+    if (!external) return screenIsExtended() === true ? 'failed' : 'no-display'
+    if (!placeWindowOnBox(target, external)) return 'failed'
+    void requestStudentFullscreen(target)
+    return 'shared'
+  })
 }

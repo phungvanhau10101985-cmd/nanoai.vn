@@ -22,7 +22,20 @@ export async function claimNextWorksheetJobPg(): Promise<WorksheetJobClaimRowPg 
       `with picked as (
          select id from public.worksheet_jobs
          where status = 'pending'
-         order by created_at asc
+         order by
+           case
+             when type = 'lesson_slide_images' and coalesce(params->>'followSlides', '') = '1' then 0
+             when type in (
+               'parse_sgk_extract',
+               'solve_sgk_essays',
+               'step_by_step_quiz',
+               'step_by_step_essay'
+             ) then 0
+             when type = 'prepare_lesson_materials' then 1
+             when type = 'seed_question_bank' then 2
+             else 3
+           end,
+           created_at asc
          for update skip locked
          limit 1
        )

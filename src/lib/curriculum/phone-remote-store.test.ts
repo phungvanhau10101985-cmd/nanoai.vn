@@ -19,6 +19,7 @@ import {
   pullPhoneRemoteCommands,
   pushPhoneRemoteCommands,
   readPhoneRemoteForUser,
+  computerTeacherReturnPath,
   phoneTeacherReturnPath,
   redeemPhoneRemoteLogin,
   splitPhoneLoginKey,
@@ -199,6 +200,20 @@ describe('phone remote login key', () => {
       phoneTeacherReturnPath({ phoneSurface: 'exam', examCode: 'de01' }, created.id),
       `/giao-trinh/giao-vien?phone=${created.id}&examCode=DE01`,
     )
+    assert.equal(computerTeacherReturnPath(redeemed?.snapshot, created.id), `/giao-trinh/giao-vien?may=${created.id}`)
+    assert.equal(
+      computerTeacherReturnPath({ phoneSurface: 'worksheet', worksheetId: 'ws_1' }, created.id),
+      `/giao-trinh/giao-vien?may=${created.id}&worksheetId=ws_1`,
+    )
+    const desk = await updatePhoneRemoteFromDesktop({ id: created.id, userId, computerReady: true })
+    assert.ok(desk)
+    const linked = await readPhoneRemoteForUser(created.id, userId)
+    const linkedAt = linked?.computerReadyAt || 0
+    assert.equal(linked?.computerReady, true)
+    assert.ok(linkedAt > 0)
+    await updatePhoneRemoteFromDesktop({ id: created.id, userId, computerReady: true })
+    const linkedAgain = await readPhoneRemoteForUser(created.id, userId)
+    assert.equal(linkedAgain?.computerReadyAt, linkedAt)
     assert.equal(await redeemPhoneRemoteLogin(`${created.id}.wrong-secret-value-here`), null)
     const pushed = await pushPhoneRemoteCommands({
       id: created.id,

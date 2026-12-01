@@ -35,17 +35,33 @@ export function FullSlideToggleButton({
   )
 }
 
+export type StudentTvNotice = 'pending' | 'shared' | 'no-display' | 'no-link' | 'no-window' | 'failed'
+
 export function StudentDisplayShareDialog({
   result,
   onClose,
   tr,
 }: {
-  result: 'shared' | 'no-display' | 'no-link' | null
+  result: StudentTvNotice | null
   onClose: () => void
   tr: Tr
 }) {
-  const title = result === 'shared'
-    ? tr('Đã chia sẻ thành công', 'Shared successfully', '已成功分享', '共有しました', '공유했습니다')
+  const title = result === 'pending'
+    ? tr(
+      'Đang đưa màn học sinh lên tivi…',
+      'Putting the student view on the TV…',
+      '正在把学生界面投到电视…',
+      '生徒画面をテレビに出しています…',
+      '학생 화면을 TV에 띄우는 중…'
+    )
+    : result === 'shared'
+    ? tr(
+      'Đã đưa màn học sinh lên tivi',
+      'The student view is on the TV',
+      '学生界面已投到电视',
+      '生徒画面をテレビに出しました',
+      '학생 화면을 TV에 띄웠습니다'
+    )
     : result === 'no-link'
       ? tr(
         'Chưa kết nối được máy tính',
@@ -54,13 +70,38 @@ export function StudentDisplayShareDialog({
         'パソコンに接続できていません',
         '컴퓨터에 연결되지 않았습니다'
       )
-      : tr(
-        'Vui lòng kết nối với tivi hoặc máy chiếu',
-        'Please connect a TV or projector',
-        '请连接电视或投影仪',
-        'テレビまたはプロジェクターに接続してください',
-        'TV 또는 프로젝터에 연결해 주세요'
-      )
+      : result === 'no-window'
+        ? tr(
+          'Hãy mở giao diện học sinh trên máy tính',
+          'Open the student view on the computer',
+          '请在电脑上打开学生界面',
+          'パソコンで生徒画面を開いてください',
+          '컴퓨터에서 학생 화면을 여세요'
+        )
+        : result === 'failed'
+          ? tr(
+            'Chưa đưa được màn học sinh lên tivi',
+            'The student view did not reach the TV',
+            '没能把学生界面投到电视',
+            '生徒画面をテレビに出せませんでした',
+            '학생 화면을 TV에 띄우지 못했습니다'
+          )
+          : tr(
+            'Chưa thấy tivi hoặc máy chiếu',
+            'No TV or projector found',
+            '还没有检测到电视或投影仪',
+            'テレビまたはプロジェクターが見つかりません',
+            'TV나 프로젝터가 보이지 않습니다'
+          )
+  const detail = result === 'no-display'
+    ? tr(
+      'Máy tính chỉ thấy một màn hình. Hãy cắm cáp HDMI, DisplayPort hoặc máy chiếu, rồi chọn Mở rộng màn hình. Nhân bản không hiện thành màn hình thứ hai.',
+      'This computer sees only one screen. Plug in HDMI, DisplayPort, or a projector, then choose Extend. Duplicate does not appear as a second screen.',
+      '这台电脑只看到一个屏幕。请接上 HDMI、DisplayPort 或投影仪，然后选择扩展。复制不会显示为第二块屏幕。',
+      'このパソコンは画面を1つだけ認識しています。HDMI、DisplayPort、またはプロジェクターを接続し、拡張を選んでください。複製は2台目の画面になりません。',
+      '이 컴퓨터는 화면을 하나만 인식합니다. HDMI, DisplayPort 또는 프로젝터를 연결한 뒤 확장을 선택하세요. 복제는 두 번째 화면으로 보이지 않습니다.'
+    )
+    : null
   return (
     <Dialog open={result !== null} onOpenChange={(next) => { if (!next) onClose() }}>
       <DialogContent
@@ -71,6 +112,11 @@ export function StudentDisplayShareDialog({
           <DialogTitle className="text-lg font-semibold text-amber-50">
             {title}
           </DialogTitle>
+          {detail ? (
+            <DialogDescription className="text-sm leading-relaxed text-slate-300">
+              {detail}
+            </DialogDescription>
+          ) : null}
         </DialogHeader>
         <button
           type="button"

@@ -1,6 +1,67 @@
 import { isLocalDevHost, isPrivateLanHost, phonePublicHref } from '@/lib/curriculum/phone-remote-public-origin'
 import { STUDENT_WINDOW_TO_TV, STUDENT_WINDOW_TO_TV_RESULT } from './student-slide-window'
 
+export type StudentTvCommandResult = 'shared' | 'no-display' | 'no-window' | 'failed' | 'no-link'
+
+/** Phiên điều khiển đang mở trên đúng trình duyệt này. Máy tính và điện thoại không dùng chung kho này. */
+export function connectedPhoneRemoteId(): string {
+  if (typeof window === 'undefined') return ''
+  try {
+    const fromPhone = (new URLSearchParams(window.location.search).get('phone') || '').trim()
+    if (fromPhone) return fromPhone
+    const castRaw = window.sessionStorage.getItem('nano-teacher-cast-computer')
+    if (castRaw) {
+      const cast = JSON.parse(castRaw) as { id?: unknown; linked?: unknown }
+      if (typeof cast.id === 'string' && cast.id && cast.linked === true) return cast.id
+    }
+    const hostRaw = window.sessionStorage.getItem('nano-teacher-phone-remote')
+    if (hostRaw) {
+      const host = JSON.parse(hostRaw) as { id?: unknown }
+      if (typeof host.id === 'string' && host.id) return host.id
+    }
+  } catch {
+    return ''
+  }
+  return ''
+}
+
+/** Điện thoại bảo máy tính đưa cửa sổ học sinh lên tivi, rồi chờ máy tính trả kết quả. */
+export async function askComputerToPresentStudent(sessionId: string): Promise<StudentTvCommandResult> {
+  const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+  const sentAt = Date.now()
+  const res = await fetch('/api/giao-trinh/phone-remote/command', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      id: sessionId,
+      commands: [{ type: STUDENT_WINDOW_TO_TV, requestId, sentAt }],
+    }),
+  })
+  if (!res.ok) return 'failed'
+  const deadline = Date.now() + 8000
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => window.setTimeout(resolve, 200))
+    const pull = await fetch(
+      `/api/giao-trinh/phone-remote/command?id=${encodeURIComponent(sessionId)}&after=0`,
+      { credentials: 'same-origin' },
+    ).catch(() => null)
+    if (!pull?.ok) continue
+    const data = await pull.json().catch(() => null)
+    const list = Array.isArray(data?.commands) ? data.commands as Array<{ msg?: Record<string, unknown> }> : []
+    for (let i = list.length - 1; i >= 0; i--) {
+      const msg = list[i]?.msg
+      if (!msg || msg.type !== STUDENT_WINDOW_TO_TV_RESULT || msg.requestId !== requestId) continue
+      const result = msg.result
+      if (result === 'shared' || result === 'no-display' || result === 'no-window' || result === 'failed' || result === 'no-link') {
+        return result
+      }
+      return 'no-display'
+    }
+  }
+  return 'failed'
+}
+
 type PhoneCommand = Record<string, unknown>
 
 function isNgrokHost(hostname: string): boolean {

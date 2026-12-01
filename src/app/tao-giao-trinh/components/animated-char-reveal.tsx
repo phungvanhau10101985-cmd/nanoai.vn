@@ -3,6 +3,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { PenLine } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useLiveReveal } from '../lib/typing-reveal-bus'
 
 /**
  * Cả câu là một text node. Không cắt khúc — ý sau (xuống dòng) bị cắt sẽ bẻ lại mỗi ký tự.
@@ -45,6 +46,8 @@ export function AnimatedCharReveal({
   penWhenEmpty,
   pendingClassName,
   className,
+  liveKey,
+  livePhase,
 }: {
   text: string
   trigger?: string | number
@@ -52,6 +55,9 @@ export function AnimatedCharReveal({
   visibleCount?: number | null
   showCursor?: boolean
   penWhenEmpty?: boolean
+  /** Theo nhịp gõ trực tiếp, không chờ cả trang vẽ lại. */
+  liveKey?: string | null
+  livePhase?: string | null
   /** Giáo viên: màu chữ chưa gõ. Học sinh bỏ trống — phần chưa gõ trong suốt, phần đã gõ giữ màu chữ. */
   pendingClassName?: string
   breakBefore?: readonly number[]
@@ -59,6 +65,7 @@ export function AnimatedCharReveal({
   className?: string
 }) {
   const units = useMemo(() => text.length, [text])
+  const live = useLiveReveal(liveKey ?? null, livePhase ?? null, units)
   const [internalCount, setInternalCount] = useState(0)
   const floorRef = useRef({ text: '', n: 0, low: 0 })
   const rootRef = useRef<HTMLSpanElement>(null)
@@ -83,25 +90,35 @@ export function AnimatedCharReveal({
     return () => cancelAnimationFrame(rafId)
   }, [trigger, delayMs, units, controlledVisibleCount])
 
-  const requested =
-    controlledVisibleCount != null ? Math.max(0, Math.min(units, controlledVisibleCount)) : internalCount
+  const requested = live
+    ? live.count
+    : controlledVisibleCount != null
+      ? Math.max(0, Math.min(units, controlledVisibleCount))
+      : internalCount
   if (floorRef.current.text !== text) {
     floorRef.current = { text, n: 0, low: 0 }
     penAtRef.current = null
   }
   if (requested < floorRef.current.n) {
-    floorRef.current.low += 1
-    if (floorRef.current.low >= 8) floorRef.current.n = requested
+    const drop = floorRef.current.n - requested
+    if (drop <= 1) {
+      floorRef.current.low += 1
+      if (floorRef.current.low >= 8) floorRef.current.n = requested
+    } else {
+      floorRef.current.low = 0
+      floorRef.current.n = requested
+    }
   } else {
     floorRef.current.low = 0
     floorRef.current.n = requested
   }
   const shown = hideRest ? floorRef.current.n : requested
-  const penOn =
-    !!showCursor &&
-    units > 0 &&
-    shown < units &&
-    (shown > 0 || (!!penWhenEmpty && controlledVisibleCount != null))
+  const penOn = live
+    ? live.cursor && units > 0
+    : !!showCursor &&
+      units > 0 &&
+      shown < units &&
+      (shown > 0 || (!!penWhenEmpty && controlledVisibleCount != null))
 
   useLayoutEffect(() => {
     return () => {
@@ -183,7 +200,7 @@ export function AnimatedCharReveal({
         return
       }
       const list = caret.getClientRects()
-      const box = list.length > 0 ? list[list.length - 1] : null
+      const box = list.length > 1 ? list[0] : list.length > 0 ? list[list.length - 1] : null
       if (!box || box.height < 2) return
       const host = root.getBoundingClientRect()
       const x = Math.round(box.left - host.left)

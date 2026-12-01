@@ -280,6 +280,166 @@ export function advanceSlideRevealOneStep(
   return prev
 }
 
+type RevealStepOpts = SlideSolutionSegmentOpts & {
+  numberedTitle: boolean
+  typingEnabled?: Record<string, boolean>
+  typingPaused?: Record<string, boolean>
+  answerVisibility?: Record<string, boolean>
+  activeBlockIndex?: number
+}
+
+type RevealStep = { key: string; total: number; gate: boolean }
+
+/** Thứ tự gõ: tiêu đề slide, rồi từng block. Block đã qua (bấm sang đoạn sau) không chặn đoạn đang chiếu. */
+function revealSequence(
+  slide: { title?: string; blocks?: BlockLikeForSequentialReveal[] },
+  slideIndex: number,
+  opts: RevealStepOpts
+): RevealStep[] {
+  const rows: RevealStep[] = []
+  if (opts.hasCurriculumSegmentTyping && !opts.worksheetPresentation) {
+    const titleText = curriculumSlideTitleTypingText(slideIndex, slide.title ?? '', opts.numberedTitle)
+    const titleTotal = worksheetAnswerSegmentCount(titleText)
+    if (titleTotal > 0) rows.push({ key: curriculumSlideTitleRevealKey(slideIndex), total: titleTotal, gate: true })
+  }
+  const blocks = slide.blocks ?? []
+  for (let bi = 0; bi < blocks.length; bi++) {
+    const block = blocks[bi]
+    const should = opts.worksheetPresentation
+      ? worksheetAnswerSegmentCount(block.content ?? '') > 0
+      : opts.hasCurriculumSegmentTyping
+    if (!should) continue
+    if (typeof opts.activeBlockIndex === 'number' && bi > opts.activeBlockIndex) break
+    const total = blockTypingSegmentCount(block, opts)
+    if (total <= 0) continue
+    const past = typeof opts.activeBlockIndex === 'number' && bi < opts.activeBlockIndex
+    rows.push({ key: `${slideIndex}-${bi}`, total, gate: !past })
+  }
+  return rows
+}
+
+/**
+ * Phần sau không được có chữ khi phần trước chưa gõ xong.
+ * Kéo số phần sau về 0 để tiêu đề không bị nội dung bên dưới chen lên.
+ */
+export function healSequentialReveal(
+  prev: Record<string, number>,
+  slide: { title?: string; blocks?: BlockLikeForSequentialReveal[] } | undefined,
+  slideIndex: number,
+  opts: RevealStepOpts
+): Record<string, number> {
+  if (!slide) return prev
+  const updates: Record<string, number> = {}
+  let locked = false
+  for (const row of revealSequence(slide, slideIndex, opts)) {
+    if (!row.gate) continue
+    const cur = Math.max(0, prev[row.key] ?? 0)
+    if (locked) {
+      if (cur !== 0) updates[row.key] = 0
+      continue
+    }
+    if (cur > row.total) updates[row.key] = row.total
+    if (Math.min(cur, row.total) < row.total) locked = true
+  }
+  if (typeof opts.activeBlockIndex === 'number') {
+    const blocks = slide.blocks ?? []
+    for (let bi = opts.activeBlockIndex + 1; bi < blocks.length; bi++) {
+      const key = `${slideIndex}-${bi}`
+      if ((prev[key] ?? 0) > 0) updates[key] = 0
+    }
+  }
+  const keys = Object.keys(updates)
+  if (keys.length === 0) return prev
+  const next = { ...prev }
+  for (const key of keys) {
+    if (updates[key] <= 0) delete next[key]
+    else next[key] = updates[key]
+  }
+  return next
+}
+
+/** Phần đang gõ còn chậm hơn mốc bao nhiêu ký tự. Phần sau chưa tới lượt thì không tính. */
+export function activeRevealGap(
+  local: Record<string, number>,
+  aim: Record<string, number>,
+  slide: { title?: string; blocks?: BlockLikeForSequentialReveal[] } | undefined,
+  slideIndex: number,
+  opts: RevealStepOpts
+): number {
+  if (!slide) return 0
+  for (const row of revealSequence(slide, slideIndex, opts)) {
+    if (!row.gate) continue
+    const cur = Math.min(row.total, Math.max(0, local[row.key] ?? 0))
+    if (cur >= row.total) continue
+    const target = Math.min(row.total, Math.max(cur, aim[row.key] ?? cur))
+    return target - cur
+  }
+  return 0
+}
+
+/** Id bút: tiêu đề slide, hoặc `slide-block:header` / `slide-block:content`. */
+export function typingCursorPhase(
+  slide: { title?: string; blocks?: BlockLikeForSequentialReveal[] } | undefined,
+  slideIndex: number,
+  reveal: Record<string, number>,
+  opts: RevealStepOpts
+): string {
+  if (!slide) return ''
+  const leader = findFirstSequentialSolutionBlockIndex(slide.blocks ?? [], slideIndex, {
+    worksheetPresentation: opts.worksheetPresentation,
+    hasCurriculumSegmentTyping: opts.hasCurriculumSegmentTyping,
+    reveal,
+    typingEnabled: opts.typingEnabled,
+    typingPaused: opts.typingPaused,
+    answerVisibility: opts.answerVisibility,
+    slideTitle:
+      opts.hasCurriculumSegmentTyping && !opts.worksheetPresentation
+        ? curriculumSlideTitleTypingText(slideIndex, slide.title ?? '', opts.numberedTitle)
+        : undefined,
+    activeBlockIndex: opts.activeBlockIndex,
+  })
+  if (leader == null || leader < 0) return leader === -1 ? curriculumSlideTitleRevealKey(slideIndex) : ''
+  const key = `${slideIndex}-${leader}`
+  const block = slide.blocks?.[leader]
+  if (!block) return ''
+  const split = splitBlockTypingReveal(block, reveal[key] ?? 0, {
+    ...opts,
+    typingOn: opts.typingEnabled?.[key] !== false,
+  })
+  if (split.headerTotal > 0 && split.headerVisible < split.headerTotal) return `${key}:header`
+  return `${key}:content`
+}
+
+/**
+ * Một khung hình: chữa thứ tự, rồi gõ tối đa `budgetSteps` ký tự (không quá 2).
+ * Mốc mạng chỉ làm nhanh phần đang gõ. Không kéo phần dưới lên khi tiêu đề chưa xong.
+ */
+export function runTypingClockTick(
+  progress: Record<string, number>,
+  aim: Record<string, number> | null,
+  slide: { title?: string; blocks?: BlockLikeForSequentialReveal[] } | undefined,
+  slideIndex: number,
+  opts: RevealStepOpts,
+  budgetSteps: number
+): Record<string, number> {
+  if (!slide) return progress
+  let current = healSequentialReveal(progress, slide, slideIndex, opts)
+  let steps = Math.max(0, Math.min(2, budgetSteps))
+  if (steps === 0) return current
+  if (aim) {
+    const gap = activeRevealGap(current, aim, slide, slideIndex, opts)
+    if (gap >= 6 && steps < 2) steps = 2
+  }
+  for (let i = 0; i < steps; i++) {
+    const phaseBefore = typingCursorPhase(slide, slideIndex, current, opts)
+    const stepped = advanceSlideRevealOneStep(current, slide, slideIndex, opts)
+    if (stepped === current) break
+    current = stepped
+    if (phaseBefore !== typingCursorPhase(slide, slideIndex, current, opts)) break
+  }
+  return current
+}
+
 /** Tổng số segment (ký tự + embed) của mọi block gõ trên một slide. */
 export function slideSolutionSegmentsGlobalTotal(
   blocks: BlockLikeForSequentialReveal[],

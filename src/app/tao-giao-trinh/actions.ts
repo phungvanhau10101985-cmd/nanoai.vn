@@ -912,15 +912,16 @@ Chỉ trả JSON hợp lệ:
     const curriculumId = ins.id ?? null
     if (curriculumId) await upsertCurriculumLessonRows(curriculumId, markedOutline)
     if (curriculumId && user?.id) {
+      const lessonNos = markedOutline.map((item) => item.lessonNo)
       try {
-        await enqueueLessonMaterialJobs({
-          curriculumId,
-          userId: user.id,
-          lessonNos: markedOutline.map((item) => item.lessonNo),
-        })
+        await enqueueLessonMaterialJobs({ curriculumId, userId: user.id, lessonNos })
+      } catch (prepError) {
+        console.warn('[createCurriculum] lesson materials', prepError)
+      }
+      try {
         await enqueueOfficialQuestionBankSeed({ curriculumId, userId: user.id })
       } catch (seedError) {
-        console.warn('[createCurriculum] lesson materials', seedError)
+        console.warn('[createCurriculum] question bank', seedError)
       }
     }
     if (!isTopicMode || isCurriculumAiCreditsDisabled() || !user?.id || !curriculumId) {
@@ -1067,14 +1068,16 @@ export async function saveCurriculum(formData: FormData) {
     if (upd.error) return { error: `Cập nhật thất bại: ${upd.error}` }
     await upsertCurriculumLessonRows(curriculumId, markedOutline)
     if (user?.id) {
+      const lessonNos = markedOutline.map((item) => item.lessonNo)
       try {
-        await enqueueLessonMaterialJobs({
-          curriculumId,
-          userId: user.id,
-          lessonNos: markedOutline.map((item) => item.lessonNo),
-        })
+        await enqueueLessonMaterialJobs({ curriculumId, userId: user.id, lessonNos })
       } catch (prepError) {
         console.warn('[saveCurriculum] lesson materials', prepError)
+      }
+      try {
+        await enqueueOfficialQuestionBankSeed({ curriculumId, userId: user.id })
+      } catch (seedError) {
+        console.warn('[saveCurriculum] question bank', seedError)
       }
     }
     return {
@@ -1135,15 +1138,16 @@ export async function saveCurriculum(formData: FormData) {
     if (u.error) return { error: u.error }
     await upsertCurriculumLessonRows(newCurriculumId, markedOutline)
     if (user?.id) {
+      const lessonNos = markedOutline.map((item) => item.lessonNo)
       try {
-        await enqueueLessonMaterialJobs({
-          curriculumId: newCurriculumId,
-          userId: user.id,
-          lessonNos: markedOutline.map((item) => item.lessonNo),
-        })
+        await enqueueLessonMaterialJobs({ curriculumId: newCurriculumId, userId: user.id, lessonNos })
+      } catch (prepError) {
+        console.warn('[saveCurriculum] lesson materials', prepError)
+      }
+      try {
         await enqueueOfficialQuestionBankSeed({ curriculumId: newCurriculumId, userId: user.id })
       } catch (seedError) {
-        console.warn('[saveCurriculum] lesson materials', seedError)
+        console.warn('[saveCurriculum] question bank', seedError)
       }
     }
   }

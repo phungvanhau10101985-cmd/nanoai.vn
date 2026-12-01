@@ -36,6 +36,10 @@ type PhoneRemoteRow = {
   qrWatch?: number
   /** Giờ server lúc máy tính mở QR. */
   qrWatchAt?: number
+  /** Máy tính đã mở link giáo viên do điện thoại gửi. */
+  computerReady?: boolean
+  /** Giờ server lúc máy tính mở link đó. */
+  computerReadyAt?: number
 }
 
 type StoreBag = {
@@ -273,6 +277,8 @@ export async function createPhoneRemoteSession(input: {
     phoneReadyServerAt: 0,
     qrWatch: 0,
     qrWatchAt: 0,
+    computerReady: false,
+    computerReadyAt: 0,
   }
   await persist(id, row)
   return { id, secret }
@@ -296,6 +302,18 @@ function phoneQueryToken(value: unknown): string {
 export function phoneTeacherReturnPath(snapshot: Record<string, unknown> | null | undefined, phoneId: string): string {
   const params = new URLSearchParams()
   params.set('phone', phoneId)
+  const surface = snapshot && typeof snapshot.phoneSurface === 'string' ? snapshot.phoneSurface : ''
+  const worksheetId = phoneQueryToken(snapshot?.worksheetId)
+  const examCode = phoneQueryToken(snapshot?.examCode).toUpperCase()
+  if (surface === 'exam' && examCode) params.set('examCode', examCode)
+  else if (surface === 'worksheet' && worksheetId) params.set('worksheetId', worksheetId)
+  return `/giao-trinh/giao-vien?${params.toString()}`
+}
+
+/** Máy tính mở giao diện giáo viên của đúng tiết, không vào khung điện thoại. */
+export function computerTeacherReturnPath(snapshot: Record<string, unknown> | null | undefined, deskId: string): string {
+  const params = new URLSearchParams()
+  params.set('may', deskId)
   const surface = snapshot && typeof snapshot.phoneSurface === 'string' ? snapshot.phoneSurface : ''
   const worksheetId = phoneQueryToken(snapshot?.worksheetId)
   const examCode = phoneQueryToken(snapshot?.examCode).toUpperCase()
@@ -328,6 +346,8 @@ export async function updatePhoneRemoteFromDesktop(input: {
   phoneBoot?: number
   /** Mốc lần mở QR trên máy tính. */
   qrWatch?: number
+  /** Máy tính vừa mở link giáo viên. Gửi lại không đổi mốc. */
+  computerReady?: boolean
 }): Promise<{ index: number; indexGen: number; revision: number; whiteboardGen: number; whiteboardApplied: boolean } | null> {
   return runLocked(input.id, async () => {
     const row = await load(input.id)
@@ -369,6 +389,11 @@ export async function updatePhoneRemoteFromDesktop(input: {
     if (typeof input.qrWatch === 'number' && Number.isFinite(input.qrWatch) && input.qrWatch > 0 && input.qrWatch !== row.qrWatch) {
       row.qrWatch = input.qrWatch
       row.qrWatchAt = Date.now()
+      changed = true
+    }
+    if (input.computerReady && row.computerReady !== true) {
+      row.computerReady = true
+      row.computerReadyAt = Date.now()
       changed = true
     }
     if (input.phoneReady) {

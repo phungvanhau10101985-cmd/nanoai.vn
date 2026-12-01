@@ -223,6 +223,26 @@ export async function listImageLocJobsFromPg(
   return { jobs: rows.map(mapJob), total: Number(count?.n || 0) }
 }
 
+const AI_RETRY_MARK = 'tự thử lại sau 1 giờ'
+
+export async function reopenImageLocJobsWaitingOnAiFromPg(): Promise<number> {
+  if (!isPgConfigured()) return 0
+  const rows = await pgQuery<{ job_id: string }>(
+    `update public.messaging_partner_image_localization_jobs
+     set status = 'queued',
+         phase = 'ai_wait',
+         finished_at = null,
+         updated_at = now()
+     where status = 'error'
+       and coalesce(cancel_requested, false) = false
+       and coalesce(message, '') like $1
+       and (finished_at is null or finished_at > now() - interval '3 days')
+     returning job_id`,
+    [`%${AI_RETRY_MARK}%`]
+  )
+  return rows.length
+}
+
 export async function listResumableImageLocJobsFromPg(): Promise<ImageLocJob[]> {
   if (!isPgConfigured()) return []
   const rows = await pgQuery<JobRow>(

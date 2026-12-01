@@ -9,6 +9,7 @@ import {
   insertImageLocJobFromPg,
   listPendingImageLocInventoryIdsFromPg,
   listResumableImageLocJobsFromPg,
+  reopenImageLocJobsWaitingOnAiFromPg,
   resetStaleImageLocProcessingFromPg,
   updateImageLocJobFromPg,
   applyImageLocProductResultFromPg,
@@ -27,7 +28,14 @@ import { isDeepseekPeakUtc, offPeakWaitMessageVi, secondsUntilDeepseekOffPeak } 
 import { processInventoryProduct } from './process-product'
 import { loadImageLocBrandLogoBytes } from './overlay-brand-logo'
 import { ImageLocalizationError, isImageLocalizationFatalDependencyError } from './gemini-adapter'
-import { describeAiFailure, isAiApiStopped, notifyAiDown } from '@/lib/ai/ai-run-alert'
+import {
+  aiWaitStillBlocked,
+  describeAiFailure,
+  failureShouldAutoResume,
+  formatPauseRetryLocal,
+  isAiApiStopped,
+  notifyAiDown,
+} from '@/lib/ai/ai-run-alert'
 import { isImageLocalizationGptStopError, openaiApiAuth } from './openai-adapter'
 import { notifyNanoAiAdminsImageLocGptStopped } from './gpt-stop-notify'
 import {
@@ -381,6 +389,20 @@ async function runJob(partnerId: string, jobId: string, resume: boolean, epoch: 
       if (isAiApiStopped(e)) {
         const detail = e instanceof Error ? e.message : String(e)
         const failure = describeAiFailure('', detail)
+        if (failureShouldAutoResume(failure.kind, detail)) {
+          await resetStaleImageLocProcessingFromPg(partnerId, [inventoryId]).catch(() => undefined)
+          const when = formatPauseRetryLocal(failure.provider)
+          const whenBit = when ? ` lúc ${when}` : ' khi hết giờ nghỉ'
+          await updateImageLocJobFromPg(partnerId, jobId, {
+            status: 'queued',
+            phase: 'ai_wait',
+            current_product_id: null,
+            message: clip(
+              `${failure.headline}. Job giữ tiến độ và tự chạy tiếp${whenBit}. ${failure.sentence}`
+            ),
+          })
+          return
+        }
         await updateImageLocJobFromPg(partnerId, jobId, {
           status: 'error',
           phase: 'stopped',
@@ -440,6 +462,18 @@ async function runJob(partnerId: string, jobId: string, resume: boolean, epoch: 
       if (isImageLocalizationFatalDependencyError(e)) {
         const raw = e instanceof Error ? e.message : String(e)
         const failure = describeAiFailure('', raw)
+        if (failureShouldAutoResume(failure.kind, raw)) {
+          await resetStaleImageLocProcessingFromPg(partnerId, [inventoryId]).catch(() => undefined)
+          const when = formatPauseRetryLocal(failure.provider)
+          const whenBit = when ? ` lúc ${when}` : ' khi hết giờ nghỉ'
+          await updateImageLocJobFromPg(partnerId, jobId, {
+            status: 'queued',
+            phase: 'ai_wait',
+            current_product_id: null,
+            message: clip(`${failure.headline}. Job giữ tiến độ và tự chạy tiếp${whenBit}. ${failure.sentence}`),
+          })
+          return
+        }
         if (!raw.includes('AI_API_STOPPED')) {
           await notifyAiDown(failure.provider, raw).catch((error) => {
             console.warn('[image-localization] không gửi được email lỗi AI', error)
@@ -724,6 +758,9 @@ export async function cancelImageLocalizationJob(
 }
 
 export async function resumeImageLocalizationAfterRestart(): Promise<{ resumed: number; skipped: number }> {
+  await reopenImageLocJobsWaitingOnAiFromPg().catch((error) => {
+    console.warn('[image-localization] không mở lại job chờ AI', error)
+  })
   const jobs = await listResumableImageLocJobsFromPg()
   const maxAttempts = imageLocMaxAutoResumeCount()
   let resumed = 0
@@ -752,6 +789,8 @@ export async function resumeImageLocalizationAfterRestart(): Promise<{ resumed: 
       }
     }
     const key = workerKey(job.partner_id, job.job_id)
+    const waitingOnAi = String(job.phase || '') === 'ai_wait'
+    if (waitingOnAi && aiWaitStillBlocked(job.message || '')) continue
     const workerAlive = imageLocWorkerAlive(job.partner_id, job.job_id)
     const decision = imageLocShouldAutoResume({
       workerAlive,
@@ -760,7 +799,7 @@ export async function resumeImageLocalizationAfterRestart(): Promise<{ resumed: 
       maxAttempts,
     })
     if (decision === 'running') continue
-    if (decision === 'skip-cap') {
+    if (decision === 'skip-cap' && !waitingOnAi) {
       skipped += 1
       continue
     }
@@ -768,7 +807,7 @@ export async function resumeImageLocalizationAfterRestart(): Promise<{ resumed: 
     const spawned = spawn(job.partner_id, job.job_id, !queued, workerAlive)
     if (spawned === 'busy') break
     if (spawned !== 'started') continue
-    resumeAttemptsThisProcess.set(key, (resumeAttemptsThisProcess.get(key) || 0) + 1)
+    if (!waitingOnAi) resumeAttemptsThisProcess.set(key, (resumeAttemptsThisProcess.get(key) || 0) + 1)
     resumed += 1
     break
   }

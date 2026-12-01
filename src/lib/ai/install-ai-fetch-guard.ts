@@ -1,4 +1,13 @@
-import { AiApiStopped, aiHost, aiIsPaused, aiStatusStops, aiWriteBypassesPause, markAiOk, notifyAiDown } from '@/lib/ai/ai-run-alert'
+import {
+  AiApiStopped,
+  aiHost,
+  aiIsPaused,
+  aiStatusStops,
+  aiWriteBypassesPause,
+  isSlowReplyError,
+  markAiOk,
+  notifyAiDown,
+} from '@/lib/ai/ai-run-alert'
 
 let installed = false
 
@@ -15,12 +24,7 @@ function requestMethod(input: RequestInfo | URL, init?: RequestInit): string {
   return 'GET'
 }
 
-function isCallerTimeout(error: unknown): boolean {
-  if (!(error instanceof Error)) return false
-  return error.name === 'AbortError' || /aborted|timeout/i.test(error.message)
-}
-
-/** Mọi fetch tới Gemini, OpenAI, DeepSeek: lỗi thì dừng và email admin. */
+/** Mọi fetch tới Gemini, OpenAI, DeepSeek: im lặng thì dừng và email admin. Trả chậm thì không khóa. */
 export function installAiFetchGuard(): void {
   if (installed || typeof globalThis.fetch !== 'function') return
   installed = true
@@ -37,7 +41,7 @@ export function installAiFetchGuard(): void {
     try {
       response = await original(input, init)
     } catch (error) {
-      if (error instanceof AiApiStopped || isCallerTimeout(error)) throw error
+      if (error instanceof AiApiStopped || isSlowReplyError(error)) throw error
       const detail = error instanceof Error ? error.message : String(error)
       await notifyAiDown(host, detail)
       throw new AiApiStopped(`AI_API_STOPPED ${host}: ${detail}`)

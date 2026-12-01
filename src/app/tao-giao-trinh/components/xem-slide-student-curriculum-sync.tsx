@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { getPresentationBroadcastChannelName, PRESENTATION_SYNC_QUERY_KEY } from '../lib/presentation-broadcast'
 import type { SlideInfographic } from '../lib/slide-infographic'
-import { advanceSlideRevealOneStep } from '../lib/worksheet-answer-segments'
+import { healSequentialReveal, runTypingClockTick, typingCursorPhase } from '../lib/worksheet-answer-segments'
+import { typingRevealBus } from '../lib/typing-reveal-bus'
 import { tr } from './xem-slide-student-ui-locale'
 
 const STUDENT_RUNTIME_CHUNK_SIZE = 2
@@ -200,6 +201,11 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
   const [shareError, setShareError] = useState<string | null>(null)
   const [shareLoading, setShareLoading] = useState(() => !!searchParams.get('share'))
   const [typingSpeedMs, setTypingSpeedMs] = useState(55)
+  const typingSpeedRef = useRef(typingSpeedMs)
+  typingSpeedRef.current = typingSpeedMs
+  const progressRef = useRef<Record<string, number>>({})
+  const typingAimRef = useRef<Record<string, number> | null>(null)
+  const phaseRef = useRef('')
   const processedSyncSeqRef = useRef<Set<number>>(new Set())
   const seenWireRef = useRef<Set<string>>(new Set())
   const typingClockRef = useRef({
@@ -212,6 +218,27 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
   const followedSlideRef = useRef(-1)
   const phoneBoundRef = useRef(false)
   const pendingFullSlideRef = useRef<boolean | null>(null)
+  const publishProgressRef = useRef<(next: Record<string, number>, react: boolean) => void>(() => {})
+  publishProgressRef.current = (next, react) => {
+    const d = dataRef.current
+    if (!d) return
+    const opts = {
+      worksheetPresentation: false as const,
+      hasCurriculumSegmentTyping: true,
+      numberedTitle: d.studentCurriculumRightMode === 'markdown-all',
+      typingEnabled: d.answerTypingEnabled,
+      typingPaused: typingClockRef.current.paused,
+      answerVisibility: typingClockRef.current.visibility,
+      activeBlockIndex: d.activeBlockIndex ?? 0,
+    }
+    const healed = healSequentialReveal(next, d.slides[d.currentIndex], d.currentIndex, opts)
+    progressRef.current = healed
+    const phase = typingCursorPhase(d.slides[d.currentIndex], d.currentIndex, healed, opts)
+    phaseRef.current = phase
+    typingRevealBus.publish(healed, phase)
+    if (!react) return
+    setData((curr) => (curr ? { ...curr, answerRevealProgress: healed } : curr))
+  }
 
   useEffect(() => {
     if (shareCode) {
@@ -356,49 +383,14 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
         setTypingSpeedMs(payload.typingSpeedMs)
       }
       const held = Object.values(clock.paused).some(Boolean)
+      if (wr != null && typeof wr === 'object') {
+        const incoming = wr as Record<string, number>
+        const exact = payload.control === true && payload.typingExact === true
+        if (!(held && payload.control !== true)) typingAimRef.current = incoming
+        if (exact && !(held && payload.control !== true)) publishProgressRef.current(incoming, true)
+      }
       setData((d) => {
         if (!d) return d
-        let progress = d.answerRevealProgress
-        if (wr != null && typeof wr === 'object') {
-          const incoming = wr as Record<string, number>
-          const exact = payload.control === true && payload.typingExact === true
-          const fill = payload.control === true && payload.typingFill === true
-          const keys = Object.keys(incoming)
-          if (held && payload.control !== true) progress = d.answerRevealProgress
-          else if (exact) progress = { ...incoming }
-          else if (fill) {
-            const merged = { ...d.answerRevealProgress }
-            let changed = false
-            for (const key of keys) {
-              const value = incoming[key]
-              if (typeof value !== 'number' || !Number.isFinite(value)) continue
-              if (value > (merged[key] ?? 0)) {
-                merged[key] = value
-                changed = true
-              }
-            }
-            progress = changed ? merged : d.answerRevealProgress
-          }
-          else if (keys.length === 0) progress = d.answerRevealProgress
-          else {
-            const speedMs = typeof payload.typingSpeedMs === 'number' && payload.typingSpeedMs >= 15
-              ? payload.typingSpeedMs
-              : 55
-            const catchUpSlack = Math.max(8, Math.ceil(700 / speedMs))
-            const merged = { ...d.answerRevealProgress }
-            let jumped = false
-            for (const key of keys) {
-              const value = incoming[key]
-              if (typeof value !== 'number' || !Number.isFinite(value)) continue
-              const local = merged[key] ?? 0
-              if (value - local > catchUpSlack) {
-                merged[key] = value
-                jumped = true
-              }
-            }
-            progress = jumped ? merged : d.answerRevealProgress
-          }
-        }
         let enabled = d.answerTypingEnabled
         if (wte != null && typeof wte === 'object') {
           const incomingEnabled = wte as Record<string, boolean>
@@ -417,12 +409,8 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
           const changed = Object.keys(d.answerTypingEnabled).some((k) => (d.answerTypingEnabled[k] !== false) !== on)
           if (changed) enabled = nextEnabled
         }
-        if (progress === d.answerRevealProgress && enabled === d.answerTypingEnabled) return d
-        return {
-          ...d,
-          answerRevealProgress: progress,
-          answerTypingEnabled: enabled,
-        }
+        if (enabled === d.answerTypingEnabled) return d
+        return { ...d, answerTypingEnabled: enabled }
       })
     }
 
@@ -503,28 +491,51 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
 
   useEffect(() => {
     if (shareCode) return
-    const ms = Math.max(15, typingSpeedMs)
-    const id = window.setInterval(() => {
-      if (document.hidden) return
+    let raf = 0
+    let acc = 0
+    let last = performance.now()
+    const loop = (now: number) => {
+      raf = requestAnimationFrame(loop)
+      if (document.hidden) {
+        last = now
+        acc = 0
+        return
+      }
+      const speed = Math.max(15, typingSpeedRef.current)
+      acc += now - last
+      last = now
+      let budget = 0
+      while (acc >= speed && budget < 2) {
+        acc -= speed
+        budget += 1
+      }
+      if (acc > speed * 2) acc = speed * 2
       const clock = typingClockRef.current
-      if (!clock.armed) return
-      setData((d) => {
-        if (!d?.curriculumId) return d
-        const next = advanceSlideRevealOneStep(d.answerRevealProgress, d.slides[d.currentIndex], d.currentIndex, {
-          worksheetPresentation: false,
-          hasCurriculumSegmentTyping: true,
-          numberedTitle: d.studentCurriculumRightMode === 'markdown-all',
-          typingEnabled: d.answerTypingEnabled,
-          typingPaused: clock.paused,
-          answerVisibility: clock.visibility,
-          activeBlockIndex: d.activeBlockIndex ?? 0,
-        })
-        if (next === d.answerRevealProgress) return d
-        return { ...d, answerRevealProgress: next }
-      })
-    }, ms)
-    return () => window.clearInterval(id)
-  }, [shareCode, typingSpeedMs])
+      if (!clock.armed || budget === 0) return
+      const d = dataRef.current
+      if (!d?.curriculumId) return
+      const opts = {
+        worksheetPresentation: false as const,
+        hasCurriculumSegmentTyping: true,
+        numberedTitle: d.studentCurriculumRightMode === 'markdown-all',
+        typingEnabled: d.answerTypingEnabled,
+        typingPaused: clock.paused,
+        answerVisibility: clock.visibility,
+        activeBlockIndex: d.activeBlockIndex ?? 0,
+      }
+      const slide = d.slides[d.currentIndex]
+      const next = runTypingClockTick(progressRef.current, typingAimRef.current, slide, d.currentIndex, opts, budget)
+      if (next === progressRef.current) return
+      const phase = typingCursorPhase(slide, d.currentIndex, next, opts)
+      const boundary = phase !== phaseRef.current
+      progressRef.current = next
+      phaseRef.current = phase
+      typingRevealBus.publish(next, phase)
+      if (boundary) setData((curr) => (curr ? { ...curr, answerRevealProgress: next } : curr))
+    }
+    raf = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(raf)
+  }, [shareCode])
 
   useEffect(() => {
     if (shareCode) return
