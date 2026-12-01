@@ -9272,6 +9272,7 @@ export default function CurriculumViewPage() {
         if (data.computerReady !== true || castRedirectRef.current) return
         castRedirectRef.current = true
         stop = true
+        setComputerLinkOpen(false)
         setComputerLinked(true)
         for (let attempt = 0; attempt < 2; attempt += 1) {
           const live = await fetch(`/api/giao-trinh/phone-remote?id=${encodeURIComponent(castWaitId)}&live=1`, {
@@ -9334,11 +9335,11 @@ export default function CurriculumViewPage() {
       window.sessionStorage.setItem(TEACHER_CAST_COMPUTER_KEY, JSON.stringify({ ...saved, toast: false }))
       toast({
         title: tr(
-          'Kết nối với máy tính thành công',
-          'Connected to the computer',
-          '已成功连接电脑',
-          'パソコンに接続しました',
-          '컴퓨터에 연결되었습니다'
+          'Đã mở trên máy tính thành công',
+          'Opened on the computer',
+          '已在电脑上打开',
+          'パソコンで開きました',
+          '컴퓨터에서 열었습니다'
         ),
       })
     } catch {

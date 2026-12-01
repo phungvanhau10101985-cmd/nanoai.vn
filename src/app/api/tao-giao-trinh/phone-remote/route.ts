@@ -34,6 +34,7 @@ export async function POST(req: Request) {
   const phoneReady = record.phoneReady === true
   const phoneBoot = typeof record.phoneBoot === 'number' ? record.phoneBoot : undefined
   const qrWatch = typeof record.qrWatch === 'number' ? record.qrWatch : undefined
+  const computerReady = record.computerReady === true
 
   if (id) {
     const state = await updatePhoneRemoteFromDesktop({
@@ -48,6 +49,7 @@ export async function POST(req: Request) {
       phoneReady,
       phoneBoot,
       qrWatch,
+      computerReady,
     })
     if (!state) return NextResponse.json({ ok: false, error: 'not_found' }, { status: 404 })
     return NextResponse.json({ ok: true, ...state })
