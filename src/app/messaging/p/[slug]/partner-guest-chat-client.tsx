@@ -168,7 +168,7 @@ import {
   type GuestPurchaseFlow,
 } from '@/lib/messaging/guest-purchase-flow'
 import { inboundTextLooksLikePurchasePickListIntent } from '@/lib/messaging/partner-ai-purchase-intent'
-import { resolveExternalImageDisplayUrl } from '@/lib/fetch-image-1688'
+import { resolveExternalImageDisplayUrl } from '@/lib/external-image-url'
 import {
   browserCanPreviewChatImage,
   guestChatSameOriginImageSrc,

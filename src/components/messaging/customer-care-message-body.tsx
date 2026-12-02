@@ -18,7 +18,7 @@ import {
   displayShopOrderCode,
 } from '@/lib/messaging/shop-payment-reference'
 import { MessageTextWithLinks } from '@/components/messaging/message-text-with-links'
-import { resolveExternalImageDisplayUrl } from '@/lib/fetch-image-1688'
+import { resolveExternalImageDisplayUrl } from '@/lib/external-image-url'
 import { guestChatSameOriginImageSrc } from '@/lib/messaging/guest-chat-image-src'
 import { nextShopImageRetrySrc } from '@/lib/partner-website/shop/inventory-shop-detail'
 import { itFeatureOpenButtonsFromPayload } from '@/lib/messaging/partner-ai-it-feature-link-reply'

@@ -1,4 +1,4 @@
-import { is1688ImageUrl, normalizeAlicdnImageUrl } from '@/lib/fetch-image-1688'
+import { is1688ImageUrl, normalizeAlicdnImageUrl } from '@/lib/external-image-url'
 import { guestChatSameOriginImageSrc } from '@/lib/messaging/guest-chat-image-src'
 import {
   PW_SHOP_TIGHTEN_CDN_JS,

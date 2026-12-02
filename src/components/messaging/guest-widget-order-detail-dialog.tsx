@@ -15,7 +15,7 @@ import { GuestWidgetOrderDepositPanel, guestOrderNeedsDepositUi } from '@/compon
 import { OrderVariantImagesRow } from '@/components/messaging/order-variant-images-row'
 import { OrderVariantLinesDetail } from '@/components/messaging/order-variant-lines-detail'
 import { parsePartnerOrderVariantLines } from '@/lib/messaging/partner-order-variant-lines'
-import { resolveExternalImageDisplayUrl } from '@/lib/fetch-image-1688'
+import { resolveExternalImageDisplayUrl } from '@/lib/external-image-url'
 import { Loader2, X } from 'lucide-react'
 
 type T = Dictionary['messagingMyOrders']

@@ -2,7 +2,7 @@
 
 import type { PartnerOrderRow } from '@/lib/db/messaging-partner-orders-pg'
 import { parsePartnerOrderVariantImageUrls } from '@/lib/messaging/partner-order-variant-images'
-import { resolveExternalImageDisplayUrl } from '@/lib/fetch-image-1688'
+import { resolveExternalImageDisplayUrl } from '@/lib/external-image-url'
 
 type LabelProps = { sectionLabel: string; imageAltPrefix: string }
 

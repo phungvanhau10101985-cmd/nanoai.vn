@@ -1,4 +1,4 @@
-import { normalizeAlicdnImageUrl } from '@/lib/fetch-image-1688'
+import { normalizeAlicdnImageUrl } from '@/lib/external-image-url'
 import { rewriteLegacy188ShopCdnUrl } from '@/lib/shop188-cdn-url'
 
 /** Chuẩn hoá URL http(s) cho ảnh/video/link trong kho (tránh import `xlsx` phía client). */
