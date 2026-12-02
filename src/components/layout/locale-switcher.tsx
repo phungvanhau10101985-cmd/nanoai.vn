@@ -1,7 +1,6 @@
 'use client'
 
-import { useTransition } from 'react'
-import { useRouter } from 'next/navigation'
+import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   Select,
@@ -10,13 +9,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import {
-  LOCALE_COOKIE_NAME,
-  LOCALE_COOKIE_NAME_LEGACY,
-  WEB_LOCALES,
-  type WebLocale,
-} from '@/lib/i18n/config'
+import { WEB_LOCALES, type WebLocale } from '@/lib/i18n/config'
 import { ensureClientDictionary } from '@/lib/i18n/ensure-client-dictionary'
+import { readWebLocaleFromDocumentCookie, writeWebLocaleCookie } from '@/lib/i18n/read-web-locale-cookie'
 
 type LocaleSwitcherProps = {
   currentLocale: WebLocale
@@ -31,19 +26,21 @@ const LABELS: Record<WebLocale, string> = {
 }
 
 export function LocaleSwitcher({ currentLocale }: LocaleSwitcherProps) {
-  const router = useRouter()
-  const [pending, startTransition] = useTransition()
+  const [pending, setPending] = useState(false)
+  const [shown, setShown] = useState(currentLocale)
+
+  useEffect(() => {
+    setShown(readWebLocaleFromDocumentCookie())
+  }, [currentLocale])
 
   const setLocale = (locale: WebLocale) => {
-    if (locale === currentLocale) return
-    const maxAge = 31536000
-    const tail = `; path=/; max-age=${maxAge}; samesite=lax`
-    document.cookie = `${LOCALE_COOKIE_NAME}=${locale}${tail}`
-    document.cookie = `${LOCALE_COOKIE_NAME_LEGACY}=${locale}${tail}`
+    const live = readWebLocaleFromDocumentCookie()
+    if (locale === live && locale === shown) return
+    setPending(true)
+    setShown(locale)
+    writeWebLocaleCookie(locale)
     void ensureClientDictionary(locale).then(() => {
-      startTransition(() => {
-        router.refresh()
-      })
+      window.location.reload()
     })
   }
 
@@ -51,7 +48,7 @@ export function LocaleSwitcher({ currentLocale }: LocaleSwitcherProps) {
     <>
       <div className="shrink-0 md:hidden">
         <Select
-          value={currentLocale}
+          value={shown}
           onValueChange={(v) => setLocale(v as WebLocale)}
           disabled={pending}
         >
@@ -60,7 +57,7 @@ export function LocaleSwitcher({ currentLocale }: LocaleSwitcherProps) {
             title="Language"
             className="h-7 w-fit min-w-0 max-w-[100%] gap-1 border-indigo-300 bg-indigo-100 px-2 py-0 text-[10px] text-indigo-950 shadow-none [&>svg]:h-3 [&>svg]:w-3 [&>svg]:opacity-60"
           >
-            <SelectValue aria-label={LABELS[currentLocale]} />
+            <SelectValue aria-label={LABELS[shown]} />
           </SelectTrigger>
           <SelectContent align="start" className="min-w-[var(--radix-select-trigger-width)]">
             {WEB_LOCALES.map((locale) => (
@@ -77,7 +74,7 @@ export function LocaleSwitcher({ currentLocale }: LocaleSwitcherProps) {
           <Button
             key={locale}
             type="button"
-            variant={locale === currentLocale ? 'default' : 'ghost'}
+            variant={locale === shown ? 'default' : 'ghost'}
             size="sm"
             onClick={() => setLocale(locale)}
             disabled={pending}

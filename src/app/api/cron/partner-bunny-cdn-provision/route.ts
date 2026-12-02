@@ -28,7 +28,7 @@ function isAuthorized(req: NextRequest): boolean {
 
 async function handleCron(req: NextRequest) {
   if (!isAuthorized(req)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  if (!isPgConfigured()) return NextResponse.json({ error: 'DATABASE_URL not configured.' }, { status: 503 })
+  if (!isPgConfigured()) return NextResponse.json({ error: 'Not configured.' }, { status: 503 })
   if (!partnerBunnyAccountConfigured()) {
     return NextResponse.json({ ok: true, skipped: true, reason: 'missing BUNNY_ACCOUNT_API_KEY' })
   }

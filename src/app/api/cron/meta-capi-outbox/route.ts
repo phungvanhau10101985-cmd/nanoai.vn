@@ -15,7 +15,7 @@ export const dynamic = 'force-dynamic'
  */
 export async function POST(req: NextRequest) {
   if (!isPgConfigured()) {
-    return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
+    return NextResponse.json({ error: 'Not configured.' }, { status: 503 })
   }
   const secret = process.env.CRON_SECRET?.trim()
   if (secret) {

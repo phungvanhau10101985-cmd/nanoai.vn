@@ -1,0 +1,11 @@
+[Unit]
+Description=Keep NanoAI Node port 3000 local-only
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/nanoai-lock-node-port.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

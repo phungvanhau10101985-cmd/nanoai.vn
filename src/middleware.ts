@@ -23,6 +23,11 @@ import {
 } from '@/lib/messaging/partner-custom-domain-site-path'
 import { getInternalBaseUrl } from '@/lib/internal-url'
 import {
+  abuseClientIp,
+  abuseRateLimitMessage,
+  takeAbuseSlot,
+} from '@/lib/api/abuse-rate-limit'
+import {
   PARTNER_CUSTOM_DOMAIN_SLUG_COOKIE,
   PARTNER_CUSTOM_DOMAIN_SLUG_MAX_AGE_SEC,
   readSignedPartnerCustomDomainSlug,
@@ -30,7 +35,14 @@ import {
   trustedPartnerSiteSlugFromEdgeHeaders,
 } from '@/lib/messaging/partner-custom-domain-slug-cookie'
 
-const LOCALE_COOKIE_OPTS = { path: '/', maxAge: 60 * 60 * 24 * 365, sameSite: 'lax' as const }
+function localeCookieOpts(request: NextRequest) {
+  return {
+    path: '/',
+    maxAge: 60 * 60 * 24 * 365,
+    sameSite: 'lax' as const,
+    secure: request.nextUrl.protocol === 'https:' || request.headers.get('x-forwarded-proto') === 'https',
+  }
+}
 
 function localeFromRequestCookies(request: NextRequest) {
   return (
@@ -39,9 +51,19 @@ function localeFromRequestCookies(request: NextRequest) {
   )
 }
 
-function mirrorLocaleCookies(response: NextResponse, locale: string) {
-  response.cookies.set(LOCALE_COOKIE_NAME, locale, LOCALE_COOKIE_OPTS)
-  response.cookies.set(LOCALE_COOKIE_NAME_LEGACY, locale, LOCALE_COOKIE_OPTS)
+/** `?ui_locale=` thắng cookie. Chuyển về `vi` phải ghi đè cookie ngôn ngữ trước đó. */
+function localeForResponse(request: NextRequest) {
+  return (
+    normalizeWebLocale(request.nextUrl.searchParams.get('ui_locale'))
+    || localeFromRequestCookies(request)
+    || DEFAULT_WEB_LOCALE
+  )
+}
+
+function mirrorLocaleCookies(response: NextResponse, request: NextRequest, locale: string) {
+  const opts = localeCookieOpts(request)
+  response.cookies.set(LOCALE_COOKIE_NAME, locale, opts)
+  response.cookies.set(LOCALE_COOKIE_NAME_LEGACY, locale, opts)
 }
 
 function resolveEmailSessionMaxAgeSec(): number {
@@ -109,8 +131,7 @@ function partnerCustomDomainRewrite(
   })
   rewriteResponse.headers.set(PARTNER_CUSTOM_DOMAIN_HEADER, host)
   applyCommonResponseHeaders(rewriteResponse, request, host)
-  const cookieLocale = localeFromRequestCookies(request)
-  mirrorLocaleCookies(rewriteResponse, cookieLocale || DEFAULT_WEB_LOCALE)
+  mirrorLocaleCookies(rewriteResponse, request, localeForResponse(request))
   return rewriteResponse
 }
 
@@ -155,6 +176,12 @@ function applyCommonResponseHeaders(response: NextResponse, request: NextRequest
     varyTokens.add(token)
   )
   response.headers.set('Vary', Array.from(varyTokens).join(', '))
+  response.headers.delete('x-powered-by')
+  const https =
+    request.nextUrl.protocol === 'https:' || request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() === 'https'
+  if (https) {
+    response.headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+  }
   // Do not send Accept-CH / Critical-CH. Chrome may restart the navigation to attach
   // viewport hints — that looks like a random F5 on deposit, Sửa nhanh, and every open tab.
   // Live machine selection uses UA + `pw-live-device` cookie written without reload.
@@ -172,8 +199,7 @@ function nextOnCustomDomain(request: NextRequest, host: string, siteSlug: string
   applyPartnerSiteSlugHeader(requestHeaders, request.nextUrl.pathname, siteSlug)
   const response = NextResponse.next({ request: { headers: requestHeaders } })
   applyCommonResponseHeaders(response, request, host)
-  const cookieLocale = localeFromRequestCookies(request)
-  mirrorLocaleCookies(response, cookieLocale || DEFAULT_WEB_LOCALE)
+  mirrorLocaleCookies(response, request, localeForResponse(request))
   return response
 }
 
@@ -203,6 +229,39 @@ function rewritePublishedCustomDomain(
 const SERVER_ACTION_ID = /^[a-f0-9]{40}$/i
 
 export async function middleware(request: NextRequest) {
+  const path = request.nextUrl.pathname
+  if (path.startsWith('/api/')) {
+    // POST hub-chat được đếm trong route handler (cùng process Node). Không đếm lần hai ở đây.
+    const hubPost =
+      request.method === 'POST'
+      && (path === '/api/hub-chat' || path.startsWith('/api/hub-chat/'))
+    const slot = hubPost
+      ? { ok: true as const }
+      : takeAbuseSlot({
+          ip: abuseClientIp(request.headers),
+          path,
+          method: request.method,
+        })
+    if (!slot.ok) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: 'rate_limited',
+          detail: abuseRateLimitMessage(localeForResponse(request)),
+          retry_after_seconds: slot.retryAfterSec,
+        },
+        {
+          status: 429,
+          headers: {
+            'Retry-After': String(slot.retryAfterSec),
+            'Cache-Control': 'no-store',
+          },
+        }
+      )
+    }
+    return NextResponse.next()
+  }
+
   const nextAction = request.headers.get('next-action')
   if (nextAction !== null && !SERVER_ACTION_ID.test(nextAction)) {
     return new NextResponse(null, { status: 404 })
@@ -307,9 +366,7 @@ export async function middleware(request: NextRequest) {
     const response = NextResponse.next({
       request: { headers: forwarded },
     })
-    const cookieLocale = localeFromRequestCookies(request)
-    const locale = cookieLocale || DEFAULT_WEB_LOCALE
-    mirrorLocaleCookies(response, locale)
+    mirrorLocaleCookies(response, request, localeForResponse(request))
     refreshEmailSessionCookies(response, request)
     applyCommonResponseHeaders(response, request, host)
     return response
@@ -318,9 +375,7 @@ export async function middleware(request: NextRequest) {
   const response = NextResponse.next({
     request: { headers: forwarded },
   })
-  const cookieLocale = localeFromRequestCookies(request)
-  const locale = cookieLocale || DEFAULT_WEB_LOCALE
-  mirrorLocaleCookies(response, locale)
+  mirrorLocaleCookies(response, request, localeForResponse(request))
   applyCommonResponseHeaders(response, request, host)
 
   return response
@@ -328,6 +383,6 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|pw-shop-runtime/|api/|(?!favicon|apple-touch-icon|icons/|pwa-icon/|meta/).*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!_next/static|_next/image|pw-shop-runtime/|(?!favicon|apple-touch-icon|icons/|pwa-icon/|meta/).*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
   ],
 }

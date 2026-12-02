@@ -15,7 +15,7 @@ import { bunnyStorageConfigured } from '@/lib/storage/try-on-public-upload'
 export async function GET(req: NextRequest) {
   const secret = process.env.MEETING_RECORDINGS_CRON_SECRET?.trim()
   if (!secret) {
-    return NextResponse.json({ error: 'MEETING_RECORDINGS_CRON_SECRET not configured.' }, { status: 503 })
+    return NextResponse.json({ error: 'Not configured.' }, { status: 503 })
   }
   const auth = req.headers.get('authorization')?.trim()
   if (auth !== `Bearer ${secret}`) {
@@ -23,11 +23,11 @@ export async function GET(req: NextRequest) {
   }
 
   if (!isPgConfigured()) {
-    return NextResponse.json({ error: 'DATABASE_URL not configured.' }, { status: 500 })
+    return NextResponse.json({ error: 'Not configured.' }, { status: 500 })
   }
   if (!bunnyStorageConfigured()) {
     return NextResponse.json(
-      { error: 'Bunny Storage chưa cấu hình (BUNNY_STORAGE_ZONE, BUNNY_STORAGE_API_KEY, BUNNY_STORAGE_PUBLIC_BASE_URL).' },
+      { error: 'Not configured.' },
       { status: 503 }
     )
   }

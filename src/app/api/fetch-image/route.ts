@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { getClientIpFromRequest, isRateLimited } from '@/lib/api/simple-ip-rate-limit'
 import { isPlatformImageCdnUrl } from '@/lib/bunny-cdn-url'
 import { fetchImageWith1688Bypass, sniffImageContentType } from '@/lib/fetch-image-1688'
 import { clampShopImageRetryEdge } from '@/lib/partner-website/shop/inventory-shop-detail'
+import { OutboundUrlBlockedError } from '@/lib/security/safe-outbound-url'
 
 /** Display thumbs/page sizes are well under 1MB. Originals (5–20MB) must not pass unchanged. */
 const STOREFRONT_IMAGE_MAX_BYTES = 2.5 * 1024 * 1024
@@ -60,7 +62,18 @@ async function shrinkForPhone(buf: Buffer, maxEdge: number): Promise<{ body: Buf
  * Client gọi thay vì fetch trực tiếp để tránh CORS.
  * `w` (64–1200) = thu nhỏ file Bunny/AliCDN quá lớn để điện thoại decode.
  */
+function publicImageError(error: unknown) {
+  if (error instanceof OutboundUrlBlockedError) return 'URL không hợp lệ'
+  const msg = error instanceof Error ? error.message : ''
+  if (msg.startsWith('Ảnh') || msg === 'Không phải ảnh' || msg === 'URL không hợp lệ') return msg
+  return 'Không tải được ảnh'
+}
+
 export async function GET(request: NextRequest) {
+  const ip = getClientIpFromRequest(request)
+  if (isRateLimited(`fetch-image:${ip}`, 120, 60_000)) {
+    return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+  }
   const url = request.nextUrl.searchParams.get('url')
   if (!url || !/^https?:\/\//i.test(url)) {
     return NextResponse.json({ error: 'URL không hợp lệ' }, { status: 400 })
@@ -84,7 +97,6 @@ export async function GET(request: NextRequest) {
     const shrunk = await shrinkForPhone(buf, edge)
     return imageResponse(shrunk.body, shrunk.contentType)
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e)
-    return NextResponse.json({ error: msg }, { status: 400 })
+    return NextResponse.json({ error: publicImageError(e) }, { status: 400 })
   }
 }

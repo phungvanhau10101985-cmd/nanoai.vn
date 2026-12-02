@@ -5,8 +5,8 @@ import { readGuestAccountIdFromRequest } from '@/lib/messaging/guest-account-ses
 import {
   MESSAGING_GUEST_ACCOUNT_COOKIE,
   MESSAGING_GUEST_ACCOUNT_COOKIE_LEGACY,
-  MESSAGING_GUEST_ACCOUNT_SYNC_COOKIE,
 } from '@/lib/messaging/guest-account-session'
+import { provenGuestIdFromCookieValues } from '@/lib/messaging/guest-capability'
 import {
   fetchExistingPartnerInventoryIdsInOrderFromPg,
   fetchPartnerInventoryCardsByIdsInOrderFromPg,
@@ -44,7 +44,6 @@ import {
   createGuestSessionId,
   MESSAGING_GUEST_SESSION_COOKIE,
   MESSAGING_GUEST_SESSION_COOKIE_LEGACY,
-  MESSAGING_GUEST_SESSION_SYNC_COOKIE,
   readGuestSessionIdFromRequestStrictOrLoose,
 } from '@/lib/messaging/guest-auth-session'
 import { isValidMessagingGuestSessionId } from '@/lib/messaging/guest-session-id'
@@ -188,24 +187,17 @@ export async function peekSiteVisitorAccountKeyFromRequest(
 export async function peekSiteVisitorAccountKey(): Promise<string> {
   const user = await getEmailSessionUser()
   const jar = cookies()
-  const pick = (...names: string[]) => {
-    for (const name of names) {
-      const value = jar.get(name)?.value?.trim()
-      if (value) return value
-    }
-    return ''
-  }
-  const guestAccount = pick(
-    MESSAGING_GUEST_ACCOUNT_COOKIE,
-    MESSAGING_GUEST_ACCOUNT_COOKIE_LEGACY,
-    MESSAGING_GUEST_ACCOUNT_SYNC_COOKIE
+  const guestAccount = provenGuestIdFromCookieValues(
+    jar.get(MESSAGING_GUEST_ACCOUNT_COOKIE)?.value,
+    jar.get(MESSAGING_GUEST_ACCOUNT_COOKIE_LEGACY)?.value
   )
   if (guestAccount) return guestAccount
   if (user?.id) return user.id
-  return pick(
-    MESSAGING_GUEST_SESSION_COOKIE,
-    MESSAGING_GUEST_SESSION_COOKIE_LEGACY,
-    MESSAGING_GUEST_SESSION_SYNC_COOKIE
+  return (
+    provenGuestIdFromCookieValues(
+      jar.get(MESSAGING_GUEST_SESSION_COOKIE)?.value,
+      jar.get(MESSAGING_GUEST_SESSION_COOKIE_LEGACY)?.value
+    ) || ''
   )
 }
 

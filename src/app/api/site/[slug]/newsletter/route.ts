@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { getClientIpFromRequest, isRateLimited } from '@/lib/api/simple-ip-rate-limit'
 import { isSmtpConfigured } from '@/lib/email/smtp'
 import {
   ensurePartnerEmailSendSettingsFromPg,
@@ -22,9 +23,20 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ slug: 
   const shop = await loadPartnerSiteShopContext(slug)
   if (!shop) return json({ ok: false, error: 'not_found' }, 404)
 
+  const ip = getClientIpFromRequest(request)
+  if (
+    isRateLimited(`newsletter:${shop.partnerId}:${ip}`, 5, 60 * 60_000) ||
+    isRateLimited(`newsletter-shop:${shop.partnerId}`, 100, 60 * 60_000)
+  ) {
+    return json({ ok: false, error: 'rate_limited' }, 429)
+  }
+
   const body = (await request.json().catch(() => null)) as { email?: unknown } | null
   const email = String(body?.email ?? '').trim()
   if (!isValidPartnerEmail(email)) return json({ ok: false, error: 'invalid_email' }, 400)
+  if (isRateLimited(`newsletter-email:${shop.partnerId}:${email.toLowerCase()}`, 3, 24 * 60 * 60_000)) {
+    return json({ ok: false, error: 'rate_limited' }, 429)
+  }
 
   const up = await upsertNewsletterSubscriberFromPg({
     partnerId: shop.partnerId,

@@ -33,7 +33,7 @@ async function handleCron(req: NextRequest) {
     return NextResponse.json({ ok: true, skipped: true, reason: 'BUNNY_DELETE_ON_PRODUCT_DELETE=false' })
   }
   if (!isPgConfigured()) {
-    return NextResponse.json({ error: 'DATABASE_URL not configured.' }, { status: 503 })
+    return NextResponse.json({ error: 'Not configured.' }, { status: 503 })
   }
   const limitRaw = Number(req.nextUrl.searchParams.get('limit') || '')
   const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(500, Math.floor(limitRaw)) : undefined

@@ -10,7 +10,7 @@ import { notifyCoachReviewDueIfAllowed } from '@/lib/notifications/notify-job-ev
 export async function GET(req: NextRequest) {
   const secret = process.env.COACH_REVIEW_REMINDER_CRON_SECRET?.trim()
   if (!secret) {
-    return NextResponse.json({ error: 'COACH_REVIEW_REMINDER_CRON_SECRET not configured.' }, { status: 503 })
+    return NextResponse.json({ error: 'Not configured.' }, { status: 503 })
   }
   const auth = req.headers.get('authorization')?.trim()
   if (auth !== `Bearer ${secret}`) {
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
   }
 
   if (!isPgConfigured()) {
-    return NextResponse.json({ error: 'Database not configured.' }, { status: 503 })
+    return NextResponse.json({ error: 'Not configured.' }, { status: 503 })
   }
 
   const nowIso = new Date().toISOString()

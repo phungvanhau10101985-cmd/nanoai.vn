@@ -49,6 +49,7 @@ else
   HTTP_ONLY="${NGINX_SITES_AVAILABLE}/partner-${SAFE_NAME}-http.conf"
   cat > "${HTTP_ONLY}" <<'NGINXEOF'
 server {
+    include /etc/nginx/snippets/nanoai-abuse-status.inc;
     listen 80;
     listen [::]:80;
     server_name HOST_PLACEHOLDER;
@@ -59,9 +60,10 @@ server {
     }
 
     location / {
+        include /etc/nginx/snippets/nanoai-abuse-guard.inc;
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Real-IP $nanoai_client_ip;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
     }

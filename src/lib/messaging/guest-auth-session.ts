@@ -1,14 +1,12 @@
 import type { NextRequest, NextResponse } from 'next/server'
 import { EMAIL_SESSION_MAX_AGE_SEC } from '@/lib/auth/email-session-max-age'
 import { writeGuestAccountCookie } from '@/lib/messaging/guest-account-session'
-import {
-  isValidMessagingGuestSessionId,
-  LOOSE_RFC4122_UUID_STRING_RE,
-} from '@/lib/messaging/guest-session-id'
+import { provenGuestIdFromCookieValues, signGuestCapability } from '@/lib/messaging/guest-capability'
+import { isValidMessagingGuestSessionId } from '@/lib/messaging/guest-session-id'
 
 export const MESSAGING_GUEST_SESSION_COOKIE = 'app_guest_session_id'
 export const MESSAGING_GUEST_SESSION_COOKIE_LEGACY = 'nanoai_guest_session_id'
-/** Cookie không HttpOnly — iOS/Safari hay xóa localStorage; JS đọc được để gửi header trước fetch đầu. */
+/** Cookie JS đọc được để giữ id trên iOS. Không dùng làm bằng chứng đăng nhập. */
 export const MESSAGING_GUEST_SESSION_SYNC_COOKIE = 'app_guest_session_sync'
 export const MESSAGING_GUEST_SESSION_HEADER = 'x-guest-session-id'
 
@@ -16,40 +14,25 @@ export const MESSAGING_GUEST_SESSION_HEADER = 'x-guest-session-id'
 export const MESSAGING_GUEST_SESSION_STORAGE_KEY = 'app_guest_session_id'
 export const MESSAGING_GUEST_SESSION_STORAGE_KEY_LEGACY = 'nanoai_guest_session_id'
 
-export function readGuestSessionIdFromHeader(request: NextRequest): string | null {
-  const raw = request.headers.get(MESSAGING_GUEST_SESSION_HEADER)?.trim() ?? ''
-  if (!raw) return null
-  return isValidMessagingGuestSessionId(raw) ? raw : null
-}
-
-export function readGuestSessionIdFromRequest(request: NextRequest): string | null {
-  return readGuestSessionIdFromHeader(request) ?? ((): string | null => {
-    const raw =
-      request.cookies.get(MESSAGING_GUEST_SESSION_COOKIE)?.value?.trim()
-      ?? request.cookies.get(MESSAGING_GUEST_SESSION_COOKIE_LEGACY)?.value?.trim()
-      ?? request.cookies.get(MESSAGING_GUEST_SESSION_SYNC_COOKIE)?.value?.trim()
-      ?? ''
-    if (!raw) return null
-    return isValidMessagingGuestSessionId(raw) ? raw : null
-  })()
-}
-
-/** Dùng khi cần khớp `order.external_thread_id` / DB: chấp nhận UUID «lỏng» nếu strict RFC 4122 từ chối. */
-export function readLooseGuestSessionIdFromRequest(request: NextRequest): string | null {
-  const fromHeader = request.headers.get(MESSAGING_GUEST_SESSION_HEADER)?.trim() ?? ''
-  if (fromHeader && LOOSE_RFC4122_UUID_STRING_RE.test(fromHeader)) return fromHeader
-  const raw =
-    request.cookies.get(MESSAGING_GUEST_SESSION_COOKIE)?.value?.trim()
-    ?? request.cookies.get(MESSAGING_GUEST_SESSION_COOKIE_LEGACY)?.value?.trim()
-    ?? request.cookies.get(MESSAGING_GUEST_SESSION_SYNC_COOKIE)?.value?.trim()
-    ?? ''
-  if (raw && LOOSE_RFC4122_UUID_STRING_RE.test(raw)) return raw
+/** Header không còn là bằng chứng. Giữ hàm để caller cũ không đọc nhầm UUID client tự gửi. */
+export function readGuestSessionIdFromHeader(_request: NextRequest): string | null {
   return null
 }
 
-/** Ưu tiên session đã validate; fallback loose để PATCH checkout vẫn khớp đơn nháp tạo lúc ẩn danh. */
+export function readGuestSessionIdFromRequest(request: NextRequest): string | null {
+  return provenGuestIdFromCookieValues(
+    request.cookies.get(MESSAGING_GUEST_SESSION_COOKIE)?.value,
+    request.cookies.get(MESSAGING_GUEST_SESSION_COOKIE_LEGACY)?.value
+  )
+}
+
+/** Cùng cookie HttpOnly đã ký. UUID trần trong header hoặc cookie sync không được nhận. */
+export function readLooseGuestSessionIdFromRequest(request: NextRequest): string | null {
+  return readGuestSessionIdFromRequest(request)
+}
+
 export function readGuestSessionIdFromRequestStrictOrLoose(request: NextRequest): string | null {
-  return readGuestSessionIdFromRequest(request) ?? readLooseGuestSessionIdFromRequest(request)
+  return readGuestSessionIdFromRequest(request)
 }
 
 export function createGuestSessionId(): string {
@@ -57,6 +40,7 @@ export function createGuestSessionId(): string {
 }
 
 export function writeGuestSessionCookie(response: NextResponse, request: NextRequest, sessionId: string) {
+  const proven = signGuestCapability(sessionId)
   const opts = {
     httpOnly: true,
     sameSite: 'lax' as const,
@@ -72,8 +56,10 @@ export function writeGuestSessionCookie(response: NextResponse, request: NextReq
     path: '/',
     maxAge: EMAIL_SESSION_MAX_AGE_SEC,
   }
-  response.cookies.set(MESSAGING_GUEST_SESSION_COOKIE, sessionId, opts)
-  response.cookies.set(MESSAGING_GUEST_SESSION_COOKIE_LEGACY, sessionId, opts)
+  if (proven) {
+    response.cookies.set(MESSAGING_GUEST_SESSION_COOKIE, proven, opts)
+    response.cookies.set(MESSAGING_GUEST_SESSION_COOKIE_LEGACY, proven, opts)
+  }
   response.cookies.set(MESSAGING_GUEST_SESSION_SYNC_COOKIE, sessionId, syncOpts)
 }
 

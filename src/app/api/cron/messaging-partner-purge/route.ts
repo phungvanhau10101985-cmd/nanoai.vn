@@ -25,7 +25,7 @@ function isAuthorized(req: NextRequest): boolean {
 /** Hoàn tất xóa mềm workspace đến hạn (`purge_at` <= now). */
 export async function POST(req: NextRequest) {
   if (!isAuthorized(req)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  if (!isPgConfigured()) return NextResponse.json({ error: 'DATABASE_URL not configured.' }, { status: 503 })
+  if (!isPgConfigured()) return NextResponse.json({ error: 'Not configured.' }, { status: 503 })
 
   const ids = await finalizeDueMessagingPartnerPurgesFromPg()
   let bunnyDeleted = 0

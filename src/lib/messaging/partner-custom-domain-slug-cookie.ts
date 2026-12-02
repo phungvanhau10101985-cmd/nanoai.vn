@@ -10,11 +10,14 @@ export const PARTNER_CUSTOM_DOMAIN_SLUG_MAX_AGE_SEC = 300
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,78}[a-z0-9]$/i
 
 function edgeSecret(): string {
-  return (
+  const configured =
     process.env.NANOAI_EDGE_SECRET?.trim() ||
+    process.env.CUSTOMER_API_KEY_ENCRYPTION_SECRET?.trim() ||
     process.env.APP_INTERNAL_URL?.trim() ||
-    'nanoai-partner-edge'
-  )
+    ''
+  if (configured) return configured
+  if (process.env.NODE_ENV === 'production') return ''
+  return 'nanoai-partner-edge'
 }
 
 function toHex(buffer: ArrayBuffer): string {
@@ -47,7 +50,7 @@ export function requestCameFromNanoaiEdge(getHeader: (name: string) => string | 
 export async function signPartnerCustomDomainSlugCookie(host: string, slug: string): Promise<string> {
   const h = host.trim().toLowerCase()
   const s = slug.trim().toLowerCase()
-  if (!h || !isPartnerSiteSlugToken(s)) return ''
+  if (!h || !isPartnerSiteSlugToken(s) || !edgeSecret()) return ''
   const sig = await hmacHex(`${h}\n${s}`)
   return `${s}.${sig}`
 }
@@ -56,6 +59,7 @@ export async function readSignedPartnerCustomDomainSlug(
   host: string,
   cookieValue: string | null | undefined
 ): Promise<string> {
+  if (!edgeSecret()) return ''
   const raw = String(cookieValue || '').trim()
   const dot = raw.lastIndexOf('.')
   if (dot <= 0) return ''

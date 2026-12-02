@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { getClientIpFromRequest, isRateLimited } from '@/lib/api/simple-ip-rate-limit'
 import {
   fetchPartnerOrderForPublicTrackingFromPg,
   fetchPartnerOrderLinesFromPg,
@@ -121,6 +122,9 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ slug: s
   }
   const shop = await loadPartnerSiteShopContext(slug)
   if (!shop) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (isRateLimited(`order-track:${shop.partnerId}:${getClientIpFromRequest(request)}`, 8, 10 * 60_000)) {
+    return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+  }
 
   const code = String(request.nextUrl.searchParams.get('code') ?? '').trim()
   const phone = String(request.nextUrl.searchParams.get('phone') ?? '').trim()
@@ -141,6 +145,9 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ slug: 
   }
   const shop = await loadPartnerSiteShopContext(slug)
   if (!shop) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (isRateLimited(`order-track:${shop.partnerId}:${getClientIpFromRequest(request)}`, 8, 10 * 60_000)) {
+    return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+  }
 
   const body = (await request.json().catch(() => null)) as { code?: string; phone?: string } | null
   const code = String(body?.code ?? '').trim()

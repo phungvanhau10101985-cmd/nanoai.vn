@@ -2,7 +2,6 @@
 
 import Image from 'next/image'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import {
   memo,
   useCallback,
@@ -11,7 +10,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useTransition,
 } from 'react'
 import { createPortal } from 'react-dom'
 import type { ChangeEvent, RefObject } from 'react'
@@ -110,12 +108,8 @@ import {
 import type { Dictionary } from '@/lib/i18n/dictionaries'
 import { ensureClientDictionary } from '@/lib/i18n/ensure-client-dictionary'
 import { CREATION_SIDEBAR_POPULAR_LINKS } from '@/lib/creation-tool-sidebar-config'
-import {
-  LOCALE_COOKIE_NAME,
-  LOCALE_COOKIE_NAME_LEGACY,
-  WEB_LOCALES,
-  type WebLocale,
-} from '@/lib/i18n/config'
+import { WEB_LOCALES, type WebLocale } from '@/lib/i18n/config'
+import { readWebLocaleFromDocumentCookie, writeWebLocaleCookie } from '@/lib/i18n/read-web-locale-cookie'
 import type { Json } from '@/types/database.types'
 import {
   Camera,
@@ -1374,8 +1368,12 @@ function GuestChatLocaleSwitches({
   /** Nhãn a11y chọn ngôn ngữ (theo locale trang). */
   languageSelectAriaLabel: string
 }) {
-  const router = useRouter()
-  const [pending, startTransition] = useTransition()
+  const [pending, setPending] = useState(false)
+  const [shown, setShown] = useState(currentLocale)
+
+  useEffect(() => {
+    setShown(readWebLocaleFromDocumentCookie())
+  }, [currentLocale])
   const [embedLocaleSheetOpen, setEmbedLocaleSheetOpen] = useState(false)
   const [embedLocalePortalReady, setEmbedLocalePortalReady] = useState(false)
   /** Nhúng: mặc định ưu tiên sheet (tránh <select> iframe iOS); layout effect có thể chuyển sang native select nếu khung rất rộng + chuột. */
@@ -1417,7 +1415,7 @@ function GuestChatLocaleSwitches({
     const measure = () => {
       const el = localeLabelMeasureRef.current
       if (!el) {
-        setEmbedSelectWidthPx(initialEmbedLocaleSelectWidthPx(currentLocale))
+        setEmbedSelectWidthPx(initialEmbedLocaleSelectWidthPx(shown))
         return
       }
       const textW = el.getBoundingClientRect().width
@@ -1428,14 +1426,14 @@ function GuestChatLocaleSwitches({
     measure()
     window.addEventListener('resize', measure, { passive: true })
     return () => window.removeEventListener('resize', measure)
-  }, [variant, embedTouchSheet, currentLocale])
+  }, [variant, embedTouchSheet, shown])
 
   const setLocale = (locale: WebLocale) => {
-    if (locale === currentLocale) return
-    const maxAge = 31536000
-    const tail = `; path=/; max-age=${maxAge}; samesite=lax`
-    document.cookie = `${LOCALE_COOKIE_NAME}=${locale}${tail}`
-    document.cookie = `${LOCALE_COOKIE_NAME_LEGACY}=${locale}${tail}`
+    const live = readWebLocaleFromDocumentCookie()
+    if (locale === live && locale === shown) return
+    setPending(true)
+    setShown(locale)
+    writeWebLocaleCookie(locale)
     void (async () => {
       try {
         await fetch(`/api/messaging/guest/${encodeURIComponent(slug)}/ui-locale`, {
@@ -1445,18 +1443,12 @@ function GuestChatLocaleSwitches({
           body: JSON.stringify({ uiLocale: locale }),
         })
       } catch {
-        // Cookie vẫn đổi — UI refresh; metadata có thể cập nhật ở tin sau
+        // Cookie vẫn đổi — UI tải lại; metadata có thể cập nhật ở tin sau
       }
       await ensureClientDictionary(locale)
-      startTransition(() => {
-        if (typeof window !== 'undefined') {
-          const u = new URL(window.location.href)
-          u.searchParams.set('ui_locale', locale)
-          router.replace(`${u.pathname}${u.search}${u.hash}`)
-        } else {
-          router.refresh()
-        }
-      })
+      const u = new URL(window.location.href)
+      u.searchParams.set('ui_locale', locale)
+      window.location.assign(`${u.pathname}${u.search}${u.hash}`)
     })()
   }
 
@@ -1487,7 +1479,7 @@ function GuestChatLocaleSwitches({
                     type="button"
                     disabled={pending}
                     className={`min-h-[48px] w-full rounded-lg border px-3 py-3 text-base font-semibold transition-colors active:opacity-90 ${
-                      locale === currentLocale
+                      locale === shown
                         ? 'border-violet-500 bg-violet-600 text-white'
                         : 'border-border/80 bg-muted/40 text-foreground hover:bg-muted/70'
                     } disabled:opacity-50`}
@@ -1519,7 +1511,7 @@ function GuestChatLocaleSwitches({
           aria-expanded={embedLocaleSheetOpen}
           onClick={() => setEmbedLocaleSheetOpen(true)}
         >
-          <span className="max-w-[6.5rem] truncate">{GUEST_CHAT_LOCALE_SHORT[currentLocale]}</span>
+          <span className="max-w-[6.5rem] truncate">{GUEST_CHAT_LOCALE_SHORT[shown]}</span>
           <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-60" aria-hidden />
         </button>
         {embedLocaleLayer}
@@ -1536,7 +1528,7 @@ function GuestChatLocaleSwitches({
           className="pointer-events-none absolute left-0 top-0 whitespace-nowrap font-sans text-xs font-semibold leading-none [visibility:hidden]"
           aria-hidden
         >
-          {GUEST_CHAT_LOCALE_SHORT[currentLocale]}
+          {GUEST_CHAT_LOCALE_SHORT[shown]}
         </span>
         <select
           className="box-border h-8 min-w-0 max-w-full cursor-pointer appearance-none rounded-md border border-input bg-background py-1 pl-2 pr-7 font-sans text-xs font-semibold leading-none shadow-sm ring-offset-background focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
@@ -1544,7 +1536,7 @@ function GuestChatLocaleSwitches({
             width: embedSelectWidthPx,
             maxWidth: 'min(100%, 12rem)',
           }}
-          value={currentLocale}
+          value={shown}
           disabled={pending}
           onChange={(e) => setLocale(e.target.value as WebLocale)}
           aria-label={languageSelectAriaLabel}
@@ -1573,7 +1565,7 @@ function GuestChatLocaleSwitches({
         <Button
           key={locale}
           type="button"
-          variant={locale === currentLocale ? 'default' : 'ghost'}
+          variant={locale === shown ? 'default' : 'ghost'}
           size="sm"
           disabled={pending}
           onClick={() => setLocale(locale)}

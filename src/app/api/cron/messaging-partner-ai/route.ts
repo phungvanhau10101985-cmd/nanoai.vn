@@ -11,7 +11,7 @@ import { runMessagingPartnerAiJobBatch } from '@/lib/messaging/partner-ai-run-jo
 async function handleCron(req: NextRequest) {
   const secret = process.env.MESSAGING_PARTNER_AI_CRON_SECRET?.trim()
   if (!secret) {
-    return NextResponse.json({ error: 'MESSAGING_PARTNER_AI_CRON_SECRET not configured.' }, { status: 503 })
+    return NextResponse.json({ error: 'Not configured.' }, { status: 503 })
   }
   const auth = req.headers.get('authorization')?.trim()
   if (auth !== `Bearer ${secret}`) {
@@ -20,7 +20,7 @@ async function handleCron(req: NextRequest) {
 
   if (!isPgConfigured()) {
     return NextResponse.json(
-      { error: 'DATABASE_URL not configured — messaging partner AI cron requires Postgres.' },
+      { error: 'Not configured.' },
       { status: 503 }
     )
   }

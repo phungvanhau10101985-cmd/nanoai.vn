@@ -18,7 +18,7 @@ import {
 export async function GET(req: NextRequest) {
   const secret = process.env.ADMIN_WORKSHEET_VERIFY_CRON_SECRET?.trim()
   if (!secret) {
-    return NextResponse.json({ error: 'ADMIN_WORKSHEET_VERIFY_CRON_SECRET chưa cấu hình.' }, { status: 503 })
+    return NextResponse.json({ error: 'Not configured.' }, { status: 503 })
   }
   const auth = req.headers.get('authorization')?.trim()
   if (auth !== `Bearer ${secret}`) {
@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
   }
 
   if (!isPgConfigured()) {
-    return NextResponse.json({ error: 'Database not configured.' }, { status: 503 })
+    return NextResponse.json({ error: 'Not configured.' }, { status: 503 })
   }
 
   const batchSize = Math.min(5, Math.max(1, Number(req.nextUrl.searchParams.get('batchSize')) || 2))

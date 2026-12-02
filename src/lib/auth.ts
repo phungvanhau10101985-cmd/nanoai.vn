@@ -4,18 +4,12 @@ import { getEmailSessionUser } from '@/lib/auth/email-session-user'
 import {
   MESSAGING_GUEST_ACCOUNT_COOKIE,
   MESSAGING_GUEST_ACCOUNT_COOKIE_LEGACY,
-  MESSAGING_GUEST_ACCOUNT_HEADER,
 } from '@/lib/messaging/guest-account-session'
+import { provenGuestIdFromCookieValues } from '@/lib/messaging/guest-capability'
 import { isValidUuidString } from '@/lib/validate-uuid'
 import { isPgConfigured } from '@/lib/db/pool'
 import { pgQueryOne } from '@/lib/db/pg-query'
-import {
-  buildGuestTrialEmail,
-  canGuestUseCreditTrial,
-  clearGuestTrialUserIdCookie,
-  getOrCreateGuestTrialId,
-  setGuestTrialUserIdCookie,
-} from '@/lib/guest-credit-trial'
+import { resolveWebLocaleFromCookieStore } from '@/lib/i18n/config'
 
 const FORCE_REAL_LOGIN_COOKIE = 'force_real_login'
 
@@ -168,12 +162,11 @@ export { FORCE_REAL_LOGIN_COOKIE }
 
 function readGuestAccountIdForWalletFromRequest(): string | null {
   try {
-    const raw =
-      headers().get(MESSAGING_GUEST_ACCOUNT_HEADER)?.trim()
-      ?? cookies().get(MESSAGING_GUEST_ACCOUNT_COOKIE)?.value?.trim()
-      ?? cookies().get(MESSAGING_GUEST_ACCOUNT_COOKIE_LEGACY)?.value?.trim()
-      ?? ''
-    return isValidUuidString(raw) ? raw : null
+    const jar = cookies()
+    return provenGuestIdFromCookieValues(
+      jar.get(MESSAGING_GUEST_ACCOUNT_COOKIE)?.value,
+      jar.get(MESSAGING_GUEST_ACCOUNT_COOKIE_LEGACY)?.value
+    )
   } catch {
     return null
   }
@@ -240,50 +233,34 @@ export async function getUserForAction(
   return { error: errorMessage }
 }
 
-async function resolveGuestTrialUser(): Promise<AppUser | null> {
-  if (!isPgConfigured()) return null
+const LOGIN_TO_TRY: Record<string, string> = {
+  vi: 'Vui lòng đăng nhập để dùng thử.',
+  en: 'Please sign in to try this.',
+  zh: '请登录后再试用。',
+  ja: '試すにはログインしてください。',
+  ko: '이용하려면 로그인해 주세요.',
+}
+
+export function loginRequiredToTryMessage(): string {
   try {
-    const guestTrialId = getOrCreateGuestTrialId()
-    const email = buildGuestTrialEmail(guestTrialId)
-    const row = await pgQueryOne<{ id: string }>(
-      `select (public.nanoai_ensure_user_by_email($1::text))::text as id`,
-      [email]
-    )
-    const id = String(row?.id ?? '').trim()
-    if (!isValidUuidString(id)) return null
-    setGuestTrialUserIdCookie(id)
-    return {
-      id,
-      email,
-      aud: 'authenticated',
-      app_metadata: {},
-      user_metadata: { guest_trial: true },
-      created_at: new Date().toISOString(),
-    }
+    const locale = resolveWebLocaleFromCookieStore(cookies())
+    return LOGIN_TO_TRY[locale] ?? LOGIN_TO_TRY.vi
   } catch {
-    return null
+    return LOGIN_TO_TRY.vi
   }
 }
 
 /**
- * Dành cho các tính năng tiêu tốn credit:
- * - Đã đăng nhập: dùng user thật.
- * - Chưa đăng nhập: cho dùng thử tối đa 3 credits theo trình duyệt.
- * - Hết ngân sách trial: yêu cầu đăng nhập.
+ * Tính năng tốn credit chỉ chạy khi đã đăng nhập (email hoặc tài khoản shop đã xác thực).
+ * Không tạo tài khoản dùng thử ẩn theo cookie trình duyệt.
  */
 export async function getUserForCreditAction(
-  errorMessage = 'Bạn đã dùng hết 3 credits dùng thử. Vui lòng đăng nhập để tiếp tục.'
+  errorMessage?: string
 ): Promise<{ user: AppUser } | { error: string }> {
   const signedIn = await readRealEmailUser()
   if (signedIn) return { user: signedIn }
   if (!isAuthRequired()) return { user: await canonicalizeUserByEmail(getDevUser()) }
   const user = await getWalletSessionUser()
   if (user) return { user }
-  if (!(await canGuestUseCreditTrial())) {
-    clearGuestTrialUserIdCookie()
-    return { error: errorMessage }
-  }
-  const guestUser = await resolveGuestTrialUser()
-  if (!guestUser) return { error: 'Không thể khởi tạo tài khoản dùng thử. Vui lòng đăng nhập.' }
-  return { user: guestUser }
+  return { error: errorMessage ?? loginRequiredToTryMessage() }
 }

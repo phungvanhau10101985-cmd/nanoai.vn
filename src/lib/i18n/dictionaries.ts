@@ -5290,7 +5290,7 @@ export const VI_DICTIONARY: Dictionary = {
     studioFacePolishDone: 'Đã tối ưu câu mô tả',
     studioFacePolishDoneDesc: 'Sửa thêm nếu cần, rồi bấm tạo ảnh.',
     studioFacePolishFailed: 'Không tối ưu được câu mô tả. Thử lại sau.',
-    studioFacePolishNoKey: 'Chưa cấu hình DEEPSEEK_API_KEY trên server.',
+    studioFacePolishNoKey: 'Chưa cấu hình the AI key trên server.',
     studioFacePolishNeedCredit: 'Không đủ credit. Mỗi lần tối ưu câu tốn 0,1 credit.',
     studioFacePolishWrongStep: 'Chỉ tối ưu câu khi đang ở bước tạo ảnh.',
     studioFacePolishDroppedCopy: 'AI bỏ mất chữ in trong ngoặc. Credit đã hoàn. Thử lại.',
@@ -5372,7 +5372,7 @@ export const VI_DICTIONARY: Dictionary = {
     studioBannerOptimizeDoneDesc: 'Bạn có thể chỉnh thêm hoặc bấm lại nếu chưa ưng ý.',
     studioBannerOptimizeFailed: 'Không tối ưu được nội dung banner. Thử lại sau.',
     studioBannerOptimizeNoDeepSeek:
-      'Chưa cấu hình DEEPSEEK_API_KEY trên server — không thể tối ưu copy banner.',
+      'Chưa cấu hình the AI key trên server — không thể tối ưu copy banner.',
     studioBannerPromptBuildFailed: 'Không tạo được prompt ảnh banner. Thử lại sau.',
     studioBannerBatchMax: 'Mỗi lần tạo tối đa 4 tỷ lệ banner.',
     studioBannerBatchSelected: 'Đã chọn {n} tỷ lệ → tạo {n} banner một lúc.',
@@ -7466,11 +7466,11 @@ export const VI_DICTIONARY: Dictionary = {
     inventoryEmbeddingSyncDoneTitle: 'Đã chạy đồng bộ vector kho',
     inventoryEmbeddingSyncDoneBody: 'Đã xử lý {synced} mục (ảnh + văn bản). Lỗi {failed}.',
     inventoryEmbeddingAutoHint:
-      'Trên trình duyệt: tự chạy nối nhiều lô khi trang Messaging → Cài đặt AI đang mở; đóng tab thì dừng. Chạy ngầm 24/7: bật cron — deploy Vercel (file vercel.json, biến CRON_SECRET + MESSAGING_INVENTORY_EMBED_CRON_SECRET) hoặc crontab curl POST /api/cron/messaging-inventory-embed-backfill — chi tiết .env.example. Vector ảnh chỉ tạo sau khi sản phẩm đã bản địa hóa (localized hoặc skipped).',
+      'Trên trình duyệt: tự chạy nối nhiều lô khi trang Messaging → Cài đặt AI đang mở; đóng tab thì dừng. Chạy ngầm 24/7: bật cron — deploy Vercel (file vercel.json, biến server secret + server secret) hoặc crontab curl POST server cron — chi tiết .env.example. Vector ảnh chỉ tạo sau khi sản phẩm đã bản địa hóa (localized hoặc skipped).',
     inventoryTextEmbeddingTitle: 'Tiến độ tạo vector văn bản',
     inventoryTextEmbeddingSummary: 'Đã tạo {done}/{eligible}. Còn thiếu {pending}. Lỗi {failed}.',
     inventoryTextEmbeddingAutoHint:
-      'Vector văn bản (tên + giá + ghi chú tư vấn) dùng cho tìm kiếm ngữ nghĩa trong chat. Cùng lệnh «Đồng bộ ngay» với vector ảnh; trang mở thì tự chạy nối lô khi còn thiếu ảnh hoặc văn bản; cron /api/cron/messaging-inventory-embed-backfill xử lý nền.',
+      'Vector văn bản (tên + giá + ghi chú tư vấn) dùng cho tìm kiếm ngữ nghĩa trong chat. Cùng lệnh «Đồng bộ ngay» với vector ảnh; trang mở thì tự chạy nối lô khi còn thiếu ảnh hoặc văn bản; cron server cron xử lý nền.',
     inventoryEmbeddingErrorsTitle: 'Danh sách lỗi vector',
     inventoryEmbeddingErrorsSummary: '{count} sản phẩm có lỗi tạo vector (ảnh hoặc văn bản).',
     inventoryEmbeddingErrorsEmpty: 'Không có sản phẩm lỗi vector.',
@@ -7494,7 +7494,7 @@ export const VI_DICTIONARY: Dictionary = {
     inventoryEmbeddingErrorsCsvHeaderTextError: 'Loi vector van ban',
     inventoryEmbeddingErrorsCsvHeaderTextErrorAt: 'Thoi diem loi van ban',
     cronSetupHint:
-      'Production: cấu hình cron gọi GET hoặc POST /api/cron/messaging-partner-ai kèm Bearer MESSAGING_PARTNER_AI_CRON_SECRET (ví dụ mỗi phút) và DEEPSEEK_API_KEY. Không có cron thì job vẫn tạo nhưng AI không bao giờ gửi. Môi trường `next dev` tự chạy xử lý job sau thời gian chờ (không cần cron). Chạy `next start` local mà chưa có cron: thêm MESSAGING_PARTNER_AI_DEV_WAKE=1 vào .env.',
+      'Production: cấu hình cron gọi GET hoặc POST server cron kèm Bearer server secret (ví dụ mỗi phút) và the AI key. Không có cron thì job vẫn tạo nhưng AI không bao giờ gửi. Môi trường `next dev` tự chạy xử lý job sau thời gian chờ (không cần cron). Chạy `next start` local mà chưa có cron: thêm the dev wake flag=1 vào .env.',
     toggleStatusOn: 'Đang bật',
     toggleStatusOff: 'Đang tắt',
     aiEngineTitle: 'AI trả lời thông minh',
@@ -7527,7 +7527,7 @@ export const VI_DICTIONARY: Dictionary = {
     },
     visionSearchTitle: 'Gợi ý sản phẩm khi khách gửi ảnh',
     visionSearchHint:
-      'Dùng Vertex AI Vision Image Warehouse: mỗi shop lọc theo partner_id trong cùng corpus/index. Cần GCP (vùng us-central1 hoặc europe-west4), bucket GCS, service account có Vision AI + Storage; đặt GCS_VISION_CATALOG_BUCKET, VISION_WAREHOUSE_CORPUS_ID, VISION_WAREHOUSE_INDEX_ID, VISION_WAREHOUSE_INDEX_ENDPOINT_ID, tùy chọn GOOGLE_CLOUD_PROJECT_NUMBER. Cron analyze/reindex dùng cùng vùng với shop (lưu trong vision_warehouse_runner khi đồng bộ hoặc gỡ asset). Sau khi import ảnh, bắt buộc chạy cron /api/cron/vision-warehouse-reindex (cùng secret vision catalog) để analyze corpus và rebuild index — tìm theo ảnh chỉ đầy đủ sau bước này. Đồng bộ tích lũy; xóa dòng kho sẽ gỡ asset tương ứng và cần cron lại.',
+      'Dùng Vertex AI Vision Image Warehouse: mỗi shop lọc theo partner_id trong cùng corpus/index. Cần GCP (vùng us-central1 hoặc europe-west4), bucket GCS, service account có Vision AI + Storage; đặt the storage bucket, the corpus id, the index id, the endpoint id, tùy chọn the cloud project number. Cron analyze/reindex dùng cùng vùng với shop (lưu trong vision_warehouse_runner khi đồng bộ hoặc gỡ asset). Sau khi import ảnh, bắt buộc chạy cron server cron (cùng secret vision catalog) để analyze corpus và rebuild index — tìm theo ảnh chỉ đầy đủ sau bước này. Đồng bộ tích lũy; xóa dòng kho sẽ gỡ asset tương ứng và cần cron lại.',
     visionSearchEnable: 'Bật gợi ý theo ảnh',
     visionShopCountryLabel: 'Quốc gia / khu vực shop (gợi ý Vision)',
     visionShopCountryHint:
@@ -7538,7 +7538,7 @@ export const VI_DICTIONARY: Dictionary = {
     visionLocationLabel: 'Vùng Vision (region)',
     visionCategoryLabel: 'Danh mục sản phẩm (index)',
     visionBucketOverrideLabel: 'Bucket GCS (tuỳ chọn)',
-    visionBucketOverrideHint: 'Để trống để dùng GCS_VISION_CATALOG_BUCKET trên server.',
+    visionBucketOverrideHint: 'Để trống để dùng the storage bucket trên server.',
     visionWarehouseInventorySummary:
       'Trong kho: {total} mặt hàng · {withImage} dòng có URL ảnh https (chỉ các dòng này mới được đưa lên Google Vision).',
     visionCatalogSyncStatsTitle: 'Trạng thái đồng bộ catalog ảnh (NanoAI → Google)',
@@ -7558,9 +7558,9 @@ export const VI_DICTIONARY: Dictionary = {
     visionLastSynced: 'Đồng bộ lần cuối',
     visionSyncErrorLabel: 'Lỗi gần nhất',
     visionWarehouseReindexPending:
-      'Đã cập nhật ảnh trên Vision Warehouse; chờ cron rebuild chỉ mục (gọi /api/cron/vision-warehouse-reindex). Tìm theo ảnh sẽ đầy đủ sau khi cron chạy xong.',
+      'Đã cập nhật ảnh trên Vision Warehouse; chờ cron rebuild chỉ mục (gọi server cron). Tìm theo ảnh sẽ đầy đủ sau khi cron chạy xong.',
     visionWarehouseCorpusUnsupportedType:
-      'Corpus trong VISION_WAREHOUSE_CORPUS_ID không phải Image Warehouse loại ảnh (IMAGE): Google từ chối import (CORPUS_UNSUPPORTED_TYPE). Hãy tạo corpus Image Warehouse mới với type IMAGE theo tài liệu Google, gắn index/endpoint phù hợp, cập nhật ID trong .env và cài đặt AI, rồi đồng bộ lại. Corpus video hoặc loại khác không dùng được luồng ảnh này.',
+      'Corpus trong the corpus id không phải Image Warehouse loại ảnh (IMAGE): Google từ chối import (CORPUS_UNSUPPORTED_TYPE). Hãy tạo corpus Image Warehouse mới với type IMAGE theo tài liệu Google, gắn index/endpoint phù hợp, cập nhật ID trong .env và cài đặt AI, rồi đồng bộ lại. Corpus video hoặc loại khác không dùng được luồng ảnh này.',
     visionProductSearchMaintenanceTitle: 'Google Vision Product Search đang bảo trì / hạn chế',
     visionProductSearchMaintenanceDetail:
       'Google tạm không cho tạo hoặc cập nhật catalog qua Product Search cũ (lỗi phía Google). Tham khảo Image Warehouse: https://cloud.google.com/vision-ai/docs/image-warehouse-overview — Đơn xin dùng Product Search cũ: https://forms.gle/QPLzMdwSMCR2pPsq5 — NanoAI đã dùng Image Warehouse để đồng bộ ảnh kho; bạn chỉ thấy thông báo này khi phản hồi Google còn nhắc Product Search.',
@@ -7577,7 +7577,7 @@ export const VI_DICTIONARY: Dictionary = {
       'Đồng bộ tự động dừng do trần an toàn tuyệt đối — hãy bấm đồng bộ để tiếp hoặc kiểm tra lỗi.',
     visionBgSyncTitle: 'Đồng bộ nền lên Google (VPS / cron)',
     visionBgSyncHint:
-      'Xếp hàng job trên server: VPS gọi định kỳ GET hoặc POST /api/cron/vision-catalog-sync kèm Bearer VISION_CATALOG_SYNC_CRON_SECRET (xem .env.example). Có thể đóng tab; khi xong hoặc lỗi, mở lại trang này để xem báo cáo chi tiết. Tuỳ chọn: crontab 1 lần/ngày gọi GET/POST /api/cron/vision-bg-sync-enqueue (cùng Bearer hoặc VISION_BG_SYNC_ENQUEUE_CRON_SECRET) để tự xếp hàng lại đồng bộ nền cho mọi shop đã bật gợi ý theo ảnh — không thay thế cron catalog-sync.',
+      'Xếp hàng job trên server: VPS gọi định kỳ GET hoặc POST server cron kèm Bearer server secret (xem .env.example). Có thể đóng tab; khi xong hoặc lỗi, mở lại trang này để xem báo cáo chi tiết. Tuỳ chọn: crontab 1 lần/ngày gọi GET/POST server cron (cùng Bearer hoặc server secret) để tự xếp hàng lại đồng bộ nền cho mọi shop đã bật gợi ý theo ảnh — không thay thế cron catalog-sync.',
     visionBgSyncButton: 'Bắt đầu đồng bộ nền',
     visionBgSyncUseResumeHint:
       'Nếu tab đang giữ cursor đồng bộ dở (đồng bộ trên trình duyệt trước đó), job nền sẽ tiếp từ cursor đó; nếu không có cursor, quét lại từ đầu.',
@@ -7607,7 +7607,7 @@ export const VI_DICTIONARY: Dictionary = {
       'Mẫu số ~ là số dòng kho đang có link ảnh (ước lượng). Số từ API có thể khác nếu một lượt xử lý nhiều thao tác.',
     visionBgSyncProgressNoImageRows: 'Kho chưa có mặt hàng nào có link ảnh — không ước lượng được tiến độ.',
     visionBgSyncQueuedExplain:
-      '«Đang chờ cron» nghĩa là job đã xếp hàng trên database nhưng **chưa có lần xử lý nào** — số 0/500 là bình thường cho đến khi máy chủ gọi GET/POST `/api/cron/vision-catalog-sync` (Bearer secret) hoặc bạn bấm «Chạy một lượt trên server» bên dưới.',
+      '«Đang chờ cron» nghĩa là job đã xếp hàng trên database nhưng **chưa có lần xử lý nào** — số 0/500 là bình thường cho đến khi máy chủ gọi GET/POST `server cron` (Bearer secret) hoặc bạn bấm «Chạy một lượt trên server» bên dưới.',
     visionBgSyncPostRefreshExplain:
       'Các POST tới `/dashboard/messaging/settings` khoảng 8 giây/lần chỉ là **tải lại trạng thái** job (server action), không phải gọi Google Vision.',
     visionBgSyncRunSliceButton: 'Chạy một lượt trên server',
@@ -10161,7 +10161,7 @@ export const VI_DICTIONARY: Dictionary = {
     cancelled: 'Đã hủy',
     openRow: 'Xem chi tiết phiếu',
     nonePending: 'Không có phiếu nào cần verify.',
-    cronDoc: 'Tự động: GET /api/cron/worksheet-verify-batch với Authorization: Bearer ADMIN_WORKSHEET_VERIFY_CRON_SECRET',
+    cronDoc: 'Tự động: GET server cron với Authorization: Bearer server secret',
     toastStarted: 'Đã tạo báo cáo',
     toastStepOk: 'Đã xử lý một lô',
     toastDone: 'Đã hoàn tất lượt quét',

@@ -2,6 +2,9 @@
 # Copy → /etc/nginx/snippets/nanoai-shop-locations.inc
 # Cần /etc/nginx/conf.d/nanoai.conf (upstream nanoai_next + cache_path + map $pw_partner_site_slug).
 
+server_tokens off;
+proxy_hide_header X-Powered-By;
+
 gzip on;
 gzip_comp_level 5;
 gzip_min_length 256;
@@ -10,11 +13,12 @@ gzip_vary on;
 gzip_types text/plain text/css text/xml application/json application/javascript application/xml image/svg+xml;
 
 location /_next/static/ {
+    include /etc/nginx/snippets/nanoai-abuse-guard.inc;
     proxy_pass http://nanoai_next;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header Connection "";
-    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Real-IP $nanoai_client_ip;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
     expires 1y;
@@ -22,11 +26,12 @@ location /_next/static/ {
 }
 
 location /pw-shop-runtime/ {
+    include /etc/nginx/snippets/nanoai-abuse-guard.inc;
     proxy_pass http://nanoai_next;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header Connection "";
-    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Real-IP $nanoai_client_ip;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-NanoAI-Edge 1;
@@ -35,11 +40,12 @@ location /pw-shop-runtime/ {
 }
 
 location /api/fetch-image {
+    include /etc/nginx/snippets/nanoai-abuse-guard.inc;
     proxy_pass http://nanoai_next;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header Connection "";
-    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Real-IP $nanoai_client_ip;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_cache nanoai_fetch_image;
@@ -50,13 +56,14 @@ location /api/fetch-image {
 
 # Hỗ trợ làm bài: đọc ảnh rồi DeepSeek, Gemini Pro, có khi thêm GPT. Phải đứng trước location /.
 location /ho-tro-lam-bai {
+    include /etc/nginx/snippets/nanoai-abuse-guard.inc;
     proxy_pass http://nanoai_next;
     proxy_http_version 1.1;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
     proxy_set_header Host $host;
     proxy_cache_bypass $http_upgrade;
-    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Real-IP $nanoai_client_ip;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-NanoAI-Edge 1;
@@ -75,10 +82,11 @@ location /ho-tro-lam-bai {
 
 # Excel kho: file lớn + upsert/SEO lâu hơn request thường. Phải đứng trước location /.
 location ~ ^/api/messaging/partners/[0-9a-fA-F-]+/inventory/import$ {
+    include /etc/nginx/snippets/nanoai-abuse-guard.inc;
     proxy_pass http://nanoai_next;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Real-IP $nanoai_client_ip;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-NanoAI-Edge 1;
@@ -96,13 +104,14 @@ location ~ ^/api/messaging/partners/[0-9a-fA-F-]+/inventory/import$ {
 }
 
 location / {
+    include /etc/nginx/snippets/nanoai-abuse-guard.inc;
     proxy_pass http://nanoai_next;
     proxy_http_version 1.1;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
     proxy_set_header Host $host;
     proxy_cache_bypass $http_upgrade;
-    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Real-IP $nanoai_client_ip;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-NanoAI-Edge 1;

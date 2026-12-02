@@ -102,6 +102,7 @@ const nextConfig = {
     allowedDevOrigins: ['*.ngrok-free.dev', '*.ngrok.io', '*.trycloudflare.com', '192.168.*', '10.*', '172.*'],
     /** Sourcemap không build cho client (giảm dung lượng tải); chỉ build server-side khi bật flag. */
     productionBrowserSourceMaps: false,
+    poweredByHeader: false,
     experimental: {
         serverComponentsExternalPackages: ['xlsx', 'pdf-to-img', 'pdfjs-dist', 'node-poppler', 'web-push', '@resvg/resvg-js'],
         serverActions: {
@@ -168,7 +169,8 @@ const nextConfig = {
                 headers: [
                     { key: 'X-Content-Type-Options', value: 'nosniff' },
                     { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-                    { key: 'Content-Security-Policy', value: 'frame-ancestors *' },
+                    { key: 'Content-Security-Policy', value: "base-uri 'self'; object-src 'none'; frame-ancestors *" },
+                    { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
                 ],
             },
             {
@@ -178,6 +180,8 @@ const nextConfig = {
                     { key: 'X-Content-Type-Options', value: 'nosniff' },
                     { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
                     { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+                    { key: 'Content-Security-Policy', value: "base-uri 'self'; object-src 'none'; frame-ancestors 'self'" },
+                    { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
                 ],
             },
             {

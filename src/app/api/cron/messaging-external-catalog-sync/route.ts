@@ -30,7 +30,7 @@ async function handleCron(req: NextRequest) {
 
   if (!isPgConfigured()) {
     return NextResponse.json(
-      { error: 'DATABASE_URL not configured — external catalog sync cron requires Postgres.' },
+      { error: 'Not configured.' },
       { status: 503 }
     )
   }

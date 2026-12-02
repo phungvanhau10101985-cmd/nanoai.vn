@@ -134,7 +134,7 @@ const EN_DICTIONARY: Dictionary = {
     studioFacePolishDone: 'Face note optimized',
     studioFacePolishDoneDesc: 'Edit if needed, then generate the image.',
     studioFacePolishFailed: 'Could not optimize the note. Try again.',
-    studioFacePolishNoKey: 'DEEPSEEK_API_KEY is not configured on the server.',
+    studioFacePolishNoKey: 'the AI key is not configured on the server.',
     studioFacePolishNeedCredit: 'Not enough credit. Each optimization costs 0.1 credit.',
     studioFacePolishWrongStep: 'Optimize is only available on a step that creates an image.',
     studioFacePolishDroppedCopy: 'AI dropped quoted print text. The credit was refunded. Try again.',
@@ -216,7 +216,7 @@ const EN_DICTIONARY: Dictionary = {
     studioBannerOptimizeDoneDesc: 'You can edit further or tap again if needed.',
     studioBannerOptimizeFailed: 'Could not optimize banner content. Please try again.',
     studioBannerOptimizeNoDeepSeek:
-      'DEEPSEEK_API_KEY is not configured on the server — banner copy optimization unavailable.',
+      'the AI key is not configured on the server — banner copy optimization unavailable.',
     studioBannerPromptBuildFailed: 'Could not build the banner image prompt. Please try again.',
     studioBannerBatchMax: 'You can create up to 4 banner ratios at once.',
     studioBannerBatchSelected: '{n} ratio(s) selected → {n} banner(s) in one run.',
@@ -2359,11 +2359,11 @@ const EN_DICTIONARY: Dictionary = {
     inventoryEmbeddingSyncDoneTitle: 'Inventory embedding sync completed',
     inventoryEmbeddingSyncDoneBody: 'Processed {synced} item(s) (image + text). Failed {failed}.',
     inventoryEmbeddingAutoHint:
-      'In the browser: back-to-back batches while Messaging → AI settings stays open; closing the tab stops it. For 24/7 background runs: enable cron — on Vercel use vercel.json + CRON_SECRET and MESSAGING_INVENTORY_EMBED_CRON_SECRET; or use system crontab to POST /api/cron/messaging-inventory-embed-backfill. See .env.example. Image vectors are created only after the product is localized (localized or skipped).',
+      'In the browser: back-to-back batches while Messaging → AI settings stays open; closing the tab stops it. For 24/7 background runs: enable cron — on Vercel use vercel.json + server secret and server secret; or use system crontab to POST server cron. See .env.example. Image vectors are created only after the product is localized (localized or skipped).',
     inventoryTextEmbeddingTitle: 'Text embedding progress',
     inventoryTextEmbeddingSummary: 'Embedded {done}/{eligible}. Pending {pending}. Errors {failed}.',
     inventoryTextEmbeddingAutoHint:
-      'Text vectors (name + price + consult note) power semantic search in chat. Uses the same “Sync now” as image vectors; while this page is open, batches continue until image or text backlog clears; cron /api/cron/messaging-inventory-embed-backfill covers background.',
+      'Text vectors (name + price + consult note) power semantic search in chat. Uses the same “Sync now” as image vectors; while this page is open, batches continue until image or text backlog clears; cron server cron covers background.',
     inventoryEmbeddingErrorsTitle: 'Vector error list',
     inventoryEmbeddingErrorsSummary: '{count} product(s) with vector errors (image and/or text).',
     inventoryEmbeddingErrorsEmpty: 'No vector errors.',
@@ -2387,7 +2387,7 @@ const EN_DICTIONARY: Dictionary = {
     inventoryEmbeddingErrorsCsvHeaderTextError: 'Text vector error',
     inventoryEmbeddingErrorsCsvHeaderTextErrorAt: 'Text error time',
     cronSetupHint:
-      'Production: schedule GET or POST /api/cron/messaging-partner-ai with Authorization: Bearer MESSAGING_PARTNER_AI_CRON_SECRET (e.g. every minute) and set DEEPSEEK_API_KEY. Without cron, jobs stay pending and AI never sends. `next dev` auto-runs the processor after the delay (no cron). For `next start` locally without cron, set MESSAGING_PARTNER_AI_DEV_WAKE=1 in .env.',
+      'Production: schedule GET or POST server cron with Authorization: Bearer server secret (e.g. every minute) and set the AI key. Without cron, jobs stay pending and AI never sends. `next dev` auto-runs the processor after the delay (no cron). For `next start` locally without cron, set the dev wake flag=1 in .env.',
     toggleStatusOn: 'On',
     toggleStatusOff: 'Off',
     aiEngineTitle: 'Smart reply AI',
@@ -2421,7 +2421,7 @@ const EN_DICTIONARY: Dictionary = {
     },
     visionSearchTitle: 'Product suggestions when customers send a photo',
     visionSearchHint:
-      'Uses Vertex AI Vision Image Warehouse: each shop is filtered by partner_id in a shared corpus/index. Requires GCP (us-central1 or europe-west4), a GCS bucket, and a service account with Vision AI + Storage; set GCS_VISION_CATALOG_BUCKET, VISION_WAREHOUSE_CORPUS_ID, VISION_WAREHOUSE_INDEX_ID, VISION_WAREHOUSE_INDEX_ENDPOINT_ID, optionally GOOGLE_CLOUD_PROJECT_NUMBER. The reindex cron uses the shop GCP region (stored in vision_warehouse_runner when sync or asset removal marks pending). After images are imported, run cron /api/cron/vision-warehouse-reindex (same secret as vision catalog cron) to analyze the corpus and rebuild the index — image search is complete only after that. Sync is incremental; deleting an inventory row removes the matching asset and needs the cron again.',
+      'Uses Vertex AI Vision Image Warehouse: each shop is filtered by partner_id in a shared corpus/index. Requires GCP (us-central1 or europe-west4), a GCS bucket, and a service account with Vision AI + Storage; set the storage bucket, the corpus id, the index id, the endpoint id, optionally the cloud project number. The reindex cron uses the shop GCP region (stored in vision_warehouse_runner when sync or asset removal marks pending). After images are imported, run cron server cron (same secret as vision catalog cron) to analyze the corpus and rebuild the index — image search is complete only after that. Sync is incremental; deleting an inventory row removes the matching asset and needs the cron again.',
     visionSearchEnable: 'Enable image-based suggestions',
     visionShopCountryLabel: 'Shop country / region (Vision preset)',
     visionShopCountryHint:
@@ -2432,7 +2432,7 @@ const EN_DICTIONARY: Dictionary = {
     visionLocationLabel: 'Vision region',
     visionCategoryLabel: 'Product category (index)',
     visionBucketOverrideLabel: 'GCS bucket (optional)',
-    visionBucketOverrideHint: 'Leave blank to use the server’s GCS_VISION_CATALOG_BUCKET.',
+    visionBucketOverrideHint: 'Leave blank to use the server’s the storage bucket.',
     visionWarehouseInventorySummary:
       'Inventory: {total} items · {withImage} rows with an https image URL (only these rows are uploaded to Google Vision).',
     visionCatalogSyncStatsTitle: 'Image catalog sync status (NanoAI → Google)',
@@ -2452,9 +2452,9 @@ const EN_DICTIONARY: Dictionary = {
     visionLastSynced: 'Last synced',
     visionSyncErrorLabel: 'Last error',
     visionWarehouseReindexPending:
-      'Vision Warehouse data was updated; waiting for the index rebuild cron (/api/cron/vision-warehouse-reindex). Image search will be complete after the cron finishes.',
+      'Vision Warehouse data was updated; waiting for the index rebuild cron (server cron). Image search will be complete after the cron finishes.',
     visionWarehouseCorpusUnsupportedType:
-      'The corpus in VISION_WAREHOUSE_CORPUS_ID is not an Image Warehouse corpus of type IMAGE — Google rejects import (CORPUS_UNSUPPORTED_TYPE). Create a new Image Warehouse corpus with type IMAGE per Google Cloud docs, attach a matching index and endpoint, update the IDs in .env and AI settings, then sync again. Video or other corpus types cannot use this image import flow.',
+      'The corpus in the corpus id is not an Image Warehouse corpus of type IMAGE — Google rejects import (CORPUS_UNSUPPORTED_TYPE). Create a new Image Warehouse corpus with type IMAGE per Google Cloud docs, attach a matching index and endpoint, update the IDs in .env and AI settings, then sync again. Video or other corpus types cannot use this image import flow.',
     visionProductSearchMaintenanceTitle: 'Google Vision Product Search is in maintenance / restricted',
     visionProductSearchMaintenanceDetail:
       'Google is temporarily blocking legacy Product Search catalog operations (Google-side). See Image Warehouse: https://cloud.google.com/vision-ai/docs/image-warehouse-overview — Legacy Product Search access request: https://forms.gle/QPLzMdwSMCR2pPsq5 — NanoAI catalog sync uses Image Warehouse; you only see this notice when a Google response still mentions Product Search.',
@@ -2470,7 +2470,7 @@ const EN_DICTIONARY: Dictionary = {
       'Automatic sync stopped at the absolute safety limit — click sync to continue or check for errors.',
     visionBgSyncTitle: 'Background sync to Google (VPS / cron)',
     visionBgSyncHint:
-      'Queues a server job: your VPS calls GET or POST /api/cron/vision-catalog-sync on a schedule with Bearer VISION_CATALOG_SYNC_CRON_SECRET (see .env.example). You can close the tab; reopen this page for the full report when finished or on error. Optional: once a day, call GET/POST /api/cron/vision-bg-sync-enqueue (same Bearer, or VISION_BG_SYNC_ENQUEUE_CRON_SECRET) to auto-queue background sync for every shop with image suggestions enabled — this does not replace the catalog-sync cron.',
+      'Queues a server job: your VPS calls GET or POST server cron on a schedule with Bearer server secret (see .env.example). You can close the tab; reopen this page for the full report when finished or on error. Optional: once a day, call GET/POST server cron (same Bearer, or server secret) to auto-queue background sync for every shop with image suggestions enabled — this does not replace the catalog-sync cron.',
     visionBgSyncButton: 'Start background sync',
     visionBgSyncUseResumeHint:
       'If this tab still holds a partial sync cursor (from an earlier browser sync), the background job resumes from it; otherwise it rescans from the start.',
@@ -2500,7 +2500,7 @@ const EN_DICTIONARY: Dictionary = {
       '~ denominator counts inventory rows that currently have an image link. API totals may differ slightly per batch.',
     visionBgSyncProgressNoImageRows: 'No inventory rows have an image URL yet — progress cannot be estimated.',
     visionBgSyncQueuedExplain:
-      '«Queued for cron» means the job is in the database but **no worker has run yet** — 0 / N is normal until the server calls GET/POST `/api/cron/vision-catalog-sync` (Bearer secret) or you tap «Run one server pass» below.',
+      '«Queued for cron» means the job is in the database but **no worker has run yet** — 0 / N is normal until the server calls GET/POST `server cron` (Bearer secret) or you tap «Run one server pass» below.',
     visionBgSyncPostRefreshExplain:
       'POSTs to `/dashboard/messaging/settings` about every 8s only **reload job status** (server actions), not Google Vision.',
     visionBgSyncRunSliceButton: 'Run one server pass',
@@ -5053,7 +5053,7 @@ const EN_DICTIONARY: Dictionary = {
     cancelled: 'Cancelled',
     openRow: 'Open worksheet',
     nonePending: 'No worksheets need verification.',
-    cronDoc: 'Automation: GET /api/cron/worksheet-verify-batch with Authorization: Bearer ADMIN_WORKSHEET_VERIFY_CRON_SECRET',
+    cronDoc: 'Automation: GET server cron with Authorization: Bearer server secret',
     toastStarted: 'Report created',
     toastStepOk: 'Batch processed',
     toastDone: 'Scan finished',
@@ -5192,7 +5192,7 @@ const ZH_DICTIONARY: Dictionary = {
     studioFacePolishDone: '已优化说明',
     studioFacePolishDoneDesc: '如需可再修改，然后生成图片。',
     studioFacePolishFailed: '无法优化说明，请稍后重试。',
-    studioFacePolishNoKey: '服务器未配置 DEEPSEEK_API_KEY。',
+    studioFacePolishNoKey: '服务器未配置 the AI key。',
     studioFacePolishNeedCredit: '积分不足。每次优化说明消耗 0.1 积分。',
     studioFacePolishWrongStep: '仅在生成图片的步骤可以优化说明。',
     studioFacePolishDroppedCopy: 'AI 漏掉了引号中的印刷文字。积分已退回，请重试。',
@@ -5273,7 +5273,7 @@ const ZH_DICTIONARY: Dictionary = {
     studioBannerOptimizeDone: '已用 AI 优化',
     studioBannerOptimizeDoneDesc: '可继续编辑，不满意可再次点击优化。',
     studioBannerOptimizeFailed: '无法优化横幅内容，请稍后重试。',
-    studioBannerOptimizeNoDeepSeek: '服务器未配置 DEEPSEEK_API_KEY，无法优化横幅文案。',
+    studioBannerOptimizeNoDeepSeek: '服务器未配置 the AI key，无法优化横幅文案。',
     studioBannerPromptBuildFailed: '无法生成横幅图片提示词，请稍后重试。',
     studioBannerBatchMax: '每次最多选择 4 个横幅比例。',
     studioBannerBatchSelected: '已选 {n} 个比例 → 一次生成 {n} 个横幅。',
@@ -7360,11 +7360,11 @@ const ZH_DICTIONARY: Dictionary = {
     inventoryEmbeddingSyncDoneTitle: '库存向量同步已完成',
     inventoryEmbeddingSyncDoneBody: '已处理 {synced} 项（图片 + 文本）。失败 {failed}。',
     inventoryEmbeddingAutoHint:
-      '在「消息 → AI 设置」页保持打开时会自动连续分批同步（约每批 1200 张）；关闭标签即停止。若需后台持续处理：请配置 cron 定期 POST /api/cron/messaging-inventory-embed-backfill（Bearer MESSAGING_INVENTORY_EMBED_CRON_SECRET），见 .env.example。图片向量仅在商品完成本地化后创建（localized 或 skipped）。',
+      '在「消息 → AI 设置」页保持打开时会自动连续分批同步（约每批 1200 张）；关闭标签即停止。若需后台持续处理：请配置 cron 定期 POST server cron（Bearer server secret），见 .env.example。图片向量仅在商品完成本地化后创建（localized 或 skipped）。',
     inventoryTextEmbeddingTitle: '文本向量进度',
     inventoryTextEmbeddingSummary: '已完成 {done}/{eligible}。待处理 {pending}。错误 {failed}。',
     inventoryTextEmbeddingAutoHint:
-      '文本向量（名称 + 价格 + 咨询备注）用于对话中的语义检索。与图片向量共用「立即同步」；页面打开时会自动连跑直至图片或文本待处理清零；cron /api/cron/messaging-inventory-embed-backfill 负责后台。',
+      '文本向量（名称 + 价格 + 咨询备注）用于对话中的语义检索。与图片向量共用「立即同步」；页面打开时会自动连跑直至图片或文本待处理清零；cron server cron 负责后台。',
     inventoryEmbeddingErrorsTitle: '向量错误列表',
     inventoryEmbeddingErrorsSummary: '{count} 个产品有向量错误（图片和/或文本）。',
     inventoryEmbeddingErrorsEmpty: '没有向量错误。',
@@ -7388,7 +7388,7 @@ const ZH_DICTIONARY: Dictionary = {
     inventoryEmbeddingErrorsCsvHeaderTextError: '文本向量错误',
     inventoryEmbeddingErrorsCsvHeaderTextErrorAt: '文本错误时间',
     cronSetupHint:
-      '生产环境：配置定时任务 GET 或 POST /api/cron/messaging-partner-ai，请求头 Authorization: Bearer MESSAGING_PARTNER_AI_CRON_SECRET（建议每分钟），并设置 DEEPSEEK_API_KEY。无 cron 时任务会一直排队、AI 不会发出。`next dev` 会在等待时间后自动处理（无需 cron）。本地 `next start` 且无 cron 时，可在 .env 设置 MESSAGING_PARTNER_AI_DEV_WAKE=1。',
+      '生产环境：配置定时任务 GET 或 POST server cron，请求头 Authorization: Bearer server secret（建议每分钟），并设置 the AI key。无 cron 时任务会一直排队、AI 不会发出。`next dev` 会在等待时间后自动处理（无需 cron）。本地 `next start` 且无 cron 时，可在 .env 设置 the dev wake flag=1。',
     toggleStatusOn: '已开启',
     toggleStatusOff: '已关闭',
     aiEngineTitle: '智能回复 AI',
@@ -7421,7 +7421,7 @@ const ZH_DICTIONARY: Dictionary = {
     },
     visionSearchTitle: '顾客发图时推荐可能商品',
     visionSearchHint:
-      '使用 Vertex AI Vision 图像仓库：各店铺在同一 corpus/index 内按 partner_id 过滤。需 GCP（us-central1 或 europe-west4）、GCS 桶、具备 Vision AI + Storage 的服务账号；设置 GCS_VISION_CATALOG_BUCKET、VISION_WAREHOUSE_CORPUS_ID、VISION_WAREHOUSE_INDEX_ID、VISION_WAREHOUSE_INDEX_ENDPOINT_ID，可选 GOOGLE_CLOUD_PROJECT_NUMBER。定时分析/重建索引用与店铺相同的区域（同步或删除资产写入 pending 时保存在 vision_warehouse_runner）。导入图片后必须定时调用 /api/cron/vision-warehouse-reindex（与 vision catalog cron 相同 secret）以分析 corpus 并重建索引 — 之后按图搜索才完整。同步为增量；删除库存行会移除对应资产并需再次跑 cron。',
+      '使用 Vertex AI Vision 图像仓库：各店铺在同一 corpus/index 内按 partner_id 过滤。需 GCP（us-central1 或 europe-west4）、GCS 桶、具备 Vision AI + Storage 的服务账号；设置 the storage bucket、the corpus id、the index id、the endpoint id，可选 the cloud project number。定时分析/重建索引用与店铺相同的区域（同步或删除资产写入 pending 时保存在 vision_warehouse_runner）。导入图片后必须定时调用 server cron（与 vision catalog cron 相同 secret）以分析 corpus 并重建索引 — 之后按图搜索才完整。同步为增量；删除库存行会移除对应资产并需再次跑 cron。',
     visionSearchEnable: '启用按图推荐',
     visionShopCountryLabel: '店铺国家/地区（Vision 预设）',
     visionShopCountryHint:
@@ -7432,7 +7432,7 @@ const ZH_DICTIONARY: Dictionary = {
     visionLocationLabel: 'Vision 区域',
     visionCategoryLabel: '商品类别（索引）',
     visionBucketOverrideLabel: 'GCS 存储桶（可选）',
-    visionBucketOverrideHint: '留空则使用服务器的 GCS_VISION_CATALOG_BUCKET。',
+    visionBucketOverrideHint: '留空则使用服务器的 the storage bucket。',
     visionWarehouseInventorySummary:
       '库存：{total} 个商品 · {withImage} 行具有 https 图片 URL（仅这些行会上传到 Google Vision）。',
     visionCatalogSyncStatsTitle: '图片目录同步状态（NanoAI → Google）',
@@ -7452,9 +7452,9 @@ const ZH_DICTIONARY: Dictionary = {
     visionLastSynced: '上次同步',
     visionSyncErrorLabel: '最近错误',
     visionWarehouseReindexPending:
-      'Vision Warehouse 已更新图片；请等待定时任务重建索引（/api/cron/vision-warehouse-reindex）。完成后按图搜索才会完整。',
+      'Vision Warehouse 已更新图片；请等待定时任务重建索引（server cron）。完成后按图搜索才会完整。',
     visionWarehouseCorpusUnsupportedType:
-      'VISION_WAREHOUSE_CORPUS_ID 中的 corpus 不是类型为 IMAGE 的图像仓库：Google 会拒绝导入（CORPUS_UNSUPPORTED_TYPE）。请按 Google Cloud 文档新建 type 为 IMAGE 的 Image Warehouse corpus，配置对应索引与端点，在 .env 与 AI 设置中更新 ID 后重新同步。视频或其他类型的 corpus 无法使用本图片导入流程。',
+      'the corpus id 中的 corpus 不是类型为 IMAGE 的图像仓库：Google 会拒绝导入（CORPUS_UNSUPPORTED_TYPE）。请按 Google Cloud 文档新建 type 为 IMAGE 的 Image Warehouse corpus，配置对应索引与端点，在 .env 与 AI 设置中更新 ID 后重新同步。视频或其他类型的 corpus 无法使用本图片导入流程。',
     visionProductSearchMaintenanceTitle: 'Google Vision Product Search 维护或受限中',
     visionProductSearchMaintenanceDetail:
       'Google 暂时限制旧版 Product Search 目录操作（Google 侧）。Image Warehouse 说明: https://cloud.google.com/vision-ai/docs/image-warehouse-overview — 旧版 Product Search 申请: https://forms.gle/QPLzMdwSMCR2pPsq5 — NanoAI 已用 Image Warehouse 同步库存图；仅当 Google 响应仍提及 Product Search 时会显示本提示。',
@@ -7469,7 +7469,7 @@ const ZH_DICTIONARY: Dictionary = {
       '自动同步因绝对安全上限已停止 — 请点击同步继续或检查错误。',
     visionBgSyncTitle: '后台同步到 Google（VPS / 定时任务）',
     visionBgSyncHint:
-      '在服务器排队：VPS 定时 GET 或 POST /api/cron/vision-catalog-sync，请求头 Bearer VISION_CATALOG_SYNC_CRON_SECRET（见 .env.example）。可关闭此页；完成或出错后再打开查看完整报告。可选：每天一次调用 GET/POST /api/cron/vision-bg-sync-enqueue（同一 Bearer，或单独设置 VISION_BG_SYNC_ENQUEUE_CRON_SECRET）可为所有已开启「按图推荐」的店铺自动重新排队后台同步——不能替代 catalog-sync 定时任务。',
+      '在服务器排队：VPS 定时 GET 或 POST server cron，请求头 Bearer server secret（见 .env.example）。可关闭此页；完成或出错后再打开查看完整报告。可选：每天一次调用 GET/POST server cron（同一 Bearer，或单独设置 server secret）可为所有已开启「按图推荐」的店铺自动重新排队后台同步——不能替代 catalog-sync 定时任务。',
     visionBgSyncButton: '开始后台同步',
     visionBgSyncUseResumeHint:
       '若本页仍保留上次未完成的同步游标（浏览器同步），后台任务从该游标继续；否则从头扫描。',
@@ -7498,7 +7498,7 @@ const ZH_DICTIONARY: Dictionary = {
       '~ 分母为当前库存中有图片链接的行数（估算）。每批 API 的实际计数可能略有不同。',
     visionBgSyncProgressNoImageRows: '库存中还没有带图片链接的商品 — 无法估算进度。',
     visionBgSyncQueuedExplain:
-      '«等待定时任务»表示任务已在数据库排队但**尚未执行** — 在服务器调用 `/api/cron/vision-catalog-sync`（Bearer）或点击下方「在服务器运行一轮」之前，0/N 是正常的。',
+      '«等待定时任务»表示任务已在数据库排队但**尚未执行** — 在服务器调用 `server cron`（Bearer）或点击下方「在服务器运行一轮」之前，0/N 是正常的。',
     visionBgSyncPostRefreshExplain:
       '约每 8 秒对 `/dashboard/messaging/settings` 的 POST 只是**刷新任务状态**（服务端动作），并非调用 Google Vision。',
     visionBgSyncRunSliceButton: '在服务器运行一轮',
@@ -9951,7 +9951,7 @@ const ZH_DICTIONARY: Dictionary = {
     cancelled: '已取消',
     openRow: '打开作业单',
     nonePending: '没有需要核验的作业单。',
-    cronDoc: '自动化：GET /api/cron/worksheet-verify-batch，请求头 Authorization: Bearer ADMIN_WORKSHEET_VERIFY_CRON_SECRET',
+    cronDoc: '自动化：GET server cron，请求头 Authorization: Bearer server secret',
     toastStarted: '已创建报告',
     toastStepOk: '已处理一批',
     toastDone: '扫描完成',
@@ -10091,7 +10091,7 @@ const JA_DICTIONARY: Dictionary = {
     studioFacePolishDone: '説明文を最適化しました',
     studioFacePolishDoneDesc: '必要なら直してから画像を生成してください。',
     studioFacePolishFailed: '説明文を最適化できませんでした。後でもう一度お試しください。',
-    studioFacePolishNoKey: 'サーバーに DEEPSEEK_API_KEY が未設定です。',
+    studioFacePolishNoKey: 'サーバーに the AI key が未設定です。',
     studioFacePolishNeedCredit: 'クレジットが不足しています。最適化は1回 0.1 クレジットです。',
     studioFacePolishWrongStep: '画像を作るステップのときだけ最適化できます。',
     studioFacePolishDroppedCopy: '引用符内の印刷文字が欠けました。クレジットは返金済みです。もう一度お試しください。',
@@ -10173,7 +10173,7 @@ const JA_DICTIONARY: Dictionary = {
     studioBannerOptimizeDoneDesc: '編集を続けるか、再度ボタンを押してください。',
     studioBannerOptimizeFailed: 'バナー内容を最適化できませんでした。後でもう一度お試しください。',
     studioBannerOptimizeNoDeepSeek:
-      'サーバーに DEEPSEEK_API_KEY が未設定のため、バナー文案を最適化できません。',
+      'サーバーに the AI key が未設定のため、バナー文案を最適化できません。',
     studioBannerPromptBuildFailed: 'バナー画像プロンプトを作成できませんでした。後でもう一度お試しください。',
     studioBannerBatchMax: '1回に選べるバナー比率は最大4つです。',
     studioBannerBatchSelected: '{n} 比率を選択 → 一度に {n} バナーを生成。',
@@ -12311,7 +12311,7 @@ const JA_DICTIONARY: Dictionary = {
     inventoryEmbeddingSyncDoneTitle: '在庫ベクトル同期が完了しました',
     inventoryEmbeddingSyncDoneBody: '{synced}件を処理（画像+テキスト）。失敗 {failed}。',
     inventoryEmbeddingAutoHint:
-      'Messaging → AI 設定ページを開いている間、自動で連続バッチ（約1200件ずつ）が走ります。タブを閉じると止まります。常時バックグラウンドで処理する場合は、cron で POST /api/cron/messaging-inventory-embed-backfill（Bearer MESSAGING_INVENTORY_EMBED_CRON_SECRET）を用意してください。.env.example を参照。画像ベクトルは現地化済み（localized または skipped）の商品だけ作成します。',
+      'Messaging → AI 設定ページを開いている間、自動で連続バッチ（約1200件ずつ）が走ります。タブを閉じると止まります。常時バックグラウンドで処理する場合は、cron で POST server cron（Bearer server secret）を用意してください。.env.example を参照。画像ベクトルは現地化済み（localized または skipped）の商品だけ作成します。',
     inventoryTextEmbeddingTitle: 'テキストベクトル進捗',
     inventoryTextEmbeddingSummary: '完了 {done}/{eligible}。未処理 {pending}。エラー {failed}。',
     inventoryTextEmbeddingAutoHint:
@@ -12339,7 +12339,7 @@ const JA_DICTIONARY: Dictionary = {
     inventoryEmbeddingErrorsCsvHeaderTextError: 'テキストベクトルエラー',
     inventoryEmbeddingErrorsCsvHeaderTextErrorAt: 'テキストエラー日時',
     cronSetupHint:
-      '本番：GET または POST /api/cron/messaging-partner-ai を Authorization: Bearer MESSAGING_PARTNER_AI_CRON_SECRET で定期実行（例：毎分）し、DEEPSEEK_API_KEY を設定。cron がないとジョブは保留のまま AI は送りません。`next dev` は待機後に自動処理（cron 不要）。ローカルで `next start` かつ cron なしの場合は .env に MESSAGING_PARTNER_AI_DEV_WAKE=1。',
+      '本番：GET または POST server cron を Authorization: Bearer server secret で定期実行（例：毎分）し、the AI key を設定。cron がないとジョブは保留のまま AI は送りません。`next dev` は待機後に自動処理（cron 不要）。ローカルで `next start` かつ cron なしの場合は .env に the dev wake flag=1。',
     toggleStatusOn: 'オン',
     toggleStatusOff: 'オフ',
     aiEngineTitle: 'スマート返信 AI',
@@ -12373,7 +12373,7 @@ const JA_DICTIONARY: Dictionary = {
     },
     visionSearchTitle: '写真送信時の商品候補',
     visionSearchHint:
-      'Vertex AI Vision Image Warehouse を使用：同一 corpus/index 内で partner_id により店舗を分離。GCP（us-central1 または europe-west4）、GCS バケット、Vision AI + Storage のサービスアカウントが必要。GCS_VISION_CATALOG_BUCKET、VISION_WAREHOUSE_CORPUS_ID、VISION_WAREHOUSE_INDEX_ID、VISION_WAREHOUSE_INDEX_ENDPOINT_ID、任意で GOOGLE_CLOUD_PROJECT_NUMBER を設定。再インデックス cron は店舗と同じ GCP リージョンを使います（同期またはアセット削除で pending になったとき vision_warehouse_runner に保存）。画像インポート後は /api/cron/vision-warehouse-reindex（vision catalog cron と同じ secret）で corpus 分析とインデックス再構築が必須 — その後に画像検索が完全になります。同期は増分；在庫行削除は対応アセット削除と再 cron が必要です。',
+      'Vertex AI Vision Image Warehouse を使用：同一 corpus/index 内で partner_id により店舗を分離。GCP（us-central1 または europe-west4）、GCS バケット、Vision AI + Storage のサービスアカウントが必要。the storage bucket、the corpus id、the index id、the endpoint id、任意で the cloud project number を設定。再インデックス cron は店舗と同じ GCP リージョンを使います（同期またはアセット削除で pending になったとき vision_warehouse_runner に保存）。画像インポート後は server cron（vision catalog cron と同じ secret）で corpus 分析とインデックス再構築が必須 — その後に画像検索が完全になります。同期は増分；在庫行削除は対応アセット削除と再 cron が必要です。',
     visionSearchEnable: '写真からの候補を有効にする',
     visionShopCountryLabel: '店舗の国・地域（Vision プリセット）',
     visionShopCountryHint:
@@ -12384,7 +12384,7 @@ const JA_DICTIONARY: Dictionary = {
     visionLocationLabel: 'Vision リージョン',
     visionCategoryLabel: '商品カテゴリ（インデックス）',
     visionBucketOverrideLabel: 'GCS バケット（任意）',
-    visionBucketOverrideHint: '空欄の場合はサーバーの GCS_VISION_CATALOG_BUCKET を使用します。',
+    visionBucketOverrideHint: '空欄の場合はサーバーの the storage bucket を使用します。',
     visionWarehouseInventorySummary:
       '在庫：{total} 件 · https の画像 URL がある行は {withImage} 行（これらのみ Google Vision にアップロードされます）。',
     visionCatalogSyncStatsTitle: '画像カタログ同期状況（NanoAI → Google）',
@@ -12404,9 +12404,9 @@ const JA_DICTIONARY: Dictionary = {
     visionLastSynced: '最終同期',
     visionSyncErrorLabel: '直近のエラー',
     visionWarehouseReindexPending:
-      'Vision Warehouse の画像を更新済みです。インデックス再構築用の cron（/api/cron/vision-warehouse-reindex）の完了をお待ちください。画像検索は完了後に有効になります。',
+      'Vision Warehouse の画像を更新済みです。インデックス再構築用の cron（server cron）の完了をお待ちください。画像検索は完了後に有効になります。',
     visionWarehouseCorpusUnsupportedType:
-      'VISION_WAREHOUSE_CORPUS_ID の corpus は種別 IMAGE の Image Warehouse ではありません。Google がインポートを拒否します（CORPUS_UNSUPPORTED_TYPE）。Google Cloud の手順に従い type が IMAGE の Image Warehouse corpus を新規作成し、対応するインデックスとエンドポイントを設定し、.env と AI 設定の ID を更新してから再同期してください。動画など別種別の corpus では本フローは使えません。',
+      'the corpus id の corpus は種別 IMAGE の Image Warehouse ではありません。Google がインポートを拒否します（CORPUS_UNSUPPORTED_TYPE）。Google Cloud の手順に従い type が IMAGE の Image Warehouse corpus を新規作成し、対応するインデックスとエンドポイントを設定し、.env と AI 設定の ID を更新してから再同期してください。動画など別種別の corpus では本フローは使えません。',
     visionProductSearchMaintenanceTitle: 'Google Vision Product Search はメンテナンスまたは制限中です',
     visionProductSearchMaintenanceDetail:
       'Google 側で旧 Product Search のカタログ操作が一時的に制限される場合があります（店舗設定の問題ではありません）。Image Warehouse: https://cloud.google.com/vision-ai/docs/image-warehouse-overview — 旧 Product Search の申請: https://forms.gle/QPLzMdwSMcR2pPsq5 — NanoAI の在庫画像同期は Image Warehouse を使用します。本表示は Google の応答に Product Search が含まれる場合のみです。',
@@ -12422,7 +12422,7 @@ const JA_DICTIONARY: Dictionary = {
       '絶対安全上限のため自動同期を停止しました — 同期を押すかエラーを確認してください。',
     visionBgSyncTitle: 'Google へのバックグラウンド同期（VPS / cron）',
     visionBgSyncHint:
-      'サーバー側にジョブをキュー：VPS が定期的に GET または POST /api/cron/vision-catalog-sync を Bearer VISION_CATALOG_SYNC_CRON_SECRET で呼びます（.env.example 参照）。タブを閉じても構いません。完了・エラー後にこのページで詳細レポートを確認。任意：1 日 1 回 GET/POST /api/cron/vision-bg-sync-enqueue（同じ Bearer、または VISION_BG_SYNC_ENQUEUE_CRON_SECRET）で画像提案オン店舗のバックグラウンド同期を自動キュー — catalog-sync の定期呼び出しの代わりにはなりません。',
+      'サーバー側にジョブをキュー：VPS が定期的に GET または POST server cron を Bearer server secret で呼びます（.env.example 参照）。タブを閉じても構いません。完了・エラー後にこのページで詳細レポートを確認。任意：1 日 1 回 GET/POST server cron（同じ Bearer、または server secret）で画像提案オン店舗のバックグラウンド同期を自動キュー — catalog-sync の定期呼び出しの代わりにはなりません。',
     visionBgSyncButton: 'バックグラウンド同期を開始',
     visionBgSyncUseResumeHint:
       'タブに未完了の同期カーソル（ブラウザ同期）があればそこから再開、なければ先頭からスキャンします。',
@@ -12452,7 +12452,7 @@ const JA_DICTIONARY: Dictionary = {
       '~ の分母は現在の在庫で画像リンクがある行数（目安）です。API の件数はバッチごとに多少ずれることがあります。',
     visionBgSyncProgressNoImageRows: '画像 URL のある在庫行がまだありません — 進捗を見積もれません。',
     visionBgSyncQueuedExplain:
-      '「cron 待ち」は DB にキューされただけで**まだ処理されていない**状態です。サーバーが `/api/cron/vision-catalog-sync`（Bearer）を呼ぶか、下の「サーバーで1回実行」まで 0/N は正常です。',
+      '「cron 待ち」は DB にキューされただけで**まだ処理されていない**状態です。サーバーが `server cron`（Bearer）を呼ぶか、下の「サーバーで1回実行」まで 0/N は正常です。',
     visionBgSyncPostRefreshExplain:
       '約8秒ごとの `/dashboard/messaging/settings` への POST は**状態の再読込**（サーバーアクション）であり、Google Vision の呼び出しではありません。',
     visionBgSyncRunSliceButton: 'サーバーで1回実行',
@@ -14952,7 +14952,7 @@ const JA_DICTIONARY: Dictionary = {
     cancelled: 'キャンセル',
     openRow: 'ワークシートを開く',
     nonePending: '検証が必要なワークシートはありません。',
-    cronDoc: '自動化: GET /api/cron/worksheet-verify-batch、Authorization: Bearer ADMIN_WORKSHEET_VERIFY_CRON_SECRET',
+    cronDoc: '自動化: GET server cron、Authorization: Bearer server secret',
     toastStarted: 'レポートを作成しました',
     toastStepOk: 'バッチを処理しました',
     toastDone: 'スキャンが完了しました',
@@ -15092,7 +15092,7 @@ const KO_DICTIONARY: Dictionary = {
     studioFacePolishDone: '설명을 최적화했습니다',
     studioFacePolishDoneDesc: '필요하면 고친 뒤 이미지를 생성하세요.',
     studioFacePolishFailed: '설명을 최적화하지 못했습니다. 나중에 다시 시도하세요.',
-    studioFacePolishNoKey: '서버에 DEEPSEEK_API_KEY가 설정되지 않았습니다.',
+    studioFacePolishNoKey: '서버에 the AI key가 설정되지 않았습니다.',
     studioFacePolishNeedCredit: '크레딧이 부족합니다. 최적화 1회에 0.1 크레딧이 듭니다.',
     studioFacePolishWrongStep: '이미지를 만드는 단계에서만 최적화할 수 있습니다.',
     studioFacePolishDroppedCopy: '따옴표 안 인쇄 문구가 빠졌습니다. 크레딧은 환불되었습니다. 다시 시도하세요.',
@@ -15174,7 +15174,7 @@ const KO_DICTIONARY: Dictionary = {
     studioBannerOptimizeDoneDesc: '더 수정하거나 마음에 들지 않으면 다시 누르세요.',
     studioBannerOptimizeFailed: '배너 내용을 최적화하지 못했습니다. 나중에 다시 시도하세요.',
     studioBannerOptimizeNoDeepSeek:
-      '서버에 DEEPSEEK_API_KEY가 설정되지 않아 배너 문구를 최적화할 수 없습니다.',
+      '서버에 the AI key가 설정되지 않아 배너 문구를 최적화할 수 없습니다.',
     studioBannerPromptBuildFailed: '배너 이미지 프롬프트를 만들지 못했습니다. 나중에 다시 시도하세요.',
     studioBannerBatchMax: '한 번에 최대 4개 배너 비율을 선택할 수 있습니다.',
     studioBannerBatchSelected: '{n}개 비율 선택 → 한 번에 {n}개 배너 생성.',
@@ -17307,7 +17307,7 @@ const KO_DICTIONARY: Dictionary = {
     inventoryEmbeddingSyncDoneTitle: '재고 벡터 동기화 완료',
     inventoryEmbeddingSyncDoneBody: '{synced}개 처리(이미지+텍스트). 실패 {failed}.',
     inventoryEmbeddingAutoHint:
-      'Messaging → AI 설정 페이지를 연 상태에서 자동으로 연속 배치(약 1200개)가 실행됩니다. 탭을 닫으면 중지됩니다. 백그라운드 상시 처리는 cron으로 POST /api/cron/messaging-inventory-embed-backfill(Bearer MESSAGING_INVENTORY_EMBED_CRON_SECRET)을 구성하세요. .env.example 참고. 이미지 벡터는 현지화가 끝난 상품(localized 또는 skipped)만 만듭니다.',
+      'Messaging → AI 설정 페이지를 연 상태에서 자동으로 연속 배치(약 1200개)가 실행됩니다. 탭을 닫으면 중지됩니다. 백그라운드 상시 처리는 cron으로 POST server cron(Bearer server secret)을 구성하세요. .env.example 참고. 이미지 벡터는 현지화가 끝난 상품(localized 또는 skipped)만 만듭니다.',
     inventoryTextEmbeddingTitle: '텍스트 벡터 진행률',
     inventoryTextEmbeddingSummary: '완료 {done}/{eligible}. 대기 {pending}. 오류 {failed}.',
     inventoryTextEmbeddingAutoHint:
@@ -17335,7 +17335,7 @@ const KO_DICTIONARY: Dictionary = {
     inventoryEmbeddingErrorsCsvHeaderTextError: '텍스트 벡터 오류',
     inventoryEmbeddingErrorsCsvHeaderTextErrorAt: '텍스트 오류 시각',
     cronSetupHint:
-      '운영: GET 또는 POST /api/cron/messaging-partner-ai를 Authorization: Bearer MESSAGING_PARTNER_AI_CRON_SECRET으로 주기 호출(예: 매분)하고 DEEPSEEK_API_KEY를 설정하세요. cron이 없으면 작업이 대기만 하고 AI가 보내지 않습니다. `next dev`는 대기 시간 후 자동 처리(cron 불필요). 로컬 `next start`에 cron이 없으면 .env에 MESSAGING_PARTNER_AI_DEV_WAKE=1.',
+      '운영: GET 또는 POST server cron를 Authorization: Bearer server secret으로 주기 호출(예: 매분)하고 the AI key를 설정하세요. cron이 없으면 작업이 대기만 하고 AI가 보내지 않습니다. `next dev`는 대기 시간 후 자동 처리(cron 불필요). 로컬 `next start`에 cron이 없으면 .env에 the dev wake flag=1.',
     toggleStatusOn: '켜짐',
     toggleStatusOff: '꺼짐',
     aiEngineTitle: '스마트 답장 AI',
@@ -17369,7 +17369,7 @@ const KO_DICTIONARY: Dictionary = {
     },
     visionSearchTitle: '고객이 사진을 보낼 때 상품 추천',
     visionSearchHint:
-      'Vertex AI Vision Image Warehouse 사용: 동일 corpus/index에서 partner_id로 매장을 구분합니다. GCP(us-central1 또는 europe-west4), GCS 버킷, Vision AI + Storage 서비스 계정 필요. GCS_VISION_CATALOG_BUCKET, VISION_WAREHOUSE_CORPUS_ID, VISION_WAREHOUSE_INDEX_ID, VISION_WAREHOUSE_INDEX_ENDPOINT_ID, 선택 GOOGLE_CLOUD_PROJECT_NUMBER. 재인덱스 cron은 매장과 동일한 GCP 리전을 사용합니다(동기화 또는 에셋 제거로 pending 시 vision_warehouse_runner에 저장). 이미지 가져오기 후 /api/cron/vision-warehouse-reindex(vision catalog cron과 동일 secret)로 corpus 분석·인덱스 재빌드 필수 — 이후 이미지 검색이 완전해집니다. 동기화는 증분; 재고 행 삭제 시 해당 에셋 제거 후 cron 다시 필요.',
+      'Vertex AI Vision Image Warehouse 사용: 동일 corpus/index에서 partner_id로 매장을 구분합니다. GCP(us-central1 또는 europe-west4), GCS 버킷, Vision AI + Storage 서비스 계정 필요. the storage bucket, the corpus id, the index id, the endpoint id, 선택 the cloud project number. 재인덱스 cron은 매장과 동일한 GCP 리전을 사용합니다(동기화 또는 에셋 제거로 pending 시 vision_warehouse_runner에 저장). 이미지 가져오기 후 server cron(vision catalog cron과 동일 secret)로 corpus 분석·인덱스 재빌드 필수 — 이후 이미지 검색이 완전해집니다. 동기화는 증분; 재고 행 삭제 시 해당 에셋 제거 후 cron 다시 필요.',
     visionSearchEnable: '사진 기반 추천 사용',
     visionShopCountryLabel: '매장 국가/지역(Vision 프리셋)',
     visionShopCountryHint:
@@ -17380,7 +17380,7 @@ const KO_DICTIONARY: Dictionary = {
     visionLocationLabel: 'Vision 리전',
     visionCategoryLabel: '상품 카테고리(인덱스)',
     visionBucketOverrideLabel: 'GCS 버킷(선택)',
-    visionBucketOverrideHint: '비우면 서버의 GCS_VISION_CATALOG_BUCKET을 사용합니다.',
+    visionBucketOverrideHint: '비우면 서버의 the storage bucket을 사용합니다.',
     visionWarehouseInventorySummary:
       '재고: {total}개 품목 · https 이미지 URL이 있는 행 {withImage}개(Google Vision에 올라가는 행).',
     visionCatalogSyncStatsTitle: '이미지 카탈로그 동기화 상태(NanoAI → Google)',
@@ -17400,9 +17400,9 @@ const KO_DICTIONARY: Dictionary = {
     visionLastSynced: '마지막 동기화',
     visionSyncErrorLabel: '최근 오류',
     visionWarehouseReindexPending:
-      'Vision Warehouse 이미지가 갱신되었습니다. 인덱스 재빌드 cron(/api/cron/vision-warehouse-reindex)이 끝날 때까지 기다려 주세요. 이미지 검색은 완료 후 정상입니다.',
+      'Vision Warehouse 이미지가 갱신되었습니다. 인덱스 재빌드 cron(server cron)이 끝날 때까지 기다려 주세요. 이미지 검색은 완료 후 정상입니다.',
     visionWarehouseCorpusUnsupportedType:
-      'VISION_WAREHOUSE_CORPUS_ID의 corpus가 IMAGE 유형 Image Warehouse가 아닙니다. Google이 가져오기를 거부합니다(CORPUS_UNSUPPORTED_TYPE). Google Cloud 문서에 따라 type이 IMAGE인 Image Warehouse corpus를 새로 만들고, 일치하는 인덱스와 엔드포인트를 연결한 뒤 .env와 AI 설정의 ID를 갱신하고 다시 동기화하세요. 동영상 등 다른 유형 corpus는 이 이미지 가져오기 흐름을 사용할 수 없습니다.',
+      'the corpus id의 corpus가 IMAGE 유형 Image Warehouse가 아닙니다. Google이 가져오기를 거부합니다(CORPUS_UNSUPPORTED_TYPE). Google Cloud 문서에 따라 type이 IMAGE인 Image Warehouse corpus를 새로 만들고, 일치하는 인덱스와 엔드포인트를 연결한 뒤 .env와 AI 설정의 ID를 갱신하고 다시 동기화하세요. 동영상 등 다른 유형 corpus는 이 이미지 가져오기 흐름을 사용할 수 없습니다.',
     visionProductSearchMaintenanceTitle: 'Google Vision Product Search가 점검/제한 중입니다',
     visionProductSearchMaintenanceDetail:
       'Google이 구 Product Search 카탈로그 작업을 일시적으로 막을 수 있습니다(매장 설정 문제 아님). Image Warehouse: https://cloud.google.com/vision-ai/docs/image-warehouse-overview — 구 Product Search 신청: https://forms.gle/QPLzMdwSMCR2pPsq5 — NanoAI 재고 이미지 동기화는 Image Warehouse를 사용합니다. Google 응답에 Product Search가 언급될 때만 이 안내가 표시됩니다.',
@@ -17418,7 +17418,7 @@ const KO_DICTIONARY: Dictionary = {
       '절대 안전 한도로 자동 동기화가 중단되었습니다 — 동기화를 누르거나 오류를 확인하세요.',
     visionBgSyncTitle: 'Google 백그라운드 동기화(VPS / cron)',
     visionBgSyncHint:
-      '서버에 작업을 대기열에 넣습니다: VPS가 주기적으로 GET 또는 POST /api/cron/vision-catalog-sync를 Bearer VISION_CATALOG_SYNC_CRON_SECRET으로 호출합니다(.env.example 참고). 탭을 닫아도 됩니다. 완료·오류 후 이 페이지에서 상세 보고서를 확인하세요. 선택: 하루 1회 GET/POST /api/cron/vision-bg-sync-enqueue(동일 Bearer 또는 VISION_BG_SYNC_ENQUEUE_CRON_SECRET)로 이미지 추천이 켜진 모든 매장의 백그라운드 동기화를 자동 대기열에 넣습니다 — catalog-sync 주기 호출을 대체하지 않습니다.',
+      '서버에 작업을 대기열에 넣습니다: VPS가 주기적으로 GET 또는 POST server cron를 Bearer server secret으로 호출합니다(.env.example 참고). 탭을 닫아도 됩니다. 완료·오류 후 이 페이지에서 상세 보고서를 확인하세요. 선택: 하루 1회 GET/POST server cron(동일 Bearer 또는 server secret)로 이미지 추천이 켜진 모든 매장의 백그라운드 동기화를 자동 대기열에 넣습니다 — catalog-sync 주기 호출을 대체하지 않습니다.',
     visionBgSyncButton: '백그라운드 동기화 시작',
     visionBgSyncUseResumeHint:
       '탭에 이전 브라우저 동기화의 커서가 있으면 그 지점부터 이어가고, 없으면 처음부터 스캔합니다.',
@@ -17448,7 +17448,7 @@ const KO_DICTIONARY: Dictionary = {
       '~ 분모는 현재 재고 중 이미지 링크가 있는 행 수(추정)입니다. 배치마다 API 집계가 약간 다를 수 있습니다.',
     visionBgSyncProgressNoImageRows: '이미지 URL이 있는 재고 행이 없어 진행률을 추정할 수 없습니다.',
     visionBgSyncQueuedExplain:
-      '«cron 대기»는 DB에만 대기 중이고 **아직 실행되지 않음**을 뜻합니다. 서버가 `/api/cron/vision-catalog-sync`(Bearer)를 호출하거나 아래 «서버에서 한 번 실행»을 누르기 전까지 0/N은 정상입니다.',
+      '«cron 대기»는 DB에만 대기 중이고 **아직 실행되지 않음**을 뜻합니다. 서버가 `server cron`(Bearer)를 호출하거나 아래 «서버에서 한 번 실행»을 누르기 전까지 0/N은 정상입니다.',
     visionBgSyncPostRefreshExplain:
       '약 8초마다 `/dashboard/messaging/settings`로 가는 POST는 **상태 새로고침**(서버 액션)일 뿐 Google Vision 호출이 아닙니다.',
     visionBgSyncRunSliceButton: '서버에서 한 번 실행',
@@ -19941,7 +19941,7 @@ const KO_DICTIONARY: Dictionary = {
     cancelled: '취소됨',
     openRow: '워크시트 열기',
     nonePending: '검증이 필요한 워크시트가 없습니다.',
-    cronDoc: '자동화: GET /api/cron/worksheet-verify-batch, Authorization: Bearer ADMIN_WORKSHEET_VERIFY_CRON_SECRET',
+    cronDoc: '자동화: GET server cron, Authorization: Bearer server secret',
     toastStarted: '보고서가 생성되었습니다',
     toastStepOk: '배치를 처리했습니다',
     toastDone: '스캔이 완료되었습니다',

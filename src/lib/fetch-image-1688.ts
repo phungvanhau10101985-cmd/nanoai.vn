@@ -1,4 +1,5 @@
 import { rewriteAllMessagingCdnUrls } from '@/lib/shop188-cdn-url'
+import { safeOutboundFetch } from '@/lib/security/safe-outbound-url'
 
 /**
  * Tải ảnh từ URL với cơ chế vượt chặn cho 1688, alibaba, alicdn, taobao, tmall…
@@ -140,9 +141,8 @@ export async function fetchImageWith1688Bypass(
   const headers: Record<string, string> = { ...browserLikeImageFetchHeaders }
   if (is1688Url(url)) Object.assign(headers, fetch1688Headers)
 
-  const res = await fetch(url, {
+  const res = await safeOutboundFetch(url, {
     signal: AbortSignal.timeout(timeoutMs),
-    redirect: 'follow',
     headers,
   })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
@@ -158,9 +158,8 @@ export async function fetchImageWith1688Bypass(
       html.match(/https?:\/\/[^"'\s]*\.alicdn\.com[^"'\s]*/i)?.[0]
     if (imgMatch) {
       const imgUrl = imgMatch.replace(/&amp;/g, '&')
-      const imgRes = await fetch(imgUrl, {
+      const imgRes = await safeOutboundFetch(imgUrl, {
         signal: AbortSignal.timeout(timeoutMs),
-        redirect: 'follow',
         headers: is1688Url(imgUrl) ? { ...headers, ...fetch1688Headers } : headers,
       })
       if (!imgRes.ok) throw new Error(`HTTP ${imgRes.status} khi tải ảnh từ trang`)
@@ -195,8 +194,7 @@ export async function fetchRemoteImageForCatalog(
       return { buf, contentType }
     }
 
-    const res = await fetch(fetchUrl, {
-      redirect: 'follow',
+    const res = await safeOutboundFetch(fetchUrl, {
       signal: AbortSignal.timeout(timeoutMs),
       headers: browserLikeImageFetchHeaders,
     })

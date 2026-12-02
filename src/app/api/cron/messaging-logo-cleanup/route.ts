@@ -24,7 +24,7 @@ function isAuthorized(req: NextRequest): boolean {
 
 export async function POST(req: NextRequest) {
   if (!isAuthorized(req)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  if (!isPgConfigured()) return NextResponse.json({ error: 'DATABASE_URL not configured.' }, { status: 503 })
+  if (!isPgConfigured()) return NextResponse.json({ error: 'Not configured.' }, { status: 503 })
 
   const result = await runLogoCleanupCron()
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: 500 })

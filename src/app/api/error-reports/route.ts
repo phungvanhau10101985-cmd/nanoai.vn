@@ -13,6 +13,7 @@ import { reportCustomerError } from '@/lib/errors/customer-error-report-pg'
 export const dynamic = 'force-dynamic'
 
 const CLIENT_SOURCES: CustomerErrorSource[] = ['toast', 'boundary']
+const MAX_ERROR_REPORT_BYTES = 16_384
 
 export async function POST(req: Request) {
   const ip = getClientIpFromRequest(req)
@@ -22,9 +23,33 @@ export async function POST(req: Request) {
   if (isRateLimited(`error-reports:${ip}`, 20, 10 * 60_000)) {
     return NextResponse.json({ ok: false }, { status: 429 })
   }
+  const declared = Number(req.headers.get('content-length') || 0)
+  if (Number.isFinite(declared) && declared > MAX_ERROR_REPORT_BYTES) {
+    return NextResponse.json({ ok: false }, { status: 413 })
+  }
   let body: Record<string, unknown>
   try {
-    body = (await req.json()) as Record<string, unknown>
+    const reader = req.body?.getReader()
+    if (!reader) return NextResponse.json({ ok: false }, { status: 400 })
+    const chunks: Uint8Array[] = []
+    let total = 0
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value?.byteLength) continue
+      total += value.byteLength
+      if (total > MAX_ERROR_REPORT_BYTES) {
+        await reader.cancel().catch(() => undefined)
+        return NextResponse.json({ ok: false }, { status: 413 })
+      }
+      chunks.push(value)
+    }
+    const text = new TextDecoder().decode(Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))))
+    const parsed = JSON.parse(text) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return NextResponse.json({ ok: false }, { status: 400 })
+    }
+    body = parsed as Record<string, unknown>
   } catch {
     return NextResponse.json({ ok: false }, { status: 400 })
   }

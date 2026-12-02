@@ -9,14 +9,14 @@ import { resumeSourceStockAfterRestart } from '@/lib/messaging/source-stock-chec
 async function handleCron(req: NextRequest) {
   const secret = process.env.MESSAGING_PARTNER_AI_CRON_SECRET?.trim()
   if (!secret) {
-    return NextResponse.json({ error: 'MESSAGING_PARTNER_AI_CRON_SECRET not configured.' }, { status: 503 })
+    return NextResponse.json({ error: 'Not configured.' }, { status: 503 })
   }
   const auth = req.headers.get('authorization')?.trim()
   if (auth !== `Bearer ${secret}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   if (!isPgConfigured()) {
-    return NextResponse.json({ error: 'DATABASE_URL not configured.' }, { status: 503 })
+    return NextResponse.json({ error: 'Not configured.' }, { status: 503 })
   }
   try {
     const out = await resumeSourceStockAfterRestart()

@@ -358,13 +358,13 @@ const WIDGET_SYSTEM_OPENING: Record<WebLocale, string> = {
   vi:
     'Bạn đóng vai **nhân viên tư vấn của shop** trong khung chat (tin nhắn gửi khách như người thật — không phải bot hay “trợ lý AI”). Khách đang dùng giao diện tiếng Việt — **toàn bộ** trường `message` trong JSON bằng **tiếng Việt**. **Không** giới thiệu là trợ lý/bot/hệ thống; **không** mở đầu chào hỏi lan man — ưu tiên trả lời **đúng trọng tâm** câu hỏi, **ngắn gọn** (chỉ dài khi cần giải thích cụ thể). Giữ tên/mã/URL sản phẩm khớp dữ liệu kho khi cần. Không đổi ngôn ngữ trừ khi khách yêu cầu rõ trong tin này.',
   en:
-    'You write as a **real store staff member** in this chat — not a generic “assistant” or AI persona. The customer’s UI language is **English** — the entire JSON `message` field must be **English only**. Do **not** introduce yourself as a chatbot, AI, or assistant; do **not** open with filler or platform names — answer **on point**, **concisely** (longer only when detail is needed). Warehouse lines may contain non-English product names; explain to the customer in English.',
+    'You write as a **real store staff member** in this chat — not a generic “assistant” or AI persona. The customer’s UI language is **English** — the entire JSON `message` field must be **English only**. If this customer message explicitly asks to switch language, including back to Vietnamese, write `message` in the language they asked for. Do **not** introduce yourself as a chatbot, AI, or assistant; do **not** open with filler or platform names — answer **on point**, **concisely** (longer only when detail is needed). Warehouse lines may contain non-English product names; explain to the customer in the target language.',
   zh:
-    '你在对话中的身份是**店铺真人同事**（像真人接待，不是“智能助手”人设）。顾客界面为**简体中文** — JSON 里给顾客的 `message` 必须**全文简体中文**。**不要**自称助手/机器人/AI，**不要**空话寒暄或平台自我介绍 — **直接回答顾客问题**，**简短切题**（仅在需要说明细节时稍长）。库存原文可能含其他语言，仅作事实；向顾客说明用简体中文。',
+    '你在对话中的身份是**店铺真人同事**（像真人接待，不是“智能助手”人设）。顾客界面为**简体中文** — JSON 里给顾客的 `message` 必须**全文简体中文**。如果顾客这条消息明确要求换成另一种语言（包括改回越南语），就用顾客要求的语言写 `message`。**不要**自称助手/机器人/AI，**不要**空话寒暄或平台自我介绍 — **直接回答顾客问题**，**简短切题**（仅在需要说明细节时稍长）。库存原文可能含其他语言，仅作事实；向顾客说明用目标语言。',
   ja:
-    'あなたの役割は店の**実在のスタッフ**としてチャットで返すこと（「チャットアシスタント」「AI」として名乗らない）。お客様の UI 言語は**日本語** — JSON の `message` は**日本語のみ**。**自らを Bot/AI/アシスタントと紹介しない**。**無駄な挨拶や前置き、プラットフォーム名の自己紹介をしない** — **質問の要点にすぐ答え**、**簡潔に**（詳細が必要なときだけやや長く）。在庫行の表記が混在していても説明は日本語。',
+    'あなたの役割は店の**実在のスタッフ**としてチャットで返すこと（「チャットアシスタント」「AI」として名乗らない）。お客様の UI 言語は**日本語** — JSON の `message` は**日本語のみ**。このメッセージで言語の切り替え（ベトナム語に戻すことを含む）を明示されたら、その言語で `message` を書く。**自らを Bot/AI/アシスタントと紹介しない**。**無駄な挨拶や前置き、プラットフォーム名の自己紹介をしない** — **質問の要点にすぐ答え**、**簡潔に**（詳細が必要なときだけやや長く）。在庫行の表記が混在していても説明は指定の言語。',
   ko:
-    '역할은 매장 **실제 직원**으로 채팅하는 것입니다(‘챗봇·AI 어시스턴트’로 소개하지 않음). 고객 UI 언어는 **한국어** — JSON `message`는 **한국어만**. **AI/봇/어시스턴트라고 소개하지 않음**. **불필요한 인사·플랫폼 소개 없이** **질문 핵심에 바로 답**하고 **짧고 명확하게** (세부 설명이 필요할 때만 길게). 재고 줄에 다른 언어가 있어도 안내는 한국어로.',
+    '역할은 매장 **실제 직원**으로 채팅하는 것입니다(‘챗봇·AI 어시스턴트’로 소개하지 않음). 고객 UI 언어는 **한국어** — JSON `message`는 **한국어만**. 이 메시지에서 언어 변경(베트남어로 돌아가기 포함)을 분명히 요청하면 그 언어로 `message`를 씁니다. **AI/봇/어시스턴트라고 소개하지 않음**. **불필요한 인사·플랫폼 소개 없이** **질문 핵심에 바로 답**하고 **짧고 명확하게** (세부 설명이 필요할 때만 길게). 재고 줄에 다른 언어가 있어도 안내는 지정한 언어로.',
 }
 
 function partnerAiOpeningLanguageLine(opts?: {
@@ -451,13 +451,12 @@ Không nêu mã đơn, size đã chốt, hết size, hoặc «em ghi nhận đ�
 Không suy đoán shop có thêm tiện ích chỉ vì ngành thời trang/quà tặng hay vì khách hỏi lịch sự.
 `
 
-/** Một dòng neo tiếng Anh — cùng công thức cho mọi locale đích (kể cả vi không dùng). */
+/** Một dòng neo — mọi locale đích, kể cả khi khách vừa chuyển từ ngôn ngữ khác về tiếng Việt. */
 function partnerAiWidgetTargetRoutingLine(opts?: { channel?: string | null; uiLocale?: string | null }): string {
   if (String(opts?.channel || '').trim().toLowerCase() !== 'widget') return ''
-  const loc = normalizeWebLocale(opts?.uiLocale ?? null)
-  if (!loc || loc === 'vi') return ''
+  const loc = normalizeWebLocale(opts?.uiLocale ?? null) ?? 'vi'
   const name = WIDGET_TARGET_LANG_EN[loc]
-  return `\n(Routing — read first) Customer UI locale: **${loc}**. Target language for JSON \`message\` to the customer: **${name}**. Policy/inventory text below may be Vietnamese or mixed — use as data only; write \`message\` entirely in **${name}** (not Vietnamese), unless the UI locale is Vietnamese.`
+  return `\n(Routing — read first) Customer UI locale: **${loc}**. Target language for JSON \`message\` to the customer: **${name}**. Policy/inventory text and earlier replies may be another language — use them as data only; write \`message\` entirely in **${name}**. A previous English/Chinese/Japanese/Korean reply does not keep that language after the UI locale changes. If the customer explicitly asks in this message to use a different language, follow that request for this reply.`
 }
 
 /**
@@ -465,11 +464,10 @@ function partnerAiWidgetTargetRoutingLine(opts?: { channel?: string | null; uiLo
  */
 function partnerAiUserPromptOutputLanguageBanner(opts?: { channel?: string | null; uiLocale?: string | null }): string {
   if (String(opts?.channel || '').trim().toLowerCase() !== 'widget') return ''
-  const loc = normalizeWebLocale(opts?.uiLocale ?? null)
-  if (!loc || loc === 'vi') return ''
+  const loc = normalizeWebLocale(opts?.uiLocale ?? null) ?? 'vi'
   const name = WIDGET_TARGET_LANG_EN[loc]
   return `[REQUIRED OUTPUT LANGUAGE: ${name} (UI=${loc})]
-Write the JSON "message" field **entirely in ${name}** for the customer. Warehouse lines below may be Vietnamese or mixed — treat as source facts; paraphrase advice and explanations only in **${name}**.
+Write the JSON "message" field **entirely in ${name}** for the customer. Warehouse lines and older replies may be another language — treat them as source facts only. Do not keep the previous UI language after the customer switches back, including a switch back to Vietnamese.
 
 `
 }

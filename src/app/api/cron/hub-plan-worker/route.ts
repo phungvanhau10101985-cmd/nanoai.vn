@@ -13,14 +13,14 @@ export const runtime = 'nodejs'
 export async function GET(req: NextRequest) {
   const secret = process.env.HUB_PLAN_WORKER_CRON_SECRET?.trim()
   if (!secret) {
-    return NextResponse.json({ error: 'HUB_PLAN_WORKER_CRON_SECRET chưa cấu hình.' }, { status: 503 })
+    return NextResponse.json({ error: 'Not configured.' }, { status: 503 })
   }
   const auth = req.headers.get('authorization')?.trim()
   if (auth !== `Bearer ${secret}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   if (!isPgConfigured()) {
-    return NextResponse.json({ error: 'Database not configured.' }, { status: 503 })
+    return NextResponse.json({ error: 'Not configured.' }, { status: 503 })
   }
 
   const limit = Math.min(5, Math.max(1, Number(req.nextUrl.searchParams.get('limit')) || 2))

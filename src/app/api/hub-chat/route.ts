@@ -20,7 +20,13 @@ import {
   type HubPlanStepInput,
 } from '@/lib/db/hub-chat-pg'
 import { deductUserCredits, refundUserCredits } from '@/lib/music/deduct-user-credits'
-import { normalizeWebLocale, type WebLocale } from '@/lib/i18n/config'
+import {
+  LOCALE_COOKIE_NAME,
+  LOCALE_COOKIE_NAME_LEGACY,
+  normalizeWebLocale,
+  type WebLocale,
+} from '@/lib/i18n/config'
+import { abuseClientIp, abuseRateLimitMessage, takeAbuseSlot } from '@/lib/api/abuse-rate-limit'
 import { getDictionary } from '@/lib/i18n/dictionaries'
 import { trackFromUsageMetadata } from '@/lib/track-ai-usage'
 
@@ -147,6 +153,33 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const slot = takeAbuseSlot({
+    ip: abuseClientIp(request.headers),
+    path: request.nextUrl.pathname,
+    method: request.method,
+  })
+  if (!slot.ok) {
+    const locale =
+      normalizeWebLocale(request.cookies.get(LOCALE_COOKIE_NAME)?.value)
+      ?? normalizeWebLocale(request.cookies.get(LOCALE_COOKIE_NAME_LEGACY)?.value)
+      ?? 'vi'
+    return NextResponse.json(
+      {
+        ok: false,
+        error: 'rate_limited',
+        detail: abuseRateLimitMessage(locale),
+        retry_after_seconds: slot.retryAfterSec,
+      },
+      {
+        status: 429,
+        headers: {
+          'Retry-After': String(slot.retryAfterSec),
+          'Cache-Control': 'no-store',
+        },
+      }
+    )
+  }
+
   try {
     const apiKey = process.env.GOOGLE_API_KEY?.trim()
     if (!apiKey) {

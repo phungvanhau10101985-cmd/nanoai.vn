@@ -13,7 +13,7 @@ export const runtime = 'nodejs'
 export async function GET(req: NextRequest) {
   const secret = process.env.WEDDING_REMINDER_CRON_SECRET?.trim()
   if (!secret) {
-    return NextResponse.json({ error: 'WEDDING_REMINDER_CRON_SECRET not configured.' }, { status: 503 })
+    return NextResponse.json({ error: 'Not configured.' }, { status: 503 })
   }
   const auth = req.headers.get('authorization')?.trim()
   if (auth !== `Bearer ${secret}`) {
@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
   }
 
   if (!isPgConfigured()) {
-    return NextResponse.json({ error: 'Database not configured.' }, { status: 503 })
+    return NextResponse.json({ error: 'Not configured.' }, { status: 503 })
   }
 
   const result = await runWeddingReminderCron()
