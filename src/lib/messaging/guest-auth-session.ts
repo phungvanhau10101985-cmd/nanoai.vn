@@ -2,17 +2,22 @@ import type { NextRequest, NextResponse } from 'next/server'
 import { EMAIL_SESSION_MAX_AGE_SEC } from '@/lib/auth/email-session-max-age'
 import { writeGuestAccountCookie } from '@/lib/messaging/guest-account-session'
 import { provenGuestIdFromCookieValues, signGuestCapability } from '@/lib/messaging/guest-capability'
+import {
+  MESSAGING_GUEST_SESSION_COOKIE,
+  MESSAGING_GUEST_SESSION_COOKIE_LEGACY,
+  MESSAGING_GUEST_SESSION_HEADER,
+  MESSAGING_GUEST_SESSION_SYNC_COOKIE,
+} from '@/lib/messaging/guest-browser-keys'
 import { isValidMessagingGuestSessionId } from '@/lib/messaging/guest-session-id'
 
-export const MESSAGING_GUEST_SESSION_COOKIE = 'app_guest_session_id'
-export const MESSAGING_GUEST_SESSION_COOKIE_LEGACY = 'nanoai_guest_session_id'
-/** Cookie JS đọc được để giữ id trên iOS. Không dùng làm bằng chứng đăng nhập. */
-export const MESSAGING_GUEST_SESSION_SYNC_COOKIE = 'app_guest_session_sync'
-export const MESSAGING_GUEST_SESSION_HEADER = 'x-guest-session-id'
-
-/** Khớp cookie HttpOnly (đồng bộ với localStorage phía client). */
-export const MESSAGING_GUEST_SESSION_STORAGE_KEY = 'app_guest_session_id'
-export const MESSAGING_GUEST_SESSION_STORAGE_KEY_LEGACY = 'nanoai_guest_session_id'
+export {
+  MESSAGING_GUEST_SESSION_COOKIE,
+  MESSAGING_GUEST_SESSION_COOKIE_LEGACY,
+  MESSAGING_GUEST_SESSION_SYNC_COOKIE,
+  MESSAGING_GUEST_SESSION_HEADER,
+  MESSAGING_GUEST_SESSION_STORAGE_KEY,
+  MESSAGING_GUEST_SESSION_STORAGE_KEY_LEGACY,
+} from '@/lib/messaging/guest-browser-keys'
 
 /** Header không còn là bằng chứng. Giữ hàm để caller cũ không đọc nhầm UUID client tự gửi. */
 export function readGuestSessionIdFromHeader(_request: NextRequest): string | null {

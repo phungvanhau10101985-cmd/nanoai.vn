@@ -7,12 +7,10 @@ import {
   MESSAGING_GUEST_ACCOUNT_HEADER,
   MESSAGING_GUEST_ACCOUNT_STORAGE_KEY,
   MESSAGING_GUEST_ACCOUNT_STORAGE_KEY_LEGACY,
-} from '@/lib/messaging/guest-account-session'
-import {
   MESSAGING_GUEST_SESSION_HEADER,
   MESSAGING_GUEST_SESSION_STORAGE_KEY,
   MESSAGING_GUEST_SESSION_STORAGE_KEY_LEGACY,
-} from '@/lib/messaging/guest-auth-session'
+} from '@/lib/messaging/guest-browser-keys'
 
 /** Query trên domain khách sau Google OAuth (NanoAI → shop). */
 export const PARTNER_SITE_GOOGLE_AUTH_HANDOFF_QUERY_KEY = 'pw_auth'

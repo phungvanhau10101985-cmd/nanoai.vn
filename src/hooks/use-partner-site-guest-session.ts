@@ -2,17 +2,15 @@
 
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import {
-  MESSAGING_GUEST_SESSION_HEADER,
-  MESSAGING_GUEST_SESSION_STORAGE_KEY,
-  MESSAGING_GUEST_SESSION_STORAGE_KEY_LEGACY,
-  MESSAGING_GUEST_SESSION_SYNC_COOKIE,
-} from '@/lib/messaging/guest-auth-session'
-import {
   MESSAGING_GUEST_ACCOUNT_HEADER,
   MESSAGING_GUEST_ACCOUNT_STORAGE_KEY,
   MESSAGING_GUEST_ACCOUNT_STORAGE_KEY_LEGACY,
   MESSAGING_GUEST_ACCOUNT_SYNC_COOKIE,
-} from '@/lib/messaging/guest-account-session'
+  MESSAGING_GUEST_SESSION_HEADER,
+  MESSAGING_GUEST_SESSION_STORAGE_KEY,
+  MESSAGING_GUEST_SESSION_STORAGE_KEY_LEGACY,
+  MESSAGING_GUEST_SESSION_SYNC_COOKIE,
+} from '@/lib/messaging/guest-browser-keys'
 import { partnerSiteAuthSyncApiPath, partnerSiteSessionApiPath } from '@/lib/partner-website/shop/partner-site-shop-paths'
 import {
   clearPartnerSiteShopSkipAuthSync,

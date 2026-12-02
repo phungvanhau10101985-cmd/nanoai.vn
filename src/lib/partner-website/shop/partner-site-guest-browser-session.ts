@@ -2,7 +2,7 @@ import {
   MESSAGING_GUEST_SESSION_STORAGE_KEY,
   MESSAGING_GUEST_SESSION_STORAGE_KEY_LEGACY,
   MESSAGING_GUEST_SESSION_SYNC_COOKIE,
-} from '@/lib/messaging/guest-auth-session'
+} from '@/lib/messaging/guest-browser-keys'
 import { isValidMessagingGuestSessionId } from '@/lib/messaging/guest-session-id'
 
 /**

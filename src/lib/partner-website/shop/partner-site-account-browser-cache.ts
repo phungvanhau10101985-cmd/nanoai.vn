@@ -7,7 +7,7 @@ import {
   MESSAGING_GUEST_ACCOUNT_STORAGE_KEY,
   MESSAGING_GUEST_ACCOUNT_STORAGE_KEY_LEGACY,
   MESSAGING_GUEST_ACCOUNT_SYNC_COOKIE,
-} from '@/lib/messaging/guest-account-session'
+} from '@/lib/messaging/guest-browser-keys'
 import { shopCustomerLoginLabel } from '@/lib/partner-website/shop/partner-site-login-identity'
 import { parsePartnerShopGender } from '@/lib/partner-website/shop/partner-site-profile-demographics'
 import { shouldPartnerSiteShopSkipAuthSync } from '@/lib/partner-website/shop/partner-site-shop-auth-skip-sync'

@@ -1,14 +1,21 @@
 import type { NextRequest, NextResponse } from 'next/server'
 import { EMAIL_SESSION_MAX_AGE_SEC } from '@/lib/auth/email-session-max-age'
 import { provenGuestIdFromCookieValues, signGuestCapability } from '@/lib/messaging/guest-capability'
+import {
+  MESSAGING_GUEST_ACCOUNT_COOKIE,
+  MESSAGING_GUEST_ACCOUNT_COOKIE_LEGACY,
+  MESSAGING_GUEST_ACCOUNT_HEADER,
+  MESSAGING_GUEST_ACCOUNT_SYNC_COOKIE,
+} from '@/lib/messaging/guest-browser-keys'
 
-export const MESSAGING_GUEST_ACCOUNT_COOKIE = 'app_guest_account_id'
-export const MESSAGING_GUEST_ACCOUNT_COOKIE_LEGACY = 'nanoai_guest_account_id'
-/** Không HttpOnly — đồng bộ ref khi localStorage bị WebKit xóa (iOS). */
-export const MESSAGING_GUEST_ACCOUNT_SYNC_COOKIE = 'app_guest_account_sync'
-export const MESSAGING_GUEST_ACCOUNT_HEADER = 'x-guest-account-id'
-export const MESSAGING_GUEST_ACCOUNT_STORAGE_KEY = 'app_guest_account_id'
-export const MESSAGING_GUEST_ACCOUNT_STORAGE_KEY_LEGACY = 'nanoai_guest_account_id'
+export {
+  MESSAGING_GUEST_ACCOUNT_COOKIE,
+  MESSAGING_GUEST_ACCOUNT_COOKIE_LEGACY,
+  MESSAGING_GUEST_ACCOUNT_SYNC_COOKIE,
+  MESSAGING_GUEST_ACCOUNT_HEADER,
+  MESSAGING_GUEST_ACCOUNT_STORAGE_KEY,
+  MESSAGING_GUEST_ACCOUNT_STORAGE_KEY_LEGACY,
+} from '@/lib/messaging/guest-browser-keys'
 
 /** Chỉ cookie HttpOnly đã ký. Header và cookie sync do JS đọc được không phải bằng chứng. */
 export function readGuestAccountIdFromRequest(request: NextRequest): string | null {

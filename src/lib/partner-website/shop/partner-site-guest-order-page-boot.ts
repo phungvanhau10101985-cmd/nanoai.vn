@@ -3,13 +3,11 @@ import {
   MESSAGING_GUEST_ACCOUNT_STORAGE_KEY,
   MESSAGING_GUEST_ACCOUNT_STORAGE_KEY_LEGACY,
   MESSAGING_GUEST_ACCOUNT_SYNC_COOKIE,
-} from '@/lib/messaging/guest-account-session'
-import {
   MESSAGING_GUEST_SESSION_HEADER,
   MESSAGING_GUEST_SESSION_STORAGE_KEY,
   MESSAGING_GUEST_SESSION_STORAGE_KEY_LEGACY,
   MESSAGING_GUEST_SESSION_SYNC_COOKIE,
-} from '@/lib/messaging/guest-auth-session'
+} from '@/lib/messaging/guest-browser-keys'
 
 export const PW_GUEST_ORDER_PAGE_BOOT_KEY = '__pwGuestOrderPage'
 export const PW_GUEST_ORDER_PAGE_READY_EVENT = 'pw-guest-order-page-ready'
