@@ -10,6 +10,7 @@ import { isValidUuidString } from '@/lib/validate-uuid'
 import { isPgConfigured } from '@/lib/db/pool'
 import { pgQueryOne } from '@/lib/db/pg-query'
 import { resolveWebLocaleFromCookieStore } from '@/lib/i18n/config'
+import { isGuestTrialEmail } from '@/lib/guest-credit-trial'
 
 const FORCE_REAL_LOGIN_COOKIE = 'force_real_login'
 
@@ -31,6 +32,7 @@ async function canonicalizeUserByEmail(user: AppUser): Promise<AppUser> {
   } catch {
     // Some DB roles may not allow direct read from auth.users.
   }
+  if (isGuestTrialEmail(email)) return user
   try {
     const row = await pgQueryOne<{ id: string }>(
       `select (public.nanoai_ensure_user_by_email($1::text))::text as id`,

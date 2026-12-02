@@ -19,12 +19,15 @@ export const HUB_CHAT_CREDIT = 0.1
 /**
  * Tin user đầu tiên của mỗi hội thoại không trừ credit.
  * Lượt chat sau (khi chưa khóa preset) và sửa bước vẫn trừ HUB_CHAT_CREDIT.
+ * Tài khoản guest-trial trừ mọi tin chat, kể cả tin đầu, để không mở thread mới né phí.
  */
 export function shouldChargeHubChatTurn(input: {
   action: 'message' | 'edit_step'
   hasPreset: boolean
   hasPriorUserMessage: boolean
+  guestTrial?: boolean
 }): boolean {
+  if (input.guestTrial && input.action === 'message' && !input.hasPreset) return true
   if (input.action === 'message' && !input.hasPriorUserMessage) return false
   return !input.hasPreset || input.action === 'edit_step'
 }

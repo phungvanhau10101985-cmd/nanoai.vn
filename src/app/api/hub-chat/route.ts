@@ -27,6 +27,7 @@ import {
   type WebLocale,
 } from '@/lib/i18n/config'
 import { abuseClientIp, abuseRateLimitMessage, takeAbuseSlot } from '@/lib/api/abuse-rate-limit'
+import { isGuestTrialEmail } from '@/lib/guest-credit-trial'
 import { getDictionary } from '@/lib/i18n/dictionaries'
 import { trackFromUsageMetadata } from '@/lib/track-ai-usage'
 
@@ -229,6 +230,7 @@ export async function POST(request: NextRequest) {
 
       const result = await handleHubStudio({
         userId: user.id,
+        guestTrial: isGuestTrialEmail(user.email),
         threadId,
         locale,
         message,
@@ -447,6 +449,7 @@ export async function POST(request: NextRequest) {
 
       const result = await handleHubStudio({
         userId: user.id,
+        guestTrial: isGuestTrialEmail(user.email),
         threadId,
         locale,
         message,
@@ -542,6 +545,7 @@ export async function POST(request: NextRequest) {
       action: 'message',
       hasPreset: false,
       hasPriorUserMessage,
+      guestTrial: isGuestTrialEmail(user.email),
     })
 
     let chargedBalance: number | undefined

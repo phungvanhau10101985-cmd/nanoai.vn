@@ -483,6 +483,8 @@ export type HubStudioAction =
 
 export type HubStudioHandlerInput = {
   userId: string
+  /** Email guest-trial: tin chat trừ ngân sách dùng thử, kể cả tin đầu của thread. */
+  guestTrial?: boolean
   threadId: string
   locale: WebLocale
   message?: string
@@ -7648,6 +7650,7 @@ export async function handleHubStudio(input: HubStudioHandlerInput): Promise<Hub
     action,
     hasPreset: Boolean(session.presetId),
     hasPriorUserMessage,
+    guestTrial: input.guestTrial,
   })
   if (shouldChargeChat) {
     const chatCharge = await deductUserCredits(input.userId, HUB_CHAT_CREDIT, 'hub-chat')

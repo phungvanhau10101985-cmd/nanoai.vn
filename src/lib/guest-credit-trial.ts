@@ -91,10 +91,19 @@ function readHeader(name: string): string {
   }
 }
 
+function firstHeaderIp(raw: string): string {
+  return raw.split(',')[0]?.trim() || ''
+}
+
+/** Khớp abuseClientIp: nginx ghi IP thật vào X-Real-IP. Header khách tự gửi không được ưu tiên. */
 function getClientIpRaw(): string {
-  const forwarded = readHeader('x-forwarded-for')
-  if (forwarded) return forwarded.split(',')[0]?.trim() || ''
-  return readHeader('x-real-ip') || readHeader('cf-connecting-ip') || '0.0.0.0'
+  const real = firstHeaderIp(readHeader('x-real-ip'))
+  if (real) return real
+  const cf = firstHeaderIp(readHeader('cf-connecting-ip'))
+  if (cf) return cf
+  const forwarded = firstHeaderIp(readHeader('x-forwarded-for'))
+  if (forwarded) return forwarded
+  return '0.0.0.0'
 }
 
 function getFingerprintRaw(): string {
@@ -396,4 +405,9 @@ export async function isGuestTrialUser(userId: string): Promise<boolean> {
 export function buildGuestTrialEmail(guestTrialId: string): string {
   const normalized = guestTrialId.replace(/[^a-zA-Z0-9]/g, '').toLowerCase()
   return `guest-trial-${normalized}@guest.nanoai.local`
+}
+
+/** Email tổng hợp của phiên dùng thử. Không được mint auth.users mới với mẫu này. */
+export function isGuestTrialEmail(email: string | null | undefined): boolean {
+  return /^guest-trial-[a-z0-9]+@guest\.nanoai\.local$/i.test(String(email ?? '').trim())
 }

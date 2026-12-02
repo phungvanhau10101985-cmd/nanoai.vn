@@ -36,6 +36,18 @@ test('messages inside a studio preset do not charge chat credit', () => {
   )
 })
 
+test('guest trial chat is charged even on the first message', () => {
+  assert.equal(
+    shouldChargeHubChatTurn({
+      action: 'message',
+      hasPreset: false,
+      hasPriorUserMessage: false,
+      guestTrial: true,
+    }),
+    true
+  )
+})
+
 test('editing a step still costs credit', () => {
   assert.equal(
     shouldChargeHubChatTurn({
