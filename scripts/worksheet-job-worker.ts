@@ -39,6 +39,7 @@ import {
 } from '../src/lib/db/lesson-slide-images-pg'
 import { runStepByStep } from '../src/lib/worksheet-job/step-by-step-handler'
 import { notifyWorksheetJobOutcome } from '../src/lib/notifications/notify-job-events'
+import { notifyTeacherCurriculumMaterialsComplete } from '../src/lib/notifications/notify-curriculum-materials-complete'
 
 const POLL_INTERVAL_MS = 5000
 const JOB_TIMEOUT_MS = 30 * 60 * 1000 // 30 phút
@@ -164,6 +165,7 @@ async function processJob(job: { id: string; user_id: string; type: string; para
       } catch (imageQueueError) {
         console.error('[worksheet-worker] queue slide images', imageQueueError)
       }
+      await notifyTeacherCurriculumMaterialsComplete(curriculumId)
     } else if (type === 'lesson_slide_images') {
       const curriculumId = String(params.curriculumId ?? '').trim()
       const lessonNo = Math.floor(Number(params.lessonNo) || 0)
@@ -205,6 +207,7 @@ async function processJob(job: { id: string; user_id: string; type: string; para
           created: images.created,
           skipped: images.skipped,
         })
+        await notifyTeacherCurriculumMaterialsComplete(curriculumId)
       }
     } else if (type === 'seed_question_bank') {
       const curriculumId = String(params.curriculumId ?? '').trim()
