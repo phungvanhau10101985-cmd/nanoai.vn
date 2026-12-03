@@ -30,7 +30,7 @@ async function resolveHospitalityPartner(slug: string) {
 }
 
 export async function getHospitalityGuestThread(request: NextRequest, slug: string) {
-  const identity = await resolveHospitalityGuestIdentity(request)
+  const identity = await resolveHospitalityGuestIdentity(request, { mint: false })
   const r = await resolveHospitalityPartner(slug)
   if ('error' in r) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 })

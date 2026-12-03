@@ -1,5 +1,6 @@
 import type { NextRequest, NextResponse } from 'next/server'
 import { EMAIL_SESSION_MAX_AGE_SEC } from '@/lib/auth/email-session-max-age'
+import { embeddableCookieFlags, requestIsHttps } from '@/lib/http/cross-site-cookie'
 import { provenGuestIdFromCookieValues, signGuestCapability } from '@/lib/messaging/guest-capability'
 import {
   MESSAGING_GUEST_ACCOUNT_COOKIE,
@@ -27,20 +28,19 @@ export function readGuestAccountIdFromRequest(request: NextRequest): string | nu
 
 export function writeGuestAccountCookie(response: NextResponse, request: NextRequest, accountId: string) {
   const proven = signGuestCapability(accountId)
+  const site = embeddableCookieFlags(requestIsHttps(request))
   const opts = {
     httpOnly: true,
-    sameSite: 'lax' as const,
-    secure: request.nextUrl.protocol === 'https:',
     path: '/',
     /** Cùng thời hạn cookie phiên email (`EMAIL_SESSION_MAX_AGE_DAYS`, mặc định ~10 năm). */
     maxAge: EMAIL_SESSION_MAX_AGE_SEC,
+    ...site,
   }
   const syncOpts = {
     httpOnly: false,
-    sameSite: 'lax' as const,
-    secure: request.nextUrl.protocol === 'https:',
     path: '/',
     maxAge: EMAIL_SESSION_MAX_AGE_SEC,
+    ...site,
   }
   if (proven) {
     response.cookies.set(MESSAGING_GUEST_ACCOUNT_COOKIE, proven, opts)

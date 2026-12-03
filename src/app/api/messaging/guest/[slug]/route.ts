@@ -166,7 +166,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ slug: s
     return getHospitalityGuestThread(request, slug)
   }
 
-  const identity = await resolveGuestIdentity(request)
+  const identity = await resolveGuestIdentity(request, { mint: false })
   const { partnerId } = r
   let effectiveExternalThreadId = identity.externalThreadId
   let effectiveGuestAccountId = identity.guestAccountId

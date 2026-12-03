@@ -18,7 +18,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ slug: s
     return NextResponse.json({ error: 'PARTNER_NOT_FOUND' }, { status: 404 })
   }
 
-  const identity = await resolveHospitalityGuestIdentity(request)
+  const identity = await resolveHospitalityGuestIdentity(request, { mint: false })
   let effectiveExternalThreadId = identity.externalThreadId
   let effectiveGuestAccountId = identity.guestAccountId
   if (identity.user?.id) {

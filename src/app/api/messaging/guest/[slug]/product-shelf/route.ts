@@ -22,7 +22,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ slug: s
     return NextResponse.json({ ok: false, error: 'not_found' }, { status: 404 })
   }
 
-  const identity = await resolveGuestIdentity(request)
+  const identity = await resolveGuestIdentity(request, { mint: false })
   let effectiveExternalThreadId = identity.externalThreadId
   let effectiveGuestAccountId = identity.guestAccountId
 

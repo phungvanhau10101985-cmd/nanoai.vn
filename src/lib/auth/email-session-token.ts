@@ -7,6 +7,7 @@ import {
   isEmailAuthEnabled,
 } from '@/lib/auth/email-auth-config'
 import { EMAIL_SESSION_MAX_AGE_SEC } from '@/lib/auth/email-session-max-age'
+import { embeddableCookieFlags } from '@/lib/http/cross-site-cookie'
 
 export { EMAIL_SESSION_MAX_AGE_SEC }
 
@@ -15,9 +16,8 @@ export function getEmailSessionCookieOptions() {
   return {
     path: '/',
     httpOnly: true,
-    secure: isProd,
-    sameSite: 'lax' as const,
     maxAge: EMAIL_SESSION_MAX_AGE_SEC,
+    ...embeddableCookieFlags(isProd),
   }
 }
 

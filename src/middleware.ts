@@ -8,6 +8,7 @@ import {
   partnerSiteSlugFromPathname,
 } from '@/lib/auth/app-request-headers'
 import { getJwtUserFromRequest } from '@/lib/auth/email-jwt-middleware'
+import { embeddableCookieFlags } from '@/lib/http/cross-site-cookie'
 import { EMAIL_SESSION_COOKIE, EMAIL_SESSION_COOKIE_LEGACY } from '@/lib/auth/email-auth-config'
 import {
   DEFAULT_WEB_LOCALE,
@@ -83,9 +84,8 @@ function refreshEmailSessionCookies(response: NextResponse, request: NextRequest
   const opts = {
     path: '/',
     httpOnly: true,
-    secure: isProd,
-    sameSite: 'lax' as const,
     maxAge,
+    ...embeddableCookieFlags(isProd),
   }
   response.cookies.set(EMAIL_SESSION_COOKIE, token, opts)
   response.cookies.set(EMAIL_SESSION_COOKIE_LEGACY, token, opts)

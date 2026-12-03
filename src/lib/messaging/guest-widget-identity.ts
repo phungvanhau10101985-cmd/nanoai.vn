@@ -18,7 +18,7 @@ import {
 } from '@/lib/db/messaging-guest-pg'
 import { isPgConfigured } from '@/lib/db/pool'
 
-export async function resolveGuestIdentity(request: NextRequest) {
+export async function resolveGuestIdentity(request: NextRequest, opts?: { mint?: boolean }) {
   const user = await getEmailSessionUser()
   const accountFromRequest = readGuestAccountIdFromRequest(request)
 
@@ -47,6 +47,16 @@ export async function resolveGuestIdentity(request: NextRequest) {
     return {
       user: null,
       externalThreadId: existingSessionId,
+      linkedUserId: null,
+      guestAccountId: null as string | null,
+      newSessionId: null as string | null,
+    }
+  }
+
+  if (opts?.mint === false) {
+    return {
+      user: null,
+      externalThreadId: '',
       linkedUserId: null,
       guestAccountId: null as string | null,
       newSessionId: null as string | null,

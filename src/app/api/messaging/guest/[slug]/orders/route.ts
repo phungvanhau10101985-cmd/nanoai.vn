@@ -28,7 +28,7 @@ async function resolvePartner(slug: string) {
 
 export async function GET(request: NextRequest, ctx: { params: Promise<{ slug: string }> }) {
   const { slug } = await ctx.params
-  const identity = await resolveGuestIdentity(request)
+  const identity = await resolveGuestIdentity(request, { mint: false })
   const partner = await resolvePartner(slug)
   if ('error' in partner) {
     const err = commercePartnerErrorResponse(partner.error)
