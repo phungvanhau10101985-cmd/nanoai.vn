@@ -66,7 +66,29 @@ function persistAccountId(accountId: string) {
   window.localStorage.setItem(MESSAGING_GUEST_ACCOUNT_STORAGE_KEY_LEGACY, accountId.trim())
 }
 
-type GuestSessionBootstrap = { sessionId: string; accountId: string }
+function clearStoredAccountId() {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.removeItem(MESSAGING_GUEST_ACCOUNT_STORAGE_KEY)
+    window.localStorage.removeItem(MESSAGING_GUEST_ACCOUNT_STORAGE_KEY_LEGACY)
+  } catch {
+    /* ignore */
+  }
+  try {
+    document.cookie = `${MESSAGING_GUEST_ACCOUNT_SYNC_COOKIE}=; Max-Age=0; path=/`
+  } catch {
+    /* ignore */
+  }
+}
+
+type GuestSessionBootstrap = {
+  sessionId: string
+  accountId: string
+  /** Sync HTTP succeeded. 429/5xx must not log the visitor out. */
+  syncOk: boolean
+  /** Server named an account. localStorage alone is not this. */
+  serverConfirmedAccount: boolean
+}
 
 const guestSessionBootstrapBySlug = new Map<string, Promise<GuestSessionBootstrap>>()
 const PARTNER_SITE_GUEST_SESSION_CHANGE_EVENT = 'pw-partner-site-guest-session-change'
@@ -109,7 +131,12 @@ async function loadGuestSessionBootstrap(siteSlug: string): Promise<GuestSession
     persistAccountId(aidFromSession)
   }
 
-  if (!skipAuthSync) {
+  if (skipAuthSync) {
+    return { sessionId, accountId: '', syncOk: true, serverConfirmedAccount: false }
+  }
+
+  let syncOk = false
+  try {
     const syncRes = await fetch(partnerSiteAuthSyncApiPath(siteSlug), {
       method: 'POST',
       credentials: 'same-origin',
@@ -118,16 +145,24 @@ async function loadGuestSessionBootstrap(siteSlug: string): Promise<GuestSession
         ...(accountId ? { [MESSAGING_GUEST_ACCOUNT_HEADER]: accountId } : {}),
       },
     })
+    syncOk = syncRes.ok
     const aidHeader = syncRes.headers.get(MESSAGING_GUEST_ACCOUNT_HEADER)?.trim() ?? ''
-    const syncJson = (await syncRes.json().catch(() => ({}))) as { accountId?: string }
+    const syncJson = (await syncRes.json().catch(() => ({}))) as { accountId?: string | null }
+    if (!syncRes.ok) {
+      return { sessionId, accountId, syncOk: false, serverConfirmedAccount: false }
+    }
     const nextAid = (aidHeader || syncJson.accountId || '').trim()
     if (nextAid) {
       accountId = nextAid
       persistAccountId(nextAid)
+      return { sessionId, accountId, syncOk: true, serverConfirmedAccount: true }
     }
+    accountId = ''
+    clearStoredAccountId()
+    return { sessionId, accountId: '', syncOk: true, serverConfirmedAccount: false }
+  } catch {
+    return { sessionId, accountId, syncOk, serverConfirmedAccount: false }
   }
-
-  return { sessionId, accountId }
 }
 
 function sharedGuestSessionBootstrap(siteSlug: string): Promise<GuestSessionBootstrap> {
@@ -143,6 +178,7 @@ export function usePartnerSiteGuestSession(siteSlug: string) {
   const [ready, setReady] = useState(false)
   const [authResolved, setAuthResolved] = useState(false)
   const [isAuthenticated, setIsAuthenticated] = useState(false)
+  const [serverConfirmedAccount, setServerConfirmedAccount] = useState(false)
   const sessionRef = useRef('')
   const accountRef = useRef('')
 
@@ -241,17 +277,22 @@ export function usePartnerSiteGuestSession(siteSlug: string) {
           sessionRef.current = result.sessionId
           persistSessionId(result.sessionId)
         }
-        if (skipAuthSync) {
+        if (skipAuthSync || (result.syncOk && !result.serverConfirmedAccount)) {
           accountRef.current = ''
           setIsAuthenticated(false)
+          setServerConfirmedAccount(false)
+          if (!skipAuthSync) clearPartnerSiteAccountBrowserCache(siteSlug)
           return
         }
-        if (result.accountId) {
+        if (result.serverConfirmedAccount && result.accountId) {
           accountRef.current = result.accountId
           persistAccountId(result.accountId)
           setIsAuthenticated(true)
+          setServerConfirmedAccount(true)
           clearPartnerSiteShopSkipAuthSync(siteSlug)
+          return
         }
+        setServerConfirmedAccount(false)
       })
       .finally(() => {
         if (cancelled) return
@@ -272,6 +313,7 @@ export function usePartnerSiteGuestSession(siteSlug: string) {
     sessionRef.current = ''
     accountRef.current = ''
     setIsAuthenticated(false)
+    setServerConfirmedAccount(false)
     setReady(true)
     setAuthResolved(true)
     clearGuestSessionBootstrap(siteSlug)
@@ -309,5 +351,13 @@ export function usePartnerSiteGuestSession(siteSlug: string) {
     window.location.reload()
   }, [siteSlug])
 
-  return { ready, authResolved, isAuthenticated, authHeaders, captureFromResponse, clearSession }
+  return {
+    ready,
+    authResolved,
+    isAuthenticated,
+    serverConfirmedAccount,
+    authHeaders,
+    captureFromResponse,
+    clearSession,
+  }
 }

@@ -13,6 +13,10 @@ import {
   buildPartnerShopLoginHref,
   getPartnerShopBrowserReturnLocation,
 } from '@/lib/partner-website/shop/partner-site-shop-auth-redirect'
+import {
+  addressReadNeedsAuth,
+  markPartnerShopLoginBounce,
+} from '@/lib/partner-website/shop/partner-site-shop-auth-loop'
 import { usePartnerSiteCustomDomain } from '@/lib/partner-website/shop/partner-site-custom-domain-context'
 import {
   emptyPartnerSiteAddressInput,
@@ -65,7 +69,9 @@ export function PartnerSiteShopAddressesClient({ siteSlug, locale }: Props) {
       requireAuth?: boolean
       addresses?: PartnerSiteCustomerAddress[]
     }
-    if (json.requireAuth || res.status === 401) {
+    const needsAuthNext = addressReadNeedsAuth(res.status, json.requireAuth)
+    if (needsAuthNext == null) return
+    if (needsAuthNext) {
       setNeedsAuth(true)
       setAddresses([])
       return
@@ -100,6 +106,7 @@ export function PartnerSiteShopAddressesClient({ siteSlug, locale }: Props) {
 
   useEffect(() => {
     if (!authResolved || loading || !needsAuth || !isAuthenticated) return
+    markPartnerShopLoginBounce(window.sessionStorage)
     window.location.replace(
       buildPartnerShopLoginHref(siteSlug, getPartnerShopBrowserReturnLocation(siteSlug, { customDomain }), {
         customDomain,

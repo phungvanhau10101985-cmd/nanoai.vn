@@ -468,6 +468,8 @@ test('chrome toggle bootstrap hydrates the category panel from the public API', 
   assert.match(s, /function boot\(\)\{[\s\S]*?applyLocalAuth\(\);[\s\S]*?syncCatFace\(\);[\s\S]*?bindToggles\(\)/)
   assert.match(s, /flushPendingCatTap\(\)/)
   assert.match(s, /hydrateAuth\(function\(\)\{bindToggles\(\);\}\)/)
+  assert.match(s, /if\(!syncRes\.ok\)/)
+  assert.match(s, /clearClientGuestAccount/)
   assert.match(s, /__pwChromeToggleMo/)
   assert.match(s, /bindCatPanelHover/)
   assert.match(s, /Math\.min\(720/)

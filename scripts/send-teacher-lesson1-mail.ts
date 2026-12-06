@@ -1,5 +1,6 @@
 /**
- * Gửi thư mở tiết 1 cho thầy cô đã tạo giáo trình.
+ * Gửi thư mở tiết 1 cho thầy cô đã tạo giáo trình trước đợt thư 02/12/2026.
+ * Giáo viên mới không nhận thư này — họ nhận mail khi tài liệu giáo trình soạn xong.
  * Một thư mỗi 2 phút. Link /giao-trinh/may-tinh đăng nhập và mở đúng tiết trên màn giáo viên.
  *
  *   npx tsx scripts/send-teacher-lesson1-mail.ts
@@ -20,6 +21,8 @@ const GAP_MS = 2 * 60 * 1000
 const LEDGER = resolve(cwd, 'tmp/teacher-lesson1-mail-sent.json')
 const LOCK = resolve(cwd, 'tmp/teacher-lesson1-mail.lock')
 const ORIGIN = 'https://nanoai.vn'
+/** Chỉ thầy cô đã có giáo trình trước lúc bắt đầu đợt thư 02/12/2026 12:10 +07. */
+const EXISTING_TEACHER_CUTOFF = '2026-12-02T05:10:00.000Z'
 const MAX_SNAPSHOT = 1_400_000
 
 type TeacherRow = {
@@ -254,7 +257,14 @@ async function loadTeachers(): Promise<TeacherRow[]> {
      left join public.worksheet_curriculum_lesson_slides s
        on s.curriculum_id = c.id and s.lesson_no = 1 and s.mode = 'shared' and s.user_id is null
      where u.email ~* '^[^@[:space:]]+@[^@[:space:]]+\\.[^@[:space:]]+$'
-     order by c.created_at desc`
+       and exists (
+         select 1
+         from public.worksheet_curricula older
+         where older.user_id = c.user_id
+           and older.created_at < $1::timestamptz
+       )
+     order by c.created_at desc`,
+    [EXISTING_TEACHER_CUTOFF]
   )
 }
 
@@ -354,4 +364,5 @@ main()
   })
   .finally(() => {
     releaseLock()
+    process.exit(process.exitCode ?? 0)
   })

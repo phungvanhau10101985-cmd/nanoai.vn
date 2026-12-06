@@ -29,6 +29,10 @@ import {
   buildPartnerShopLoginHref,
   getPartnerShopBrowserReturnLocation,
 } from '@/lib/partner-website/shop/partner-site-shop-auth-redirect'
+import {
+  markPartnerShopLoginBounce,
+  profileReadNeedsAuth,
+} from '@/lib/partner-website/shop/partner-site-shop-auth-loop'
 import { PartnerSitePushEnableCard } from '@/components/partner-website/shop/partner-site-push-enable-card'
 import { PartnerSiteShopSavedProductsClient } from '@/components/partner-website/shop/partner-site-shop-saved-products-client'
 import { PartnerSiteShopLoyaltyClient } from '@/components/partner-website/shop/partner-site-shop-loyalty-client'
@@ -227,6 +231,12 @@ export function PartnerSiteShopAccountClient({
       requireAuth?: boolean
       shopAdmin?: { href?: string; inboxHref?: string } | null
     }
+    const needsAuthNext = profileReadNeedsAuth({
+      status: res.status,
+      email: json.profile?.email,
+      requireAuth: json.requireAuth,
+    })
+    if (needsAuthNext == null) return null
     const next = json.profile ?? null
     setProfile(next)
     setShopAdminHref(json.shopAdmin?.href?.trim() || null)
@@ -240,7 +250,7 @@ export function PartnerSiteShopAccountClient({
       setSavedDobIso,
       setContactAddress,
     })
-    setNeedsAuth(!next?.email)
+    setNeedsAuth(needsAuthNext)
     if (next) {
       writePartnerSiteAccountBrowserCache(siteSlug, {
         profile: next,
@@ -310,6 +320,7 @@ export function PartnerSiteShopAccountClient({
 
   useEffect(() => {
     if (!authResolved || loading || !needsAuth || !isAuthenticated) return
+    markPartnerShopLoginBounce(window.sessionStorage)
     window.location.replace(
       buildPartnerShopLoginHref(siteSlug, getPartnerShopBrowserReturnLocation(siteSlug, { customDomain }), {
         customDomain,

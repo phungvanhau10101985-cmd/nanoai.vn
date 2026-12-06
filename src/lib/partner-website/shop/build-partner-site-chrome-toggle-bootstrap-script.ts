@@ -225,6 +225,16 @@ function writeAccountCache(patch){
 function clearAccountCache(){
   try{window.localStorage.removeItem(accountCacheKey());}catch(errCacheClear){}
 }
+function clearClientGuestAccount(){
+  accountId='';
+  isLoggedIn=false;
+  try{
+    window.localStorage.removeItem(ACCOUNT_LS);
+    window.localStorage.removeItem(ACCOUNT_LS_LEGACY);
+    clearAccountCache();
+  }catch(errForget){}
+  try{document.cookie=ACCOUNT_COOKIE+'=; Max-Age=0; path=/';}catch(errForgetCookie){}
+}
 function hydrateAuth(done){
   applyLocalAuth();
   if(shouldSkipAuthSync()){
@@ -238,12 +248,21 @@ function hydrateAuth(done){
     return fetch(AUTH_SYNC_API,{method:'POST',credentials:'same-origin',headers:authReqHeaders()}).then(function(syncRes){
       var aid=syncRes.headers.get(ACCOUNT_HDR);
       return syncRes.json().catch(function(){return {};}).then(function(json){
+        if(!syncRes.ok){
+          authReady=true;
+          if(done)done();
+          return;
+        }
         if(aid&&aid.trim())accountId=aid.trim();
         else if(json&&json.accountId)accountId=String(json.accountId).trim();
         else accountId='';
         isLoggedIn=!!accountId;
-        if(isLoggedIn)clearSkipAuthSync();
-        persistAuthIds();
+        if(isLoggedIn){
+          clearSkipAuthSync();
+          persistAuthIds();
+        }else{
+          clearClientGuestAccount();
+        }
         authReady=true;
         if(done)done();
       });

@@ -9,6 +9,10 @@ import { usePartnerSiteCustomDomain } from '@/lib/partner-website/shop/partner-s
 import { PARTNER_SITE_GOOGLE_AUTH_HANDOFF_QUERY_KEY } from '@/lib/partner-website/shop/partner-site-google-auth-handoff-client'
 import { getPartnerSiteShopCopy } from '@/lib/partner-website/shop/partner-site-shop-copy'
 import { getPartnerShopLoginRedirectFromUrl } from '@/lib/partner-website/shop/partner-site-shop-auth-redirect'
+import {
+  partnerShopLoginBounceIsHot,
+  shouldAutoLeaveShopLogin,
+} from '@/lib/partner-website/shop/partner-site-shop-auth-loop'
 import { partnerSiteAccountPath } from '@/lib/partner-website/shop/partner-site-shop-paths'
 import { PW_EL, PW_REGION } from '@/lib/partner-website/visual-editor/pw-ui-contract'
 
@@ -46,7 +50,7 @@ export function PartnerSiteShopLoginClient({
 }: Props) {
   const t = getPartnerSiteShopCopy(locale)
   const customDomain = usePartnerSiteCustomDomain()
-  const { authResolved, isAuthenticated } = usePartnerSiteGuestSession(siteSlug)
+  const { serverConfirmedAccount } = usePartnerSiteGuestSession(siteSlug)
   const [dest, setDest] = useState(initialReturnDest || partnerSiteAccountPath(siteSlug))
 
   useLayoutEffect(() => {
@@ -65,10 +69,18 @@ export function PartnerSiteShopLoginClient({
   }, [dest])
 
   useEffect(() => {
-    if (!authResolved || !isAuthenticated) return
-    if (hasPendingAuthHandoff()) return
+    if (typeof window === 'undefined') return
+    if (
+      !shouldAutoLeaveShopLogin({
+        serverConfirmedAccount,
+        pendingHandoff: hasPendingAuthHandoff(),
+        bounceHot: partnerShopLoginBounceIsHot(window.sessionStorage),
+      })
+    ) {
+      return
+    }
     goDest()
-  }, [authResolved, goDest, isAuthenticated])
+  }, [goDest, serverConfirmedAccount])
 
   return (
     <div data-pw-region={PW_REGION.accountMain} className="pw-shop-login">
