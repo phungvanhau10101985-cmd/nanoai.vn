@@ -3,6 +3,7 @@ import { parseWhiteboardLineType } from './line-type'
 import { solidCornerIndices } from './solid'
 import { figureClock, figureHandleAt, figureItem } from './figures'
 import { isWhiteboardImageSrc } from './image'
+import { textWorldBox } from './text'
 import type {
   WhiteboardCamera,
   WhiteboardDim,
@@ -531,7 +532,7 @@ export function placeWhiteboardImage(
   }
   let edge = right
   for (const box of boxes) edge = Math.max(edge, box.maxX)
-  let x = edge + INSERT_GAP
+  const x = edge + INSERT_GAP
   let y = cam.y - h / 2
   for (let i = 0; i < 48 && insertHits(x, y, w, h, boxes); i += 1) y += h + INSERT_GAP
   return { x, y }

@@ -61,6 +61,8 @@ export async function POST(req: NextRequest) {
     }
 
     const pasteUser = await getUserOrBypass()
+    // Gọi model trả phí: khách ẩn danh không được dùng (trang công cụ đã yêu cầu đăng nhập).
+    if (!pasteUser) return NextResponse.json({ error: 'Vui lòng đăng nhập.' }, { status: 401 })
     const trackUserId = pasteUser?.id ?? null
 
     const subjectName = SUBJECT_NAMES[subjectId] || subjectId

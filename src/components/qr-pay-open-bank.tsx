@@ -267,7 +267,7 @@ function BankPaySheet({
   onClose,
 }: {
   titleId: string
-  closeRef: RefObject<HTMLButtonElement | null>
+  closeRef: RefObject<HTMLButtonElement>
   copy: Copy
   transfer: QrPayTransfer
   platform: QrPayPlatform

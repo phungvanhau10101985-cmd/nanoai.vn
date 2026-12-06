@@ -432,7 +432,6 @@ export function drawRate(ctx: Ctx, w: number, h: number, tune: number[] | undefi
   ctx.fillRect(beakerX - 54, top + 28, 108, h - top - 92)
   textAt(ctx, 'HCl', beakerX + 40, top + 44, 12, INK.red)
   const cols = Math.min(4, state.pieces)
-  const rows = Math.ceil(state.pieces / cols)
   const size = 18 / Math.pow(state.pieces, 1 / 6)
   ink(ctx, '#71717a')
   for (let i = 0; i < state.pieces; i += 1) {

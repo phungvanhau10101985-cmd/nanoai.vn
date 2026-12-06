@@ -225,6 +225,66 @@ function rewritePublishedCustomDomain(
   return partnerCustomDomainRewrite(request, rewriteUrl, host, internalPath, siteSlug)
 }
 
+type ResolvedCustomDomainHost = {
+  found?: boolean
+  rewriteRootPath?: string
+  siteSlug?: string | null
+  useForSite?: boolean
+  sitePublished?: boolean
+  canonicalHostname?: string | null
+}
+
+/**
+ * `fetch(..., { next: { revalidate } })` không cache trong middleware: mỗi request không có
+ * cookie slug (bot, khách mới, link chia sẻ) là một vòng HTTP về chính server. Cache theo host
+ * trong bộ nhớ middleware 60s và cắt request treo để middleware không chặn cả trang shop.
+ */
+const RESOLVE_HOST_TTL_MS = 60_000
+const RESOLVE_HOST_TIMEOUT_MS = 5_000
+const RESOLVE_HOST_CACHE_MAX = 1000
+const resolveHostCache = new Map<string, { at: number; data: ResolvedCustomDomainHost }>()
+
+async function resolveCustomDomainHost(
+  request: NextRequest,
+  host: string,
+  hostHeader: string
+): Promise<ResolvedCustomDomainHost | null> {
+  const now = Date.now()
+  const cached = resolveHostCache.get(host)
+  if (cached && now - cached.at < RESOLVE_HOST_TTL_MS) return cached.data
+
+  const resolveUrl = new URL('/api/messaging/resolve-host', `${getInternalBaseUrl()}/`)
+  resolveUrl.searchParams.set('host', host)
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), RESOLVE_HOST_TIMEOUT_MS)
+  try {
+    const res = await fetch(resolveUrl.toString(), {
+      headers: {
+        'x-forwarded-host': hostHeader,
+        host: hostHeader,
+        'x-forwarded-proto': request.headers.get('x-forwarded-proto') ?? 'https',
+      },
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+    if (!res.ok) return null
+    const data = (await res.json()) as ResolvedCustomDomainHost
+    if (resolveHostCache.size >= RESOLVE_HOST_CACHE_MAX) {
+      for (const [key, entry] of resolveHostCache) {
+        if (now - entry.at >= RESOLVE_HOST_TTL_MS) resolveHostCache.delete(key)
+      }
+      if (resolveHostCache.size >= RESOLVE_HOST_CACHE_MAX) {
+        const oldest = resolveHostCache.keys().next().value
+        if (oldest !== undefined) resolveHostCache.delete(oldest)
+      }
+    }
+    resolveHostCache.set(host, { at: now, data })
+    return data
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** Next 14 action id là SHA1 hex 40 ký tự. "x", "0", "action" là request rác. */
 const SERVER_ACTION_ID = /^[a-f0-9]{40}$/i
 
@@ -294,25 +354,8 @@ export async function middleware(request: NextRequest) {
         }
       }
 
-      const resolveUrl = new URL('/api/messaging/resolve-host', `${getInternalBaseUrl()}/`)
-      resolveUrl.searchParams.set('host', host)
-      const res = await fetch(resolveUrl.toString(), {
-        headers: {
-          'x-forwarded-host': hostHeader,
-          host: hostHeader,
-          'x-forwarded-proto': request.headers.get('x-forwarded-proto') ?? 'https',
-        },
-        next: { revalidate: 60 },
-      })
-      if (res.ok) {
-        const data = (await res.json()) as {
-          found?: boolean
-          rewriteRootPath?: string
-          siteSlug?: string | null
-          useForSite?: boolean
-          sitePublished?: boolean
-          canonicalHostname?: string | null
-        }
+      const data = await resolveCustomDomainHost(request, host, hostHeader)
+      if (data) {
         if (data.found) {
           const path = request.nextUrl.pathname
           const siteSlug = data.siteSlug?.trim() || ''

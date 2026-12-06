@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ImageEnginePicker } from '@/components/ai/image-engine-picker'
-import { type GptImageQuality, type ImageEngine } from '@/lib/ai/image-engine'
+import { type FluxImageQuality, type GptImageQuality, type ImageEngine } from '@/lib/ai/image-engine'
 import { Textarea } from '@/components/ui/textarea'
 import { useToast } from '@/hooks/use-toast'
 import { getDictionary } from '@/lib/i18n/dictionaries'
@@ -591,7 +591,7 @@ export function HomeHubChatBar() {
   const [landingLogoDraft, setLandingLogoDraft] = useState('')
   const [logoStripBg, setLogoStripBg] = useState(false)
   const [imageEngine, setImageEngine] = useState<ImageEngine>('gemini')
-  const [geminiQuality, setGeminiQuality] = useState<'2K' | '4K'>('2K')
+  const [geminiQuality, setGeminiQuality] = useState<FluxImageQuality>('2K')
   const [gptQuality, setGptQuality] = useState<GptImageQuality>('medium')
   const imageEngineRef = useRef(imageEngine)
   const gptQualityRef = useRef(gptQuality)

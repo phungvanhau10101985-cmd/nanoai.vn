@@ -873,6 +873,7 @@ export function TeacherWhiteboardCanvas({
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, pxW, pxH)
+    if (!cache) return
     ctx.drawImage(cache.canvas, 0, 0)
     if (state.draft) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
@@ -1271,7 +1272,7 @@ export function TeacherWhiteboardCanvas({
     for (const obj of restore ?? []) {
       const kept = obj.kind === 'graph' || obj.kind === 'dim' || (obj.kind === 'stroke' && obj.tool === 'eraser')
         ? obj
-        : { ...obj, lineType: obj.lineType ?? 'continuous' }
+        : { ...obj, lineType: ('lineType' in obj ? obj.lineType : undefined) ?? 'continuous' }
       commitObject(kept)
     }
     commitObject({
@@ -2377,7 +2378,7 @@ export function TeacherWhiteboardCanvas({
         params: {
           ...freshFigureParams(item),
           equation: spatial,
-          variant: item.variants.find((row) => row.sample === spatial.replace(/\s/g, ''))?.id || 'paraboloid',
+          variant: item.variants?.find((row) => row.sample === spatial.replace(/\s/g, ''))?.id || 'paraboloid',
         },
       })
       setSelectedIds([id])

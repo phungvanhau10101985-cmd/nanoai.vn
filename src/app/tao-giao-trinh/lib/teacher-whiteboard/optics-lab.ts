@@ -276,7 +276,7 @@ function fiberPath(scene: ReturnType<typeof fiberScene>) {
   const phi = rad(scene.phi)
   let x = scene.x0
   let y = scene.cy
-  let vx = Math.cos(phi)
+  const vx = Math.cos(phi)
   let vy = -Math.sin(phi)
   const pts: Array<[number, number]> = [[x, y]]
   let leaked = false
@@ -472,7 +472,7 @@ function rayOnSegment(x: number, y: number, dx: number, dy: number, ax: number, 
 }
 
 function refractDir(dx: number, dy: number, nx: number, ny: number, n1: number, n2: number) {
-  let [ix, iy] = unit(dx, dy)
+  const [ix, iy] = unit(dx, dy)
   let [nnx, nny] = unit(nx, ny)
   let cosI = -(ix * nnx + iy * nny)
   if (cosI < 0) {

@@ -133,7 +133,7 @@ export function AnimatedCharReveal({
     const root = rootRef.current
     if (!root) return
     const textNode = Array.from(root.childNodes).find(
-      (node): node is Text => node.nodeType === Node.TEXT_NODE && node.data === text
+      (node): node is Text => node.nodeType === Node.TEXT_NODE && (node as Text).data === text
     )
     const name = hideRest ? UNTYPED : TYPED
     if (boundNameRef.current && boundNameRef.current !== name) {
@@ -185,7 +185,7 @@ export function AnimatedCharReveal({
     let raf = 0
     const place = () => {
       const textNode = Array.from(root.childNodes).find(
-        (node): node is Text => node.nodeType === Node.TEXT_NODE && node.data === text
+        (node): node is Text => node.nodeType === Node.TEXT_NODE && (node as Text).data === text
       )
       if (!textNode) {
         pen.style.visibility = 'hidden'

@@ -1,4 +1,4 @@
-import type { WhiteboardLineType, WhiteboardObject } from './types'
+import type { WhiteboardLineType, WhiteboardObject, WhiteboardShape, WhiteboardStroke } from './types'
 import { WHITEBOARD_LINE_TYPE_IDS } from './types'
 
 /** Dải nét theo acad.lin, đơn vị pixel ở zoom 100%. */
@@ -27,12 +27,14 @@ export function whiteboardLineDash(lineType: WhiteboardLineType | undefined, sca
 export function stampLineType<T extends WhiteboardObject>(object: T, lineType: WhiteboardLineType): T {
   if (object.kind === 'graph' || object.kind === 'dim' || object.kind === 'text' || object.kind === 'figure' || object.kind === 'image' || (object.kind === 'stroke' && object.tool === 'eraser')) return object
   if (object.kind === 'shape' && object.shape === 'solid') return object
-  const chosen = object.lineType ?? lineType
+  // Tới đây chỉ còn nét bút hoặc hình có kiểu nét; TS không thu hẹp được generic T.
+  const lined = object as T & (WhiteboardStroke | WhiteboardShape)
+  const chosen = lined.lineType ?? lineType
   if (!chosen || chosen === 'continuous') {
-    if (!object.lineType) return object
-    const next = { ...object }
+    if (!lined.lineType) return object
+    const next = { ...lined }
     delete next.lineType
     return next
   }
-  return { ...object, lineType: chosen }
+  return { ...lined, lineType: chosen }
 }

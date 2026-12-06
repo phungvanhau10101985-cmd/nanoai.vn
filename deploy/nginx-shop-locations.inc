@@ -59,10 +59,9 @@ location /ho-tro-lam-bai {
     include /etc/nginx/snippets/nanoai-abuse-guard.inc;
     proxy_pass http://nanoai_next;
     proxy_http_version 1.1;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection "upgrade";
+    # Không chuyển Upgrade/WebSocket vào Next (CVE-2026-44578, SSRF qua upgrade handler; app không dùng WS).
+    proxy_set_header Connection "";
     proxy_set_header Host $host;
-    proxy_cache_bypass $http_upgrade;
     proxy_set_header X-Real-IP $nanoai_client_ip;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
@@ -107,10 +106,9 @@ location / {
     include /etc/nginx/snippets/nanoai-abuse-guard.inc;
     proxy_pass http://nanoai_next;
     proxy_http_version 1.1;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection "upgrade";
+    # Không chuyển Upgrade/WebSocket vào Next (CVE-2026-44578, SSRF qua upgrade handler; app không dùng WS).
+    proxy_set_header Connection "";
     proxy_set_header Host $host;
-    proxy_cache_bypass $http_upgrade;
     proxy_set_header X-Real-IP $nanoai_client_ip;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;

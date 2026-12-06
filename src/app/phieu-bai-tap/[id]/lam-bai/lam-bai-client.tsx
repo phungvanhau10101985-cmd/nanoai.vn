@@ -9,29 +9,12 @@ import { Toaster } from '@/components/ui/toaster'
 import { parseWorksheetMarkdown } from '@/lib/parse-worksheet-markdown'
 import { submitWorksheet } from './actions'
 import { latexToReadable } from '@/app/tao-giao-trinh/lib/latex-to-readable'
+import { worksheetMarkdownToHtml } from '@/lib/worksheet-simple-markdown-html'
 import type { Dictionary } from '@/lib/i18n/dictionaries'
 
 type Worksheet = { id: string; topic: string; content_markdown: string }
 
-function markdownToHtml(md: string): string {
-  const lines = md.split(/\n/)
-  const out: string[] = []
-  for (const line of lines) {
-    if (/^### (.+)$/.test(line)) {
-      out.push(`<h3 class="text-base font-semibold mt-4 mb-2">${line.replace(/^### (.+)$/, '$1')}</h3>`)
-    } else if (/^## (.+)$/.test(line)) {
-      out.push(`<h2 class="text-lg font-semibold mt-6 mb-2">${line.replace(/^## (.+)$/, '$1')}</h2>`)
-    } else if (line.trim()) {
-      const formatted = line
-        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-        .replace(/\*(.+?)\*/g, '<em>$1</em>')
-      out.push(`<p class="my-1">${formatted}</p>`)
-    } else {
-      out.push('<br/>')
-    }
-  }
-  return `<div class="space-y-1">${out.join('')}</div>`
-}
+const markdownToHtml = worksheetMarkdownToHtml
 
 export default function LamBaiClient({
   worksheet,
@@ -52,12 +35,6 @@ export default function LamBaiClient({
 
   const canSubmit = parsed.quiz.length > 0 || parsed.essay.length > 0
 
-  const quizScore = parsed.quiz.reduce((acc, q) => {
-    const ans = quizAnswers[q.index]
-    return acc + (typeof ans === 'number' && ans === q.correctIndex ? 1 : 0)
-  }, 0)
-  const quizTotal = parsed.quiz.length
-
   async function handleSubmit() {
     if (!canSubmit) return
     setSubmitting(true)
@@ -72,9 +49,7 @@ export default function LamBaiClient({
     const res = await submitWorksheet(
       worksheet.id,
       classId,
-      { quiz: quizObj, essay: essayObj },
-      quizScore,
-      quizTotal
+      { quiz: quizObj, essay: essayObj }
     )
     setSubmitting(false)
     if (res.error) {

@@ -754,7 +754,7 @@ export function HubStudioMessageBubble({
               artifact.blankPdfUrl ? { href: artifact.blankPdfUrl, name: artifact.blankPdfFileName, label: cutter.pdf } : null,
               artifact.blankSvgUrl ? { href: artifact.blankSvgUrl, name: artifact.blankSvgFileName, label: cutter.svg } : null,
               artifact.blankDxfUrl ? { href: artifact.blankDxfUrl, name: artifact.blankDxfFileName, label: cutter.dxf } : null,
-            ].filter((item): item is { href: string; name?: string; label: string } => Boolean(item))
+            ].filter((item): item is NonNullable<typeof item> => Boolean(item))
             return (
             <div
               key={artifact.structure}
@@ -778,7 +778,7 @@ export function HubStudioMessageBubble({
               </Button>
               {blanks.map((blank) => (
                 <Button key={blank.href} asChild type="button" size="sm" variant="outline" className="h-8 text-xs">
-                  <a href={blank.href} download={blank.name} target="_blank" rel="noreferrer">
+                  <a href={blank.href} download={blank.name ?? undefined} target="_blank" rel="noreferrer">
                     <Download className="mr-1 h-3.5 w-3.5" />
                     {blank.label}
                   </a>

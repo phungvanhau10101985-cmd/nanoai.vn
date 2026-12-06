@@ -33,7 +33,6 @@ import {
 } from '@/app/ho-tro-lam-bai/actions'
 import type { JoinedHomeworkItem } from '@/lib/homework-help/homework-help-consult'
 import { HomeworkProblemCard } from '@/components/student-study/homework-problem-card'
-import { StudyCacheMark } from '@/components/student-study/study-cache-mark'
 import { HomeworkPlotFigure } from '@/components/student-study/homework-plot-figure'
 import { StudyFormulaText } from '@/components/student-study/study-formula-text'
 import { studyTextHasFormula } from '@/lib/homework-help/homework-formula-text'

@@ -96,6 +96,8 @@ function parseResponse(text: string): { issues: Array<{ field: string; location:
 export async function POST(req: Request) {
   try {
     const u = await getUserOrBypass()
+    // Gọi model trả phí: khách ẩn danh không được dùng (trang công cụ đã yêu cầu đăng nhập).
+    if (!u) return NextResponse.json({ error: 'Vui lòng đăng nhập.' }, { status: 401 })
     const userId = u?.id ?? null
 
     const apiKey = process.env.GOOGLE_API_KEY?.trim()

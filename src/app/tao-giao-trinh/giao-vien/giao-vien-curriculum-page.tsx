@@ -2410,7 +2410,7 @@ export default function CurriculumViewPage() {
   }, [])
 
   const sendToStudentView = useCallback((msg: Record<string, unknown>) => {
-    const payload = {
+    const payload: Record<string, unknown> & { typingSource: string; wireId: string } = {
       ...msg,
       typingSource: typeof msg.typingSource === 'string' && msg.typingSource
         ? msg.typingSource
@@ -9954,7 +9954,7 @@ export default function CurriculumViewPage() {
                 </div>
               </div>
             </div>
-            <div ref={teacherLeftColumnScrollRef} className={cn('min-w-0 flex-1 overflow-y-scroll overflow-x-hidden overscroll-y-contain p-4 space-y-3 pr-2 scroll-smooth min-h-0 text-left', (leftWidePanel || (narrowTeacherLayout && (leftPanelMode === 'visual' || leftPanelMode === 'whiteboard'))) && 'p-0 pr-0 space-y-0 overflow-hidden')}>
+            <div ref={teacherLeftColumnScrollRef} className={cn('min-w-0 flex-1 overflow-y-scroll overflow-x-hidden overscroll-y-contain p-4 space-y-3 pr-2 scroll-smooth min-h-0 text-left', leftWidePanel && 'p-0 pr-0 space-y-0 overflow-hidden')}>
               {leftPanelMode === 'whiteboard' ? (
                 <div className="flex h-full min-h-0 flex-col">
                   <div className="h-full min-h-0 flex-1">
@@ -9993,7 +9993,9 @@ export default function CurriculumViewPage() {
                     >
                       {(() => {
                         const slide = slides[currentIndex]
-                        const blks = !slide ? [] : (Array.isArray(slide.blocks) && slide.blocks.length ? slide.blocks : slide.content ? parseContentToBlocks(slide.content ?? '') : [])
+                        const rawBlocks = slide?.blocks
+                        const slideBlocks = Array.isArray(rawBlocks) ? rawBlocks ?? [] : []
+                        const blks = !slide ? [] : (slideBlocks.length ? slideBlocks : slide.content ? parseContentToBlocks(slide.content ?? '') : [])
                         const typableIdx = typableSolutionBlockIndices(blks, answerRevealJumpOpts)
                         const typableKeys: string[] = []
                         const numberedTitle = studentCurriculumRemoteMode === 'markdown-all'
@@ -10255,9 +10257,9 @@ export default function CurriculumViewPage() {
                           </div>
                         </div>
                       )}
-                      <div ref={teacherVisualDrawRootRef} className={cn('relative flex min-h-0 flex-col overflow-hidden', narrowTeacherLayout && leftPanelMode !== 'whiteboard' ? 'shrink-0' : 'flex-1')}>
-                      <div className={cn('relative min-h-0', narrowTeacherLayout && leftPanelMode !== 'whiteboard' ? 'shrink-0' : 'flex-1 overflow-hidden')}>
-                      <div ref={teacherEmbeddedVisualFrameRef} className={cn('min-h-0', narrowTeacherLayout && leftPanelMode !== 'whiteboard' ? 'relative w-full' : 'absolute inset-0', layout === 1 ? 'flex flex-col' : gridClass)}>
+                      <div ref={teacherVisualDrawRootRef} className={cn('relative flex min-h-0 flex-col overflow-hidden', narrowTeacherLayout ? 'shrink-0' : 'flex-1')}>
+                      <div className={cn('relative min-h-0', narrowTeacherLayout ? 'shrink-0' : 'flex-1 overflow-hidden')}>
+                      <div ref={teacherEmbeddedVisualFrameRef} className={cn('min-h-0', narrowTeacherLayout ? 'relative w-full' : 'absolute inset-0', layout === 1 ? 'flex flex-col' : gridClass)}>
                         {layout === 1 ? (
                           <div className={cn('relative flex min-h-0 flex-col overflow-hidden bg-black/30', narrowTeacherLayout ? 'shrink-0' : 'flex-1')}>
                             {narrowTeacherLayout ? null : (

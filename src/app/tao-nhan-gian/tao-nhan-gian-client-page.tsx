@@ -30,7 +30,7 @@ import { DownloadImageButton } from '@/components/download-image-button'
 import { ImagePreview } from '@/components/ui/image-preview'
 import { ImageProcessingLoader } from '@/components/image-processing-loader'
 import { ImageEnginePicker } from '@/components/ai/image-engine-picker'
-import { imageEngineCredit, type GptImageQuality, type ImageEngine } from '@/lib/ai/image-engine'
+import { imageEngineCredit, type FluxImageQuality, type GptImageQuality, type ImageEngine } from '@/lib/ai/image-engine'
 
 type Step = 'INPUT' | 'GENERATING' | 'RESULT'
 type UiLocale = 'vi' | 'en' | 'zh' | 'ja' | 'ko'
@@ -59,7 +59,7 @@ export default function TaoNhanGianClientPage() {
   const [photo, setPhoto] = useState<{ file: File | null; preview: string | null }>({ file: null, preview: null })
   const [expressionId, setExpressionId] = useState<StickerPhotoExpressionId>('happy')
   const [photoCaption, setPhotoCaption] = useState('')
-  const [imageQuality, setImageQuality] = useState<'2K' | '4K'>('2K')
+  const [imageQuality, setImageQuality] = useState<FluxImageQuality>('2K')
   const [imageEngine, setImageEngine] = useState<ImageEngine>('gemini')
   const [gptQuality, setGptQuality] = useState<GptImageQuality>('medium')
   const [aspectRatio, setAspectRatio] = useState<string>('1:1')

@@ -522,7 +522,7 @@ export async function runStudioImagePipeline(input: {
           (imagePartRes as { inlineData: { data: string } }).inlineData.data,
           'base64'
         )
-        let resultBuffer = resultBufferRaw
+        let resultBuffer: Buffer = resultBufferRaw
         if (input.kind === 'packaging_face' && faceMm) {
           resultBuffer = await coverPanelArtworkToTrim(resultBuffer, faceMm.widthMm, faceMm.heightMm)
         }

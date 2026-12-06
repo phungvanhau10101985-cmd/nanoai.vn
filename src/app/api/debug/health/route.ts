@@ -39,6 +39,10 @@ export async function GET(req: NextRequest) {
       tookMs: payload.tookMs,
     })
 
+    if (process.env.NODE_ENV === 'production') {
+      // Công khai trên production: không lộ host, cookie, user id hay lỗi Postgres.
+      return NextResponse.json({ ok: true, postgres: { selectOneOk: pgCheck.ok } })
+    }
     return NextResponse.json(payload)
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error)
@@ -49,7 +53,7 @@ export async function GET(req: NextRequest) {
         path: '/api/debug/health',
         now: new Date().toISOString(),
         tookMs: Date.now() - startedAt,
-        error: msg,
+        error: process.env.NODE_ENV === 'production' ? 'internal_error' : msg,
       },
       { status: 500 }
     )

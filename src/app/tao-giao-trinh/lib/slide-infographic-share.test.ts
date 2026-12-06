@@ -14,7 +14,7 @@ function image(url: string, ink = false): SlideInfographic {
 
 test('lưu chữ không xóa ảnh đã có', () => {
   const stored = [{ assistantImage: image('https://cdn.example/a.webp') }]
-  const incoming = [{ title: 'Giữ chữ', assistantImage: undefined }]
+  const incoming: { title: string; assistantImage?: SlideInfographic }[] = [{ title: 'Giữ chữ', assistantImage: undefined }]
   const merged = mergeStoredSlideImages(incoming, stored)
   assert.equal(merged[0]?.assistantImage?.imageUrl, 'https://cdn.example/a.webp')
   assert.equal(merged[0]?.title, 'Giữ chữ')

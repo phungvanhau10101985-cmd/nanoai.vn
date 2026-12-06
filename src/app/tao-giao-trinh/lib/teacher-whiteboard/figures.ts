@@ -2996,7 +2996,7 @@ function drawExperiment(ctx: Ctx, w: number, h: number, kind = 'projectile', tim
   }
 }
 
-function drawConstants(ctx: Ctx, w: number, h: number) {
+function drawConstants(ctx: Ctx, w: number, _h: number) {
   const rows = ['g = 9,8 m/s²', 'c = 3,00×10⁸ m/s', 'h = 6,63×10⁻³⁴ J·s', 'e = 1,60×10⁻¹⁹ C', 'Nₐ = 6,02×10²³ mol⁻¹', 'R = 8,31 J/(mol·K)']
   rows.forEach((row, i) => {
     const eq = row.indexOf('=')
@@ -4185,7 +4185,7 @@ function drawGenetic(ctx: Ctx, w: number, h: number, codon: boolean) {
   textAt(ctx, 'Met', w * 0.62 + 35, h * 0.46 + 14, 13, INK.amber)
 }
 
-function xShape(ctx: Ctx, x: number, y: number, s = 7, color = INK.blue) {
+function xShape(ctx: Ctx, x: number, y: number, s = 7, color: string = INK.blue) {
   ink(ctx, color)
   ctx.beginPath()
   ctx.moveTo(x - s, y - s)
@@ -4195,7 +4195,7 @@ function xShape(ctx: Ctx, x: number, y: number, s = 7, color = INK.blue) {
   ctx.stroke()
 }
 
-function rod(ctx: Ctx, x: number, y: number, color = INK.blue) {
+function rod(ctx: Ctx, x: number, y: number, color: string = INK.blue) {
   ink(ctx, color)
   ctx.beginPath()
   ctx.moveTo(x, y - 9)
@@ -4319,7 +4319,7 @@ function drawCell(ctx: Ctx, w: number, h: number, plant: boolean) {
   mito(ctx, w * 0.66, h * 0.6)
 }
 
-function drawPedigree(ctx: Ctx, w: number, h: number) {
+function drawPedigree(ctx: Ctx, w: number, _h: number) {
   const people: Array<[number, number, 'm' | 'f', boolean]> = [
     [w * 0.32, 40, 'm', false],
     [w * 0.62, 40, 'f', true],
@@ -4446,7 +4446,6 @@ function drawTrig(ctx: Ctx, w: number, h: number) {
   const font = Math.max(11, Math.round(r * 0.105))
   const theta = (42 * Math.PI) / 180
   const cos = Math.cos(theta)
-  const sin = Math.sin(theta)
   const tan = Math.tan(theta)
   const at = (angle: number, rad: number) => [cx + Math.cos(angle) * rad, cy - Math.sin(angle) * rad] as const
   const [mx, my] = at(theta, r)
@@ -5005,7 +5004,7 @@ export function moveFigureTune(
   time: number,
 ): FigureParams {
   const moved = moveExtra(figure, params, w, h, handle, local.x, local.y, time)
-  if (moved) return moved
+  if (moved) return { ...params, ...moved }
   const variant = params.variant
   if (figure === 'ray' && handle === 'object') {
     const fAbs = Math.max(40, Math.min(72, w * 0.155))
@@ -5119,7 +5118,7 @@ export function moveFigureTune(
 
 export function releaseFigureTune(figure: string, params: FigureParams, handle: string, time: number): FigureParams {
   const released = releaseExtra(figure, params, handle)
-  if (released) return released
+  if (released) return { ...params, ...released }
   if (figure !== 'experiment-phys' && figure !== 'wave') return params
   if (handle !== 'bob' && handle !== 'mass') return params
   const tune = baseTune(params, 3, [handle === 'bob' ? -0.46 : 0.08, time, 0])

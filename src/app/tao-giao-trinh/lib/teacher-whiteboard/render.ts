@@ -537,7 +537,7 @@ function drawGraph(
   }
 
   const parsed = parsePlotInput(obj.axis === 'y' ? `y=${obj.expr}` : `x=${obj.expr}`)
-  let curveScreen: WhiteboardPoint[] = []
+  const curveScreen: WhiteboardPoint[] = []
   if (parsed) {
     const runs = plotRuns(parsed, span, 360)
     ctx.strokeStyle = obj.color

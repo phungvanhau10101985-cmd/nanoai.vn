@@ -112,7 +112,7 @@ export function CurriculumEditSheet({
     onOpenChange(false)
   }, [originalText, editedText, matchStatus, onApplyEdit, onOpenChange, tr, toast])
 
-  const runCompare = useCallback(async () => {
+  const _runCompare = useCallback(async () => {
     const orig = originalText.trim()
     const edited = editedText.trim()
     if (!orig || orig.length < 5) {

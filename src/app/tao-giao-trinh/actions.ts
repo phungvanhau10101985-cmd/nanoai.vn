@@ -138,7 +138,7 @@ import { questionsToMarkdown } from './lib/questions-to-markdown'
 import { parseWorksheetIntoBlocks } from './lib/worksheet-parse-questions'
 import { blocksToContentJson } from './lib/markdown-to-questions'
 import type { SlideInfographic } from './lib/slide-infographic'
-import { keepSlideInk, mergeStoredSlideImages, useSharedSlideImages } from './lib/slide-infographic'
+import { keepSlideInk, mergeStoredSlideImages, useSharedSlideImages as withSharedSlideImages } from './lib/slide-infographic'
 import { publishSharedSlideImages } from './lib/persist-shared-slide-image'
 import {
   buildLessonChunksFromSlides,
@@ -2823,7 +2823,7 @@ async function loadOrGenerateLessonSlides(
     const sharedSlides = cache.slides.slice()
     const personal = await loadLessonSlidesCacheByMode(userId, curriculumId, 'personal', safeLessonNo)
     if (personal.slides.length > 0) {
-      const merged = useSharedSlideImages(
+      const merged = withSharedSlideImages(
         sharedSlides.map((slide, index) => personal.slides[index] ?? slide),
         sharedSlides
       )
@@ -2845,11 +2845,11 @@ async function loadOrGenerateLessonSlides(
     }
   }
 
-  const { getPgPool } = await import('@/lib/db/pool')
-  const lockClient = await getPgPool().connect()
+  const { acquirePgAdvisoryLock } = await import('@/lib/db/pg-advisory-lock')
   const lockKey = `lesson-slides:${curriculumId}:${mode}:${safeLessonNo}`
+  // Khóa giữ suốt lúc AI tạo slide nhưng không chiếm pool chính của web.
+  const slideLock = await acquirePgAdvisoryLock(lockKey)
   try {
-    await lockClient.query('select pg_advisory_lock(hashtext($1))', [lockKey])
     const lockedCache = await loadLessonSlidesCacheByMode(userId, curriculumId, mode, safeLessonNo)
     if (lockedCache.slides.length > 0) {
       return {
@@ -2985,12 +2985,7 @@ async function loadOrGenerateLessonSlides(
       'Không thể tạo slide cho tiết đã chọn. Vui lòng thử lại để AI tạo slide theo tiết.',
   }
   } finally {
-    try {
-      await lockClient.query('select pg_advisory_unlock(hashtext($1))', [lockKey])
-    } catch {
-      /* khóa đã nhả */
-    }
-    lockClient.release()
+    await slideLock.release()
   }
 }
 
@@ -3022,7 +3017,7 @@ async function loadLessonSlidesCacheByMode(
       userId
     )
     const sharedSlides = parseStoredCurriculumSlidesJson(sharedRow?.slides_json).slides as WorksheetSlideRow[]
-    slides = useSharedSlideImages(slides, sharedSlides)
+    slides = withSharedSlideImages(slides, sharedSlides)
   }
   return {
     slides,

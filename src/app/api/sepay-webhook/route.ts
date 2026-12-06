@@ -6,6 +6,7 @@ import { authorizePartnerSePayWebhook, verifySePayWebhookAuth } from '@/lib/sepa
 import { CREDIT_UNIT_PRICE_VND } from '@/lib/credit-unit-price'
 import { sepayIpnDisposition } from '@/lib/sepay-ipn'
 import { isPgConfigured } from '@/lib/db/pool'
+import { pgQuery, pgQueryOne } from '@/lib/db/pg-query'
 import {
   getSepayWebhookHmacSecretFromPg,
   sepayCompletePendingCreditPayment,
@@ -110,6 +111,52 @@ const parseBody = (rawBody: string, contentType: string): SePayBody => {
   return Object.fromEntries(params.entries())
 }
 
+/**
+ * Khóa webhook của shop do chủ shop tự đặt. Chỉ shop của admin nền tảng (dùng chung
+ * tài khoản ngân hàng với nạp credit) mới được dùng khóa đó cho luồng nạp credit/BYOK.
+ * Shop thường mà dùng được khóa của mình ở đây thì tự ký webhook để cộng credit miễn phí.
+ */
+async function partnerOwnedByPlatformAdmin(partnerId: string): Promise<boolean> {
+  if (!/^[0-9a-f-]{36}$/i.test(partnerId)) return false
+  try {
+    const row = await pgQueryOne<{ ok: number }>(
+      `select 1 as ok
+         from public.messaging_partners mp
+         join public.profiles p on p.id = mp.owner_user_id
+        where mp.id = $1::uuid and p.role = 'admin'
+        limit 1`,
+      [partnerId]
+    )
+    return Boolean(row)
+  } catch (error) {
+    console.error('[sepay-webhook] platform partner lookup failed', error)
+    return false
+  }
+}
+
+/**
+ * Tiền nạp credit/BYOK phải vào tài khoản nền tảng (payment_configs). Webhook SePay thật
+ * của một shop (qua IP SePay) mà khớp mã nạp credit thì tiền nằm ở tài khoản shop —
+ * không được cộng credit nền tảng. Chưa cấu hình hoặc webhook thiếu số TK thì giữ hành vi cũ.
+ */
+async function receivedOnPlatformAccount(bankAccount: string | undefined): Promise<boolean> {
+  const received = String(bankAccount ?? '').replace(/[^\d]/g, '')
+  if (received.length < 4) return true
+  try {
+    const rows = await pgQuery<{ bank_account: string | null }>(
+      `select bank_account from public.payment_configs`
+    )
+    const accounts = rows
+      .map((r) => String(r.bank_account ?? '').replace(/[^\d]/g, ''))
+      .filter((a) => a.length >= 4)
+    if (accounts.length === 0) return true
+    return accounts.some((a) => received === a || received.endsWith(a) || a.endsWith(received))
+  } catch (error) {
+    console.error('[sepay-webhook] payment_configs lookup failed', error)
+    return true
+  }
+}
+
 function formatVnd(n: number): string {
   return `${new Intl.NumberFormat('vi-VN').format(Math.max(0, Math.round(n)))}đ`
 }
@@ -141,7 +188,32 @@ export async function POST(request: NextRequest) {
     const shopPayEarly = partnerIdEarly ? await fetchPartnerPaymentSettingsFromPg(partnerIdEarly) : null
     const shopHmacSecret = (shopPayEarly?.sepay_secret_key ?? '').trim()
     const dbHmacSecret = await getSepayWebhookHmacSecretFromPg()
-    const extraHmacSecrets = [shopHmacSecret, dbHmacSecret].filter(
+    const signature =
+      request.headers.get('x-sepay-signature') ||
+      request.headers.get('signature') ||
+      toStringValue(body.signature)
+
+    // 1) Xác thực shop (?partner=&token=) — chỉ mở khóa luồng đơn hàng của chính shop đó.
+    let partnerAuthOk = false
+    let partnerAuthReason = ''
+    if (partnerIdEarly && tokenEarly) {
+      const partnerAuth = authorizePartnerSePayWebhook({
+        shopWebhookToken: shopPayEarly?.sepay_webhook_token ?? '',
+        queryToken: tokenEarly,
+        shopHmacSecret,
+        platformHmacSecrets: dbHmacSecret ? [dbHmacSecret] : [],
+        rawBody,
+        signature: signature ?? '',
+        timestamp: request.headers.get('x-sepay-timestamp') || '',
+      })
+      partnerAuthOk = partnerAuth.ok
+      if (!partnerAuth.ok) partnerAuthReason = partnerAuth.reason
+    }
+
+    // 2) Xác thực nền tảng — bắt buộc cho nạp credit, BYOK và gói khách mời cưới.
+    const platformPartner =
+      partnerAuthOk && shopHmacSecret ? await partnerOwnedByPlatformAdmin(partnerIdEarly) : false
+    const platformHmacSecrets = [dbHmacSecret, platformPartner ? shopHmacSecret : ''].filter(
       (secret): secret is string => Boolean(secret)
     )
     const auth = verifySePayWebhookAuth({
@@ -149,20 +221,20 @@ export async function POST(request: NextRequest) {
       searchParams: url.searchParams,
       rawBody,
       remoteIp: request.headers.get('x-real-ip'),
-      extraHmacSecrets,
+      extraHmacSecrets: platformHmacSecrets,
     })
-    if (!auth.ok && !(partnerIdEarly && tokenEarly)) {
-      console.warn('SePay webhook rejected:', auth.reason)
-      return NextResponse.json({ error: 'unauthorized', reason: auth.reason }, { status: 401 })
+    // Có ?partner= thì webhook đến từ tài khoản ngân hàng của shop: chỉ shop của admin
+    // nền tảng mới được rơi xuống luồng nạp credit/BYOK.
+    const platformAuthOk =
+      auth.ok && (!partnerIdEarly || platformPartner || (await partnerOwnedByPlatformAdmin(partnerIdEarly)))
+    if (!auth.ok && !partnerAuthOk) {
+      const reason = partnerIdEarly && tokenEarly ? partnerAuthReason || 'unauthorized' : auth.ok ? '' : auth.reason
+      console.warn('SePay webhook rejected:', reason)
+      return NextResponse.json({ error: 'unauthorized', reason }, { status: 401 })
     }
     if (auth.ok) {
       console.log('SePay webhook auth via', auth.via)
     }
-
-    const signature =
-      request.headers.get('x-sepay-signature') ||
-      request.headers.get('signature') ||
-      toStringValue(body.signature)
 
     const transferType = toStringValue(body.transferType || body.transfer_type)
     const status = toStringValue(body.status || body.transaction_status)?.toLowerCase()
@@ -206,10 +278,9 @@ export async function POST(request: NextRequest) {
       amountIn,
       transactionContent,
       transactionId,
-      bankAccount,
+      bankAccountLast4: bankAccount ? bankAccount.slice(-4) : '',
       bankName,
       status,
-      fullBody: body
     })
 
     if (!amountIn || amountIn <= 0) {
@@ -220,6 +291,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid transaction content' }, { status: 400 })
     }
     const normalizedContent = transactionContent.trim().toUpperCase()
+    const platformFlowsOk = platformAuthOk && (await receivedOnPlatformAccount(bankAccount))
+    if (platformAuthOk && !platformFlowsOk) {
+      console.warn('SePay webhook: receiving account is not a platform account; skipping credit flows')
+    }
 
     const amountFmt = new Intl.NumberFormat('vi-VN', {
       style: 'currency',
@@ -234,7 +309,7 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    if (transactionId) {
+    if (platformFlowsOk && transactionId) {
       const existingByok = await sepayFindByokPaymentByTransactionId(transactionId)
       if (existingByok?.status === 'completed') {
         return NextResponse.json({
@@ -265,7 +340,9 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const pendingByok = await sepayFindPendingByokPaymentMatch(normalizedContent, amountIn)
+    const pendingByok = platformFlowsOk
+      ? await sepayFindPendingByokPaymentMatch(normalizedContent, amountIn)
+      : null
     if (pendingByok) {
       const completed = await completeByokPlanPayment({
         paymentId: pendingByok.id,
@@ -301,7 +378,9 @@ export async function POST(request: NextRequest) {
     }
 
     try {
-      const pendingGuestPack = await sepayFindPendingWeddingGuestPackPaymentMatch(normalizedContent, amountIn)
+      const pendingGuestPack = platformFlowsOk
+        ? await sepayFindPendingWeddingGuestPackPaymentMatch(normalizedContent, amountIn)
+        : null
       if (pendingGuestPack) {
         const completed = await completeWeddingGuestPackPayment({
           paymentId: pendingGuestPack.id,
@@ -345,30 +424,16 @@ export async function POST(request: NextRequest) {
       console.error('Wedding guest pack match skipped:', guestPackMatchError)
     }
 
-    const pending = await sepayFindPendingPaymentMatch(normalizedContent, amountIn)
+    // Nạp credit nền tảng chỉ khi webhook đã qua xác thực nền tảng; khóa shop không đủ.
+    const pending = platformFlowsOk
+      ? await sepayFindPendingPaymentMatch(normalizedContent, amountIn)
+      : null
     // Multi-tenant shop order webhook mode:
     // ?partner=<partnerId>&token=<shopToken>
     // If shop order matched, process order payment directly (independent from wallet top-up flow).
     const partnerId = partnerIdEarly
     const token = tokenEarly
-    if (partnerId && token) {
-      const timestamp =
-        request.headers.get('x-sepay-timestamp') ||
-        request.headers.get('X-SePay-Timestamp') ||
-        ''
-      const partnerAuth = authorizePartnerSePayWebhook({
-        shopWebhookToken: shopPayEarly?.sepay_webhook_token ?? '',
-        queryToken: token,
-        shopHmacSecret,
-        platformHmacSecrets: dbHmacSecret ? [dbHmacSecret] : [],
-        rawBody,
-        signature: signature ?? '',
-        timestamp,
-      })
-      if (!partnerAuth.ok) {
-        console.warn('SePay partner webhook rejected:', partnerAuth.reason)
-        return NextResponse.json({ error: 'unauthorized', reason: partnerAuth.reason }, { status: 401 })
-      }
+    if (partnerId && token && partnerAuthOk) {
       const providerEventId = partnerPaymentWebhookEventId({ transactionId, rawBody })
       const webhookClaim = await claimPartnerPaymentWebhookEventFromPg({
         partnerId,
@@ -676,7 +741,7 @@ export async function POST(request: NextRequest) {
 
   } catch (error: unknown) {
     console.error('SePay webhook error:', error instanceof Error ? error.message : error)
-    const details = isVaultError(error) ? 'secret_unavailable' : error instanceof Error ? error.message : 'Unknown error'
+    const details = isVaultError(error) ? 'secret_unavailable' : undefined
     return NextResponse.json({ error: 'Internal server error', details }, { status: 500 })
   }
 }

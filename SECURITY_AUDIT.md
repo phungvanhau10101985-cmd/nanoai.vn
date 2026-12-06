@@ -4,7 +4,7 @@
 - Phạm vi: toàn bộ mã nguồn trong repository
 - Phương pháp: static audit, chưa khai thác trực tiếp production
 - Tình trạng tổng thể: **Chưa production-hardened**
-- Cập nhật trạng thái gần nhất: 14/07/2026
+- Cập nhật trạng thái gần nhất: 06/12/2026
 
 ## Quy ước trạng thái
 
@@ -47,7 +47,7 @@
 ### SEC-002 — Giả mạo webhook SePay
 
 - Mức độ: **Critical**
-- Trạng thái: **CHƯA FIX**
+- Trạng thái: **ĐÃ FIX - CHƯA VERIFY (06/12/2026)**
 - Vị trí:
   - `src/app/api/sepay-webhook/route.ts:198-220`
   - `src/app/api/sepay-webhook/route.ts:338-375`
@@ -66,7 +66,7 @@
 ### SEC-003 — Sửa worksheet trái phép kết hợp Stored XSS
 
 - Mức độ: **Critical**
-- Trạng thái: **CHƯA FIX**
+- Trạng thái: **ĐÃ FIX - CHƯA VERIFY (06/12/2026) — phần XSS; quyền sửa worksheet chưa rà lại**
 - Vị trí:
   - `src/app/tao-giao-trinh/actions.ts:1667-1720`
   - `src/app/phieu-bai-tap/[id]/lam-bai/lam-bai-client.tsx:16-33`
@@ -82,7 +82,7 @@
 
 ### SEC-004 — Public SSRF qua API tải ảnh
 
-- Trạng thái: **CHƯA FIX**
+- Trạng thái: **ĐÃ FIX (route dùng safe-outbound-url) — cần verify**
 - Vị trí:
   - `src/app/api/fetch-image/route.ts:8-26`
   - `src/lib/fetch-image-1688.ts:106-140`
@@ -91,7 +91,9 @@
 
 ### SEC-005 — Next.js nằm trong dải ảnh hưởng CVE-2026-44578
 
-- Trạng thái: **PHỤ THUỘC CẤU HÌNH — CHƯA FIX**
+- Trạng thái: **ĐÃ GIẢM THIỂU Ở NGINX (06/12/2026) — CHƯA NÂNG NEXT**
+  - `deploy/nginx-shop-locations.inc` và mẫu trong `DEPLOY_VPS.md` không còn chuyển `Upgrade`/`Connection: upgrade` vào Next. Chỉ có hiệu lực sau khi copy lên VPS và `nginx -t && systemctl reload nginx`.
+  - Cổng 3000 chỉ nghe localhost (iptables), nên chặn ở nginx là đủ cho đường vào từ internet.
 - Vị trí:
   - `package.json:92`
   - `package-lock.json:12329-12334`
@@ -132,7 +134,7 @@
 
 ### SEC-009 — IDOR làm lộ worksheet và đáp án curriculum
 
-- Trạng thái: **CHƯA FIX**
+- Trạng thái: **THEO THIẾT KẾ — trang /phieu-bai-tap/[id] công khai hiển thị cùng dữ liệu**
 - Vị trí:
   - `src/app/api/worksheet/[id]/route.ts:12-63`
   - `src/app/api/worksheet/curriculum-questions-catalog/route.ts:136-155`
@@ -142,7 +144,7 @@
 
 ### SEC-010 — Endpoint AI trả phí có thể bị gọi ẩn danh
 
-- Trạng thái: **CHƯA FIX**
+- Trạng thái: **ĐANG FIX — đã chặn ẩn danh 5 route giáo trình/phiếu; english-coach/tts còn mở cho khách**
 - Vị trí đại diện:
   - `src/app/api/curriculum-from-paste/route.ts`
   - `src/app/api/slide-generate-quiz/route.ts`
@@ -153,7 +155,7 @@
 
 ### SEC-011 — Điểm worksheet do client gửi lên
 
-- Trạng thái: **CHƯA FIX**
+- Trạng thái: **ĐÃ FIX - CHƯA VERIFY (06/12/2026)**
 - Vị trí:
   - `src/app/phieu-bai-tap/[id]/lam-bai/lam-bai-client.tsx:55-78`
   - `src/app/phieu-bai-tap/[id]/lam-bai/actions.ts:15-61`
@@ -222,7 +224,7 @@
 
 ### SEC-019 — Rate limit theo IP chỉ lưu trong process
 
-- Trạng thái: **CHƯA FIX**
+- Trạng thái: **ĐANG FIX — đã ưu tiên X-Real-IP và dọn bucket hết hạn; vẫn chỉ trong process**
 - Vị trí: `src/lib/api/simple-ip-rate-limit.ts:8-46`
 - Ảnh hưởng: Dễ bypass trên nhiều process/server và bằng forwarding header giả.
 - Khắc phục: Dùng Redis/Postgres atomic limiter và chỉ tin IP do proxy tin cậy cung cấp.
@@ -237,14 +239,14 @@
 
 ### SEC-021 — Log toàn bộ webhook thanh toán
 
-- Trạng thái: **CHƯA FIX**
+- Trạng thái: **ĐÃ FIX - CHƯA VERIFY (06/12/2026) — bỏ fullBody, chỉ log 4 số cuối TK**
 - Vị trí: `src/app/api/sepay-webhook/route.ts:99-116,147-155`
 - Ảnh hưởng: Header, chữ ký, thông tin ngân hàng và payload có thể tồn tại trong log.
 - Khắc phục: Redact dữ liệu nhạy cảm; chỉ log event ID và trạng thái.
 
 ### SEC-022 — Public debug health endpoint
 
-- Trạng thái: **CHƯA FIX**
+- Trạng thái: **ĐÃ FIX - CHƯA VERIFY (06/12/2026) — production chỉ trả ok + selectOneOk**
 - Vị trí: `src/app/api/debug/health/route.ts:8-55`
 - Ảnh hưởng: Lộ thông tin triển khai, proxy, kết nối DB và lỗi backend.
 - Khắc phục: Tắt trên production hoặc yêu cầu quyền monitoring/admin.
@@ -280,5 +282,7 @@
 
 | Ngày | Nội dung | Trạng thái |
 |---|---|---|
+| 06/12/2026 | SEC-002: tách xác thực shop (`?partner=&token=`) khỏi xác thực nền tảng. Trước đây gửi `?partner=x&token=y` bất kỳ là bỏ qua xác thực và kích hoạt BYOK/gói cưới; khóa HMAC do chủ shop tự đặt cũng được chấp nhận như khóa nền tảng nên shop có thể tự ký webhook cộng credit. Nay nạp credit/BYOK/gói cưới cần xác thực nền tảng, shop chỉ rơi xuống luồng nền tảng khi chủ shop là admin, và tiền phải vào tài khoản trong `payment_configs` | `ĐÃ FIX - CHƯA VERIFY` |
+| 06/12/2026 | SEC-003 (XSS), SEC-011, SEC-021, SEC-022, một phần SEC-010 và SEC-019 | `ĐÃ FIX - CHƯA VERIFY` |
 | 14/07/2026 | Sửa SEC-001: chỉ trusted-device cookie có random secret hợp lệ mới được tự đăng nhập | `ĐÃ FIX - CHƯA VERIFY` |
 | 14/07/2026 | Tạo báo cáo sau static audit toàn repository | Tất cả finding đang `CHƯA FIX` hoặc phụ thuộc cấu hình |

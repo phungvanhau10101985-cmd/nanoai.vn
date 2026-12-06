@@ -267,7 +267,6 @@ export function TranslateImageEditor({
   pageIndexRef.current = pageIndex
   loadingRef.current = loading
 
-  const fontFamily = FONTS.find((item) => item.id === fontId)?.family || FONTS[0].family
 
   function bumpHistory() {
     setHistoryTick((n) => n + 1)

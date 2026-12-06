@@ -177,7 +177,7 @@ async function backfillAccountIdentity(
 ): Promise<void> {
   const name = !stored.givenName && filled.givenName ? filled.givenName : null
   const birth = !stored.birthDate && filled.birthDate ? filled.birthDate : null
-  let code = !stored.studentCode && filled.studentCode ? filled.studentCode : null
+  const code = !stored.studentCode && filled.studentCode ? filled.studentCode : null
   if (!name && !birth && !code) return
   try {
     if (code) {

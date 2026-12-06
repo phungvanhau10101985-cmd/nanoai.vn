@@ -3,7 +3,7 @@ import test from 'node:test'
 import { fetchImageWith1688Bypass } from '@/lib/fetch-image-1688'
 import { installOutboundGuardsForTests, resetOutboundGuardsForTests } from '@/lib/security/safe-outbound-url'
 
-function usePublicImageTransport(body: Uint8Array, headers: Record<string, string>) {
+function usePublicImageTransport(body: Uint8Array<ArrayBuffer>, headers: Record<string, string>) {
   installOutboundGuardsForTests({
     lookup: async () => [{ address: '93.184.216.34', family: 4 }],
     transport: async () => new Response(body, { status: 200, headers }),

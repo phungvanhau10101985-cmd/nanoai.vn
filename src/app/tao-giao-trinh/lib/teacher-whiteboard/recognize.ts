@@ -594,12 +594,13 @@ function cornerLimit(lenA: number, lenB: number, radius: number): number {
 }
 
 function closestEnds(a: StraightSeg, b: StraightSeg, radius: number): { ai: 0 | 1; bi: 0 | 1; gap: number } | null {
-  const pairs: { ai: 0 | 1; bi: 0 | 1; gap: number }[] = [
+  type EndPair = { ai: 0 | 1; bi: 0 | 1; gap: number }
+  const pairs = ([
     { ai: 0, bi: 0, gap: dist(a.a, b.a) },
     { ai: 0, bi: 1, gap: dist(a.a, b.b) },
     { ai: 1, bi: 0, gap: dist(a.b, b.a) },
     { ai: 1, bi: 1, gap: dist(a.b, b.b) },
-  ].sort((p, q) => p.gap - q.gap)
+  ] as EndPair[]).sort((p, q) => p.gap - q.gap)
   const limit = cornerLimit(a.len, b.len, radius)
   if (pairs[0].gap > limit || pairs[1].gap <= limit) return null
   return pairs[0]

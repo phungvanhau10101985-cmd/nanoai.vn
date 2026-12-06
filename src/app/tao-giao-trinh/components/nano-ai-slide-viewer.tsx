@@ -22,7 +22,7 @@ import { WorksheetBlockContentWithEmbeds } from './worksheet-block-content-with-
 import { EmbedInsertDialog } from './embed-insert-dialog'
 import { PresentationControlBar } from './presentation-control-bar'
 import { TeacherPhoneRemoteDialog } from './teacher-phone-remote-dialog'
-import { StudentDisplayShareDialog, StudentReturnCursorGuide, TeacherWorkspaceNotice, FullSlideToggleButton, type StudentTvNotice } from './teacher-workspace-notice'
+import { StudentDisplayShareDialog, StudentReturnCursorGuide, FullSlideToggleButton, type StudentTvNotice } from './teacher-workspace-notice'
 import { ExpandedImageNav, ExpandedImageStage, expandedGalleryImageUrl, useExpandedImageSwipe } from './expanded-image-nav'
 import { pickChainImageSlideIndex, resolveStudentImageSlideIndex } from './student-chain-image-index'
 import {
@@ -1848,13 +1848,6 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       return next
     })
   }, [])
-  const notifyTeacherStudentCurriculumLeftPane = useCallback((pane: 'visual' | 'infographic' | 'whiteboard') => {
-    try {
-      window.opener?.postMessage({ type: 'student-curriculum-left-pane-changed', pane }, window.location.origin)
-    } catch {
-      /* ignore */
-    }
-  }, [])
   useEffect(() => {
     if (syncedStudentCurriculumRightMode !== 'markdown-all' && syncedStudentCurriculumRightMode !== 'single-slide') return
     setStudentCurriculumRightMode('markdown-all')
@@ -3499,7 +3492,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
         virtualMouseRef.current?.hide()
         const stroke = e.data.stroke as InfographicDrawStroke
         if (stroke && typeof stroke.id === 'string' && Array.isArray(stroke.points)) {
-          const next = {
+          const next: InfographicDrawStroke = {
             id: stroke.id,
             tool: stroke.tool === 'eraser' ? 'eraser' : 'pen',
             color: typeof stroke.color === 'string' ? stroke.color : '#ef4444',
@@ -3542,7 +3535,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       else if (t === 'infographic-draw-end' && typeof e.data?.slideIndex === 'number' && e.data?.stroke) {
         const stroke = e.data.stroke as InfographicDrawStroke
         if (stroke && typeof stroke.id === 'string' && Array.isArray(stroke.points)) {
-          const next = {
+          const next: InfographicDrawStroke = {
             id: stroke.id,
             tool: stroke.tool === 'eraser' ? 'eraser' : 'pen',
             color: typeof stroke.color === 'string' ? stroke.color : '#ef4444',
@@ -4592,7 +4585,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
           } else {
             setActiveBlockIndex(block)
           }
-          setTransitionDirection(idx > prev ? 'next' : idx < prev ? 'prev' : prev)
+          if (idx !== prev) setTransitionDirection(idx > prev ? 'next' : 'prev')
           return idx
         })
       }

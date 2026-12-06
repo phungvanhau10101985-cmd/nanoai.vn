@@ -86,7 +86,7 @@ test('quét nét trên thí nghiệm không kéo theo cả sơ đồ', () => {
   }
   const picked = pickObjectsInMarquee([figure, ink], { x: 100, y: 90 }, { x: 30, y: 30 }, true)
   assert.deepEqual(picked, ['ink'])
-  assert.equal(hitTestDraft({ id: 'd', color: '#111', size: 3, points: [{ x: 10, y: 10 }, { x: 40, y: 10 }] }, { x: 22, y: 12 }, 4), true)
+  assert.equal(hitTestDraft({ points: [{ x: 10, y: 10 }, { x: 40, y: 10 }] }, { x: 22, y: 12 }, 4), true)
   assert.equal(hitTestDraft(null, { x: 22, y: 12 }, 4), false)
 })
 

@@ -3,7 +3,8 @@ import test from 'node:test'
 import { applyBoxNetFaceMap, normalizeBoxNetFaceMap } from './box-net-face-map'
 
 test('net face map keeps the source face and places it on the chosen panel', () => {
-  const slots = {
+  type Slot = { sourceMode: 'generate' | 'empty'; url?: string }
+  const slots: { top: Slot; front: Slot; back: Slot } = {
     top: { sourceMode: 'generate' as const, url: 'top.png' },
     front: { sourceMode: 'generate' as const, url: 'front.png' },
     back: { sourceMode: 'empty' as const },

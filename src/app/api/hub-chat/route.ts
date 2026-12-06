@@ -39,6 +39,7 @@ import { detachRetiredStudioPreset, isRetiredStudioPreset } from '@/lib/hub-chat
 import { hubThreadCreateTitle } from '@/lib/hub-chat/hub-thread-list-label'
 import { reconcilePackagingProcessSteps } from '@/lib/packaging/face-print-style'
 import { applyStudioSessionLabels } from '@/lib/packaging/packaging-face-labels'
+import type { TuckBoxProductionParams } from '@/lib/packaging/tuck-box-production'
 
 export const maxDuration = 300
 
@@ -495,7 +496,8 @@ export async function POST(request: NextRequest) {
         boxDimensionsMm: body?.boxDimensionsMm,
         boxSizeSnap: body?.boxSizeSnap === 'smaller' ? 'smaller' : body?.boxSizeSnap === 'larger' ? 'larger' : undefined,
         bagDimensionsMm: body?.bagDimensionsMm,
-        boxProduction: body?.boxProduction,
+        // Handler chuẩn hóa lại (normalizeTuckBoxProductionParams), paperStock lạ thành mặc định.
+        boxProduction: body?.boxProduction as Partial<TuckBoxProductionParams> | undefined,
         barcodeEntries: body?.barcodeEntries
           ?.filter((e): e is { type?: string; content: string; label?: string } => Boolean(e.content))
           .map((e) => ({ content: e.content, label: e.label })),

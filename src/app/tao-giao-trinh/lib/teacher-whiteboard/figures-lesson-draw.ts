@@ -1,3 +1,4 @@
+import type { FigureCaption } from './figure-caption'
 import { INK, clamp, ink, textAt, tuneAt, type Ctx } from './bench-style'
 import {
   C,
@@ -9,7 +10,6 @@ import {
   box,
   dot,
   keepTune,
-  note,
   say,
   t0,
   title,
@@ -69,7 +69,7 @@ function still(id: string, draw: Draw, runs = false) {
   registerFigure(id, { runs, draw, handles: () => [] })
 }
 
-function line(ctx: Ctx, x1: number, y1: number, x2: number, y2: number, color = INK.text) {
+function line(ctx: Ctx, x1: number, y1: number, x2: number, y2: number, color: string = INK.text) {
   ink(ctx, color)
   ctx.beginPath()
   ctx.moveTo(x1, y1)
@@ -191,7 +191,6 @@ slide('cross-section', (ctx, w, h, p) => {
   const x = 70
   const top = 50
   const bottom = h - 70
-  const face = 90
   line(ctx, x, bottom, x + 150, bottom)
   line(ctx, x, bottom, x, top)
   line(ctx, x + 150, bottom, x + 150, top)
@@ -813,7 +812,7 @@ still('count-set', (ctx, w, h, p) => {
   }
 })
 
-still('measure-units', (ctx, w, h) => {
+still('measure-units', (ctx, _w, _h) => {
   const rows = [
     ['1 km', '1000 m'],
     ['1 kg', '1000 g'],
@@ -1082,7 +1081,7 @@ still('integral-area', (ctx, w, h) => {
   textAt(ctx, `S = ${area.toFixed(3)} ≈ 1/6`, w * 0.72, 40, 14, INK.blue)
 })
 
-still('projection', (ctx, w, h) => {
+still('projection', (ctx, _w, _h) => {
   box(ctx, 40, 40, 70, 50, INK.text)
   box(ctx, 140, 40, 70, 50, INK.text)
   line(ctx, 155, 70, 195, 50, INK.muted)
@@ -1158,7 +1157,7 @@ still('states', (ctx, w, h, p, time) => {
   }
 }, true)
 
-still('energy-flow', (ctx, w, h) => {
+still('energy-flow', (ctx, _w, _h) => {
   const words = [
     C('cơ', 'mechanical', '机械', '力学', '역학'),
     C('nhiệt', 'heat', '热', '熱', '열'),
@@ -1205,7 +1204,7 @@ registerFigure('electromagnet', {
   move: (p, _w, _h, handle, _x, y) => (handle === 'switch' ? [0, 0, y < 90 ? 1 : 0] : null),
 })
 
-still('home-wire', (ctx, w, h) => {
+still('home-wire', (ctx, w, _h) => {
   line(ctx, 30, 50, w - 30, 50, INK.red)
   line(ctx, 30, 120, w - 30, 120, INK.blue)
   box(ctx, 70, 70, 36, 30, INK.amber, '#fef3c7')
@@ -1385,7 +1384,7 @@ still('separate', (ctx, w, h, p, time) => {
   ctx.fillRect(w * 0.35 + 4, 50 + (80 - level), 92, level)
 }, true)
 
-still('compound-class', (ctx, w, h) => {
+still('compound-class', (ctx, _w, _h) => {
   const items = [['CaO', 'oxit'], ['HCl', 'axit'], ['NaOH', 'bazơ'], ['NaCl', 'muối']]
   items.forEach((item, index) => {
     const x = 30 + (index % 4) * 110
@@ -1395,7 +1394,7 @@ still('compound-class', (ctx, w, h) => {
   })
 })
 
-still('ion-test', (ctx, w, h) => {
+still('ion-test', (ctx, _w, _h) => {
   const tubes = [
     [INK.muted, 'AgCl'],
     ['#0284c7', 'Cu²⁺'],
@@ -1437,7 +1436,7 @@ still('shells', (ctx, w, h, p) => {
   textAt(ctx, `${element} · ${shellTotal(element)} e⁻`, w * 0.78, 40, 14, INK.text)
 })
 
-still('redox', (ctx, w, h) => {
+still('redox', (ctx, w, _h) => {
   textAt(ctx, 'Zn + CuSO₄ → ZnSO₄ + Cu', w / 2, 50, 15, INK.text)
   textAt(ctx, `Zn ${ZINC_COPPER.zn0} → ${ZINC_COPPER.zn1}`, w * 0.3, 110, 16, INK.blue)
   textAt(ctx, `Cu ${ZINC_COPPER.cu0} → ${ZINC_COPPER.cu1}`, w * 0.7, 110, 16, INK.amber)
@@ -1543,7 +1542,7 @@ still('industry', (ctx, w, h, p) => {
   textAt(ctx, say(C('xúc tác Fe', 'Fe catalyst', '铁催化剂', '鉄触媒', '철 촉매')), w / 2, h * 0.58, 14, INK.amber)
 })
 
-still('kingdoms', (ctx, w, h) => {
+still('kingdoms', (ctx, _w, _h) => {
   const names = [
     C('động vật', 'animals', '动物', '動物', '동물'),
     C('thực vật', 'plants', '植物', '植物', '식물'),
@@ -1695,7 +1694,7 @@ still('mutation', (ctx, w, h, p) => {
   textAt(ctx, 'A T T C', w * 0.7, h * 0.4, 16, INK.red)
 })
 
-still('succession', (ctx, w, h) => {
+still('succession', (ctx, _w, _h) => {
   const labels = [
     C('đất trống', 'bare ground', '裸地', '裸地', '빈 땅'),
     C('cỏ', 'herbs', '草本', '草', '풀'),
@@ -1737,7 +1736,7 @@ still('ferment', (ctx, w, h, p, time) => {
   textAt(ctx, say(C('nước vôi', 'limewater', '石灰水', '石灰水', '석회수')), 265, 200, 12, INK.muted)
 }, true)
 
-still('central-dogma', (ctx, w, h) => {
+still('central-dogma', (ctx, w, _h) => {
   const steps = [
     C('sao chép', 'replication', '复制', '複製', '복제'),
     C('phiên mã', 'transcription', '转录', '転写', '전사'),

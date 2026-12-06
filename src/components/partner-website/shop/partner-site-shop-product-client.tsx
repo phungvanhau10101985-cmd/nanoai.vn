@@ -70,6 +70,7 @@ import {
 } from '@/lib/partner-website/promotions/partner-site-sale-display'
 import { PartnerSiteBirthdayOfferBlock, PartnerSiteSaleCountdown } from '@/components/partner-website/shop/partner-site-sale-face'
 import { PartnerSiteCartAddedModal } from '@/components/partner-website/shop/partner-site-cart-added-modal'
+import { CART_ADDED_MODAL_COPY } from '@/lib/partner-website/shop/partner-site-cart-added-modal'
 import { PartnerSiteProductReviewsQa } from '@/components/partner-website/shop/partner-site-product-reviews-qa'
 import { PartnerSiteProductVariantModal } from '@/components/partner-website/shop/partner-site-product-variant-modal'
 import { PartnerSiteSizeGuideModal } from '@/components/partner-website/shop/partner-site-size-guide-modal'
@@ -1407,12 +1408,7 @@ export function PartnerSiteShopProductClient({
         open={Boolean(cartAdded)}
         item={cartAdded}
         cartHref={partnerSiteCartPath(siteSlug, { customDomain })}
-        copy={{
-          cartAddedTitle: t.cartAddedTitle,
-          cartGoToCart: t.cartGoToCart,
-          cartContinueShopping: t.cartContinueShopping,
-          cartAddedClose: t.cartAddedClose,
-        }}
+        copy={CART_ADDED_MODAL_COPY[locale]}
         onClose={() => setCartAdded(null)}
       />
     </div>

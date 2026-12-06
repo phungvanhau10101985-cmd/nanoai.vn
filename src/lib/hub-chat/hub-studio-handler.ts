@@ -8015,7 +8015,7 @@ export async function handleHubStudio(input: HubStudioHandlerInput): Promise<Hub
       }
       const plan = buildPackagingFaceAspectPlan(session.packaging!.dimensionsMm)
       session.packaging = {
-        ...session.packaging,
+        ...session.packaging!,
         faceAspectRatios: faceAspectRatiosFromPlan(plan),
         facesConfirmed: true,
       }

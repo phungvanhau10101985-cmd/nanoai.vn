@@ -136,7 +136,7 @@ export async function phoneRemoteLoginOrigin(): Promise<string> {
 
 /** Xếp lệnh điện thoại, gộp chuột di chuyển, gửi theo cụm ngắn. */
 export function createPhoneCommandQueue(sessionId: string) {
-  let queue: PhoneCommand[] = []
+  const queue: PhoneCommand[] = []
   let timer: number | null = null
 
   const flush = () => {

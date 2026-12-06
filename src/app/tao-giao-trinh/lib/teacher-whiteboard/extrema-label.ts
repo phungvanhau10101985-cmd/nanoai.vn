@@ -593,7 +593,7 @@ function cubicSymbolic(coeffs: number[]): Array<{ x: number; parts: ExtremumPart
       }
       const parts = rNum(h) === 0
         ? sParts
-        : [...sParts, { t: 'text', s: rNum(h) < 0 ? ' − ' : ' + ' }, ...ratParts(Math.abs(h.n), h.d)]
+        : [...sParts, { t: 'text' as const, s: rNum(h) < 0 ? ' − ' : ' + ' }, ...ratParts(Math.abs(h.n), h.d)]
       out.push({ x, parts, sym: { h, p, q, sParts } })
     }
     return out
@@ -618,7 +618,7 @@ function cubicSymbolic(coeffs: number[]): Array<{ x: number; parts: ExtremumPart
   const x = u + v + rNum(h)
   const parts = rNum(h) === 0
     ? sParts
-    : [...sParts, { t: 'text', s: rNum(h) < 0 ? ' − ' : ' + ' }, ...ratParts(Math.abs(h.n), h.d)]
+    : [...sParts, { t: 'text' as const, s: rNum(h) < 0 ? ' − ' : ' + ' }, ...ratParts(Math.abs(h.n), h.d)]
   return [{ x, parts, sym: { h, p, q, sParts } }]
 }
 
@@ -780,7 +780,7 @@ export function labelIntersections(a: ParsedPlot, b: ParsedPlot, from: number, t
     const right = evalAt(b.expr, variable, t)
     if (left == null || right == null) return null
     return left - right
-  }, lo, hi).map((x) => ({ x, alg: null as Alg | null, parts: [] as ExtremumPart[] }))
+  }, lo, hi).map((x) => ({ x, alg: null as Alg | null, parts: [] as ExtremumPart[], sym: undefined as SymRoot | undefined }))
   const sorted = roots.slice().sort((p, q) => p.x - q.x)
   const out: LabeledIntersection[] = []
   for (const root of sorted) {

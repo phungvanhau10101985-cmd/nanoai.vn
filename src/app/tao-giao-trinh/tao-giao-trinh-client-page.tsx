@@ -38,7 +38,7 @@ import {
   type TeachClassDialogState,
 } from '@/components/lop/teach-class-dialog-state'
 import type { TeachClassOption } from '@/lib/db/class-taught-lessons-pg'
-import { createCurriculum, saveCurriculum, saveTextbookLessonFromImage, listCurricula, getCurriculumById, getWorksheetById, getWorksheetsByCurriculumId, deleteCurriculum, saveSlidesToCurriculum, saveUserCustomizedSlides, checkCurriculumExists, recordCurriculumOpen, clearCurriculumDerivedData, saveWorksheetContent } from './actions'
+import { createCurriculum, saveCurriculum, saveTextbookLessonFromImage, listCurricula, getCurriculumById, getWorksheetById, getWorksheetsByCurriculumId, deleteCurriculum, saveSlidesToCurriculum, checkCurriculumExists, recordCurriculumOpen, clearCurriculumDerivedData, saveWorksheetContent } from './actions'
 import { appendCurriculumBuyerSource, rememberCurriculumBuyerSource } from '@/lib/curriculum/curriculum-buyer-source'
 import { useWorksheetQuestionProposals, WorksheetQuestionCompare } from './components/worksheet-question-proposals'
 import {
@@ -2129,7 +2129,7 @@ export default function TaoGiaoTrinhClientPage({
         ),
       }],
       teacherNotes: PENDING_LESSON_SLIDES_NOTE,
-    }] as AISlideData[]
+    }] as unknown as AISlideData[]
     openGiaoVienWindow(waitingSlides, 'shared', undefined, null, undefined, popup)
     try {
       await ensureCurriculumLessonSlidesPreparedAction(id, 1)
@@ -2605,7 +2605,7 @@ export default function TaoGiaoTrinhClientPage({
         ),
       }],
       teacherNotes: PENDING_LESSON_SLIDES_NOTE,
-    }] as AISlideData[]
+    }] as unknown as AISlideData[]
     openGiaoVienWindow(waitingSlides, 'shared', infForChoice, null, undefined, popup)
     window.setTimeout(() => {
       try {
@@ -3010,8 +3010,6 @@ export default function TaoGiaoTrinhClientPage({
   const handleCurriculumChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
       const newVal = e.target.value
-      const cursorPos = e.target.selectionStart ?? newVal.length
-      const prev = prevContentRef.current
       setCurriculumMarkdown(newVal)
       prevContentRef.current = newVal
 

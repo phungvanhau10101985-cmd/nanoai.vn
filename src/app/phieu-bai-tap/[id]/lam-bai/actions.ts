@@ -16,9 +16,7 @@ import {
 export async function submitWorksheet(
   worksheetId: string,
   classId: string,
-  answersJson: { quiz?: Record<string, number>; essay?: Record<string, string> },
-  quizScore: number,
-  quizTotal: number
+  answersJson: { quiz?: Record<string, number>; essay?: Record<string, string> }
 ) {
   const result = await getUserForAction()
   if ('error' in result) return { error: result.error }
@@ -53,11 +51,32 @@ export async function submitWorksheet(
     return { error: t.classes.worksheetSubmitNoInteractiveError }
   }
 
+  // Điểm luôn tính lại phía server từ đáp án trong DB — không tin số client gửi lên.
+  const quizIn = answersJson?.quiz && typeof answersJson.quiz === 'object' ? answersJson.quiz : {}
+  const essayIn = answersJson?.essay && typeof answersJson.essay === 'object' ? answersJson.essay : {}
+  const quiz: Record<string, number> = {}
+  for (const q of parsed.quiz) {
+    const v = (quizIn as Record<string, unknown>)[String(q.index)]
+    if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < q.options.length) {
+      quiz[String(q.index)] = v
+    }
+  }
+  const essay: Record<string, string> = {}
+  for (const e of parsed.essay) {
+    const v = (essayIn as Record<string, unknown>)[String(e.index)]
+    if (typeof v === 'string') essay[String(e.index)] = v.slice(0, 20_000)
+  }
+  const quizScore = parsed.quiz.reduce(
+    (acc, q) => acc + (quiz[String(q.index)] === q.correctIndex ? 1 : 0),
+    0
+  )
+  const quizTotal = parsed.quiz.length
+
   const ok = await upsertWorksheetSubmissionPg({
     worksheetId,
     classId,
     userId: actorId,
-    answersJson,
+    answersJson: { quiz, essay },
     quizScore,
     quizTotal,
   })

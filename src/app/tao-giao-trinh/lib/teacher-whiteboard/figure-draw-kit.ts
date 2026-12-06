@@ -44,7 +44,7 @@ export function note(ctx: Ctx, w: number, h: number, label: FigureCaption) {
   textAt(ctx, say(label), w / 2, h - 34, 12, INK.muted)
 }
 
-export function box(ctx: Ctx, x: number, y: number, w: number, h: number, color = INK.text, fill?: string) {
+export function box(ctx: Ctx, x: number, y: number, w: number, h: number, color: string = INK.text, fill?: string) {
   ctx.beginPath()
   ctx.rect(x, y, w, h)
   if (fill) {
@@ -62,7 +62,7 @@ export function dot(ctx: Ctx, x: number, y: number, color: string, r = 4) {
   ctx.fill()
 }
 
-export function arrowTo(ctx: Ctx, x1: number, y1: number, x2: number, y2: number, color = INK.blue) {
+export function arrowTo(ctx: Ctx, x1: number, y1: number, x2: number, y2: number, color: string = INK.blue) {
   ink(ctx, color)
   arrow(ctx, x1, y1, x2, y2)
 }

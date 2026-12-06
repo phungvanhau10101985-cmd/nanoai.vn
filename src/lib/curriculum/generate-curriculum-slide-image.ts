@@ -13,7 +13,8 @@ import {
   estimateCurriculumAiPrecheckAmount,
   type ApplyCurriculumAiChargeResult,
 } from '@/lib/curriculum-ai-charge-policy'
-import { getPgPool, isPgConfigured } from '@/lib/db/pool'
+import { isPgConfigured } from '@/lib/db/pool'
+import { acquirePgAdvisoryLock, PgAdvisoryLockTimeoutError } from '@/lib/db/pg-advisory-lock'
 import { pgQueryOne } from '@/lib/db/pg-query'
 import { imageEngineCredit, parseGptImageQuality } from '@/lib/ai/image-engine'
 import { generateGptImage } from '@/lib/ai/gpt-image'
@@ -275,9 +276,9 @@ export async function generateCurriculumSlideImage(
     const lockKey = scope === 'slide'
       ? `curriculum-slide-image:${curriculumId}`
       : `curriculum-image:${curriculumId}:${scope}:${lessonNo ?? 0}`
-    const lockClient = await getPgPool().connect()
+    // Khóa giữ suốt lúc AI vẽ ảnh nhưng không chiếm pool chính của web.
+    const imageLock = await acquirePgAdvisoryLock(lockKey)
     try {
-      await lockClient.query('select pg_advisory_lock(hashtext($1))', [lockKey])
       if (!isRegenerate) {
         const existing = await readStoredImage({ curriculumId, userId, scope, lessonNo, slideIndex })
         if (existing) {
@@ -517,14 +518,12 @@ ${FLASH_INSTRUCTION}`
         dailyQuota: charge.dailyQuota,
       }
     } finally {
-      try {
-        await lockClient.query('select pg_advisory_unlock(hashtext($1))', [lockKey])
-      } catch {
-        /* khóa đã nhả */
-      }
-      lockClient.release()
+      await imageLock.release()
     }
   } catch (e) {
+    if (e instanceof PgAdvisoryLockTimeoutError) {
+      return { ok: false, status: 503, error: 'Ảnh này đang được tạo ở phiên khác. Thử lại sau ít phút.' }
+    }
     const msg = e instanceof Error ? e.message : String(e)
     if (/500|Internal Server Error|Internal error/i.test(msg)) {
       return { ok: false, status: 503, error: 'Hệ thống quá tải. Thử lại sau ít phút hoặc chọn 2K.' }

@@ -127,7 +127,9 @@ function sameSlideList(a: CurriculumStudentViewData['slides'], b: CurriculumStud
 function slideHasTypedBody(slide: CurriculumStudentViewData['slides'][number] | undefined): boolean {
   if (!slide) return false
   if (Array.isArray(slide.blocks) && slide.blocks.length > 0) return true
-  return Boolean((slide.content ?? '').trim())
+  // Slide cũ có thể còn trường content ngoài kiểu hiện tại.
+  const legacy = (slide as { content?: unknown }).content
+  return typeof legacy === 'string' && Boolean(legacy.trim())
 }
 
 function mergeRevealForward(

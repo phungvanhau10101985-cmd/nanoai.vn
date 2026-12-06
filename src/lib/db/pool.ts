@@ -21,6 +21,13 @@ export function isPgConfigured(): boolean {
  * - `PG_POOL_IDLE_MS`: mặc định 30000. Process cron đặt 5000 để trả kết nối sớm.
  * - Nên dùng connection pooler (PgBouncer, port «pooler» trên host cloud) nếu deploy serverless nhiều instance.
  */
+function pgTimeoutMs(envName: string, fallback: number): number | undefined {
+  const raw = process.env[envName]?.trim()
+  const n = raw ? parseInt(raw, 10) : fallback
+  if (!Number.isFinite(n) || n <= 0) return undefined
+  return Math.max(1_000, n)
+}
+
 export function getPgPool(): Pool {
   const url = process.env.DATABASE_URL
   if (!url?.trim()) {
@@ -28,12 +35,25 @@ export function getPgPool(): Pool {
   }
   if (!globalForPool.__nanoaiPgPool) {
     const max = Math.min(30, Math.max(2, parseInt(process.env.PG_POOL_MAX || '10', 10) || 10))
-    globalForPool.__nanoaiPgPool = new Pool({
+    const pool = new Pool({
       connectionString: url,
       max,
       idleTimeoutMillis: Math.min(120_000, Math.max(1_000, parseInt(process.env.PG_POOL_IDLE_MS || '30000', 10) || 30_000)),
       connectionTimeoutMillis: Math.min(30_000, Math.max(2_000, parseInt(process.env.PG_CONNECT_TIMEOUT_MS || '10000', 10) || 10_000)),
+      keepAlive: true,
+      // Mặc định tắt. Khóa việc dài đã sang pg-advisory-lock (thử-khóa, không chờ trong câu lệnh),
+      // nhưng withPartnerWebsiteWriteLock vẫn chờ pg_advisory_lock trong câu lệnh.
+      // Đặt PG_STATEMENT_TIMEOUT_MS (vd 120000) khi muốn chặn query treo làm cạn pool.
+      statement_timeout: pgTimeoutMs('PG_STATEMENT_TIMEOUT_MS', 0),
+      // Transaction quên commit/rollback giữ khóa dòng; Postgres tự cắt sau ngưỡng này.
+      idle_in_transaction_session_timeout: pgTimeoutMs('PG_IDLE_IN_TX_TIMEOUT_MS', 300_000),
     })
+    // Không có listener 'error', lỗi của client rảnh (Postgres restart, mất mạng) là
+    // unhandled 'error' event → cả process Next.js chết. Pool tự bỏ client hỏng.
+    pool.on('error', (err) => {
+      console.error('[pg-pool] idle client error:', err instanceof Error ? err.message : err)
+    })
+    globalForPool.__nanoaiPgPool = pool
   }
   return globalForPool.__nanoaiPgPool
 }

@@ -4,6 +4,7 @@ import { useMemo, useLayoutEffect } from 'react'
 import { goToPreviousPage } from '@/components/navigation/browser-back-control'
 import { parseWorksheetMarkdown } from '@/lib/parse-worksheet-markdown'
 import { latexToReadable } from '@/app/tao-giao-trinh/lib/latex-to-readable'
+import { worksheetMarkdownToHtml } from '@/lib/worksheet-simple-markdown-html'
 import WorksheetView from '../worksheet-view'
 import type { Dictionary } from '@/lib/i18n/dictionaries'
 
@@ -14,25 +15,7 @@ type Submission = {
   answers_json: { quiz?: Record<string, number>; essay?: Record<string, string> }
 }
 
-function markdownToHtml(md: string): string {
-  const lines = md.split(/\n/)
-  const out: string[] = []
-  for (const line of lines) {
-    if (/^### (.+)$/.test(line)) {
-      out.push(`<h3 class="text-base font-semibold mt-4 mb-2">${line.replace(/^### (.+)$/, '$1')}</h3>`)
-    } else if (/^## (.+)$/.test(line)) {
-      out.push(`<h2 class="text-lg font-semibold mt-6 mb-2">${line.replace(/^## (.+)$/, '$1')}</h2>`)
-    } else if (line.trim()) {
-      const formatted = line
-        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-        .replace(/\*(.+?)\*/g, '<em>$1</em>')
-      out.push(`<p class="my-1">${formatted}</p>`)
-    } else {
-      out.push('<br/>')
-    }
-  }
-  return `<div class="space-y-1">${out.join('')}</div>`
-}
+const markdownToHtml = worksheetMarkdownToHtml
 
 export default function KetQuaClient({
   worksheet,

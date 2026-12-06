@@ -110,7 +110,7 @@ export function studyHelpOpenTargets(locale: WebLocale): SharedFeatureOpenTarget
   for (const href of STUDY_HELP_FEATURE_HREFS) {
     const entry = getStandaloneFeatureByHref(locale, href)
     if (!entry) continue
-    const label = href === '/hoc-bai-hoc-co-san' ? presetLesson : entry.label
+    const label = (href as string) === '/hoc-bai-hoc-co-san' ? presetLesson : entry.label
     opens.push({
       kind: 'feature_page',
       href,

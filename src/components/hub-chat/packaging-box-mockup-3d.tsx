@@ -432,7 +432,7 @@ function usePackagingBoxMockup3D(
   }, [applyRotation, autoRotate])
 
   useEffect(() => {
-    const onMove = (event: PointerEvent) => {
+    const onMove = (event: globalThis.PointerEvent) => {
       const drag = dragRef.current
       if (!drag || event.pointerId !== drag.pointerId) return
       if (event.buttons === 0) {
@@ -447,7 +447,7 @@ function usePackagingBoxMockup3D(
       quatRef.current = tumbleQuat(quatRef.current, dx, dy)
       applyRotation()
     }
-    const onUp = (event: PointerEvent) => {
+    const onUp = (event: globalThis.PointerEvent) => {
       if (dragRef.current?.pointerId !== event.pointerId) return
       dragRef.current = null
     }
