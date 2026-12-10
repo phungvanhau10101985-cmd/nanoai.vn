@@ -14,6 +14,7 @@ import {
   WorksheetCreditsError,
 } from '@/lib/db/worksheet-ai-quota-pg'
 import { questionsToMarkdown } from '@/app/tao-giao-trinh/lib/questions-to-markdown'
+import { WORKSHEET_EXTRA_QUESTION_CREDIT } from '@/app/tao-giao-trinh/lib/worksheet-ai-quota'
 import { THINKING_GUIDE_RULE, cleanThinkingGuide, normalizeSolutionToStr, thinkingGuideIsUsable } from '@/app/tao-giao-trinh/lib/worksheet-content-json'
 import { QUIZ_SOLUTION_RULE } from '@/app/tao-giao-trinh/lib/worksheet-quiz-solution'
 import { isPgConfigured } from '@/lib/db/pool'
@@ -289,7 +290,7 @@ Schema: ${ESSAY_SCHEMA}`
   return row ? { id: row.id } : null
 }
 
-/** Giữ suất miễn phí hoặc trừ 0,5 credit sau khi câu tạo xong. Trả false khi phải dừng vòng. */
+/** Giữ suất miễn phí hoặc trừ 0,2 credit sau khi câu tạo xong. Trả false khi phải dừng vòng. */
 async function acceptQuestionTurn(
   userId: string,
   curriculumId: string | null,
@@ -344,7 +345,7 @@ export async function runStepByStep(
   const ids: string[] = []
   const count = Math.max(1, Math.min(params.count, type === 'quiz' ? 20 : 10))
 
-  const stoppedForCredits = { value: false, balance: 0, required: 0.5 }
+  const stoppedForCredits = { value: false, balance: 0, required: WORKSHEET_EXTRA_QUESTION_CREDIT }
   const rejectedDraft = { reason: '' }
   if (type === 'quiz') {
     const existingQuizContents: Array<{ question: string; options?: string[] }> = []

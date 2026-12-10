@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { NanoAISlideViewer } from './nano-ai-slide-viewer'
 import type { AISlideData } from '../lib/curriculum-to-slides'
 import { getWebLocale, tr, useOpenerFullscreenOnMount } from './xem-slide-student-ui-locale'
@@ -13,6 +13,11 @@ import { useCurriculumStudentSlideSync } from './xem-slide-student-curriculum-sy
 export default function XemSlideStudentCurriculumClient() {
   const [locale, setLocale] = useState<'vi' | 'en' | 'zh' | 'ja' | 'ko'>('vi')
   const { data, shareError, shareLoading, presentationBroadcastSyncId } = useCurriculumStudentSlideSync(locale)
+  const trForLocale = useCallback(
+    (vi: string, en: string, zh: string, ja: string, ko: string) => tr(locale, vi, en, zh, ja, ko),
+    [locale]
+  )
+  const handleClose = useCallback(() => window.close(), [])
 
   useEffect(() => {
     setLocale(getWebLocale())
@@ -71,11 +76,11 @@ export default function XemSlideStudentCurriculumClient() {
     <NanoAISlideViewer
       curriculumMarkdown={data.content}
       topic={data.topic}
-      onClose={() => window.close()}
+      onClose={handleClose}
       aiSlides={aiSlides}
       curriculumId={data.curriculumId}
       gradeLevelId={data.gradeLevelId ?? undefined}
-      tr={tr.bind(null, locale)}
+      tr={trForLocale}
       slideMode={data.slideMode ?? undefined}
       initialSlideIndex={data.currentIndex}
       syncedActiveBlockIndex={data.activeBlockIndex ?? 0}

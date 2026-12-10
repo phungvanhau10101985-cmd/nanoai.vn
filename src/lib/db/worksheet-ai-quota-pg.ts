@@ -29,6 +29,7 @@ export type WorksheetAiQuotaSnapshot = {
   essayUserWaivedToday: number
   sgkCurriculumExtracts: number
   sgkUserWaivedToday: number
+  allowFree: boolean
 }
 
 export class WorksheetCreditsError extends Error {
@@ -38,7 +39,7 @@ export class WorksheetCreditsError extends Error {
   readonly freeRemaining: number
 
   constructor(required: number, balance: number, freeRemaining: number) {
-    super(`Không đủ credits. Cần ${required.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} credits.`)
+    super(`Không đủ credits. Cần ${required.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} credits.`)
     this.required = required
     this.balance = balance
     this.freeRemaining = freeRemaining
@@ -52,6 +53,7 @@ const EMPTY_SNAPSHOT: WorksheetAiQuotaSnapshot = {
   essayUserWaivedToday: 0,
   sgkCurriculumExtracts: 0,
   sgkUserWaivedToday: 0,
+  allowFree: true,
 }
 
 type CurriculumRow = { quiz_created: number; essay_created: number; sgk_extracts: number }
@@ -153,6 +155,7 @@ export async function readWorksheetAiQuotaSnapshot(
   const pool = getPgPool()
   const snapshot = { ...EMPTY_SNAPSHOT }
   if (curriculumId) {
+    snapshot.allowFree = !(await topicCurriculumChargesEveryQuestion(curriculumId))
     const curriculum = await pool.query<CurriculumRow>(
       `select quiz_created, essay_created, sgk_extracts
        from public.curriculum_worksheet_ai_quota
@@ -261,7 +264,7 @@ async function bumpQuestionCounters(
   }
 }
 
-/** Giữ suất miễn phí trước khi gọi AI. Hết suất thì chỉ cho đi tiếp khi còn đủ 0,5 credit. */
+/** Giữ suất miễn phí trước khi gọi AI. Hết suất thì chỉ cho đi tiếp khi còn đủ 0,2 credit. */
 export async function beginQuestionTurn(
   userId: string,
   curriculumId: string | null,

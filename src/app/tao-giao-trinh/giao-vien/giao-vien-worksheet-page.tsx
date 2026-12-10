@@ -617,6 +617,12 @@ export default function GiaoVienWorksheetPage() {
   const [slides, setSlides] = useState<SlideItem[]>([])
   const [teacherTimerSeconds, setTeacherTimerSeconds] = useState(0)
   const [teacherTimerRunning, setTeacherTimerRunning] = useState(false)
+  const teacherTimerSecondsRef = useRef(0)
+  teacherTimerSecondsRef.current = teacherTimerSeconds
+  const teacherTimerRunningRef = useRef(false)
+  teacherTimerRunningRef.current = teacherTimerRunning
+  const lastStudentWirePayloadRef = useRef('')
+  const chainScrollWireRef = useRef<{ anchor: string; slideIndex: number | null; blockIndex: number | null; syncId: string; rel: number } | null>(null)
   const [notesValue, setNotesValue] = useState('')
   const [notesDirty, setNotesDirty] = useState(false)
   const [visualInputsDirty, setVisualInputsDirty] = useState(false)
@@ -1289,17 +1295,28 @@ export default function GiaoVienWorksheetPage() {
     slideSig,
   ].join('|')
   phoneDeliverRef.current = (msg) => {
-    const payload = { ...msg, __syncSeq: syncSeqRef.current++ }
+    const seq = syncSeqRef.current++
+    const payload = {
+      ...msg,
+      wireId: typeof msg.wireId === 'string' && msg.wireId ? msg.wireId : `ws:${seq}`,
+      __syncSeq: seq,
+    }
+    let delivered = false
     try {
       const w = studentViewWindowRef.current
-      if (w && !w.closed) w.postMessage(payload, window.location.origin)
+      if (w && !w.closed) {
+        w.postMessage(payload, window.location.origin)
+        delivered = true
+      }
     } catch {
-      /* ignore */
+      /* fallback sang BroadcastChannel */
     }
-    try {
-      syncChannelRef.current?.postMessage(payload)
-    } catch {
-      /* ignore */
+    if (!delivered) {
+      try {
+        syncChannelRef.current?.postMessage(payload)
+      } catch {
+        /* ignore */
+      }
     }
   }
   const phoneBoard = useReviewSlidePhoneBoard({
@@ -1399,41 +1416,86 @@ export default function GiaoVienWorksheetPage() {
   }, [isWorksheetSlideMode, answerVisibility])
 
   const sendCurriculumDataToStudent = useCallback((slidesToSend: SlideItem[], currentIndexOverride?: number) => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
     const idx = typeof currentIndexOverride === 'number' ? currentIndexOverride : currentIndex
+    const safeIdx = Math.max(0, Math.min(idx, Math.max(0, slidesToSend.length - 1)))
+    const wireSlides = slidesToSend.map((s, i) => toStudentSlidePayload(s, i))
+    const slideDigest = wireSlides
+      .map((s) => {
+        const blocksSig = (s.blocks ?? [])
+          .map((b) => `${b.header ?? ''}|${(b.content ?? '').length}|${(b.content ?? '').slice(0, 24)}|${(b as { studentAnswerHidden?: boolean }).studentAnswerHidden ? 1 : 0}`)
+          .join(';')
+        const cellsSig = (s.visualCells ?? []).map((c) => `${c.imageUrl ?? ''}|${c.visualEmbed ?? ''}`).join(';')
+        return `${s.title ?? ''}|${s.imageUrl ?? ''}|${s.visualEmbed ?? ''}|${s.visualLayout ?? 1}|${cellsSig}|${blocksSig}`
+      })
+      .join('\u0001')
+    const typingEnabledSig = Object.entries(answerTypingEnabled)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => `${k}:${v ? 1 : 0}`)
+      .join(',')
+    const payloadKey = [
+      safeIdx,
+      content.length,
+      topic,
+      curriculumId ?? '',
+      examCode || '',
+      worksheetId || '',
+      slideMode ?? '',
+      personalViewSubMode,
+      hasOriginalSlides ? 1 : 0,
+      isWorksheetSlideMode ? 1 : 0,
+      worksheetTypingEffectsGloballyEnabled ? 1 : 0,
+      fullSlideRef.current ? 1 : 0,
+      leftPanelMode === 'whiteboard' ? 'whiteboard' : 'visual',
+      studentCurriculumRemoteMode,
+      typingEnabledSig,
+      slideDigest,
+    ].join('|')
+    if (lastStudentWirePayloadRef.current === payloadKey) return
+    lastStudentWirePayloadRef.current = payloadKey
+    const seq = syncSeqRef.current++
     const payload = {
       type: 'curriculum-data',
+      wireId: `ws:${seq}`,
+      __syncSeq: seq,
       fullSlide: fullSlideRef.current,
       content,
       topic,
-      currentIndex: Math.max(0, Math.min(idx, slidesToSend.length - 1)),
+      currentIndex: safeIdx,
       curriculumId: curriculumId ?? null,
       scanExamCode: examCode || null,
       scanWorksheetId: examCode ? null : (worksheetId || null),
       slideMode: slideMode ?? null,
       personalViewSubMode,
       hasOriginalSlides,
-      slides: slidesToSend.map((s, i) => toStudentSlidePayload(s, i)),
-      teacherTimerSeconds,
-      teacherTimerRunning,
+      slides: wireSlides,
+      teacherTimerSeconds: teacherTimerSecondsRef.current,
+      teacherTimerRunning: teacherTimerRunningRef.current,
       worksheetId: isWorksheetSlideMode,
-      worksheetAnswerReveal: (worksheetId || examCode || curriculumId) ? answerRevealProgress : undefined,
+      worksheetAnswerReveal: (worksheetId || examCode || curriculumId) ? answerRevealProgressRef.current : undefined,
       worksheetAnswerTypingEnabled: (worksheetId || examCode || curriculumId) ? answerTypingEnabled : undefined,
       worksheetStemTypingEnabled: (worksheetId || examCode) ? worksheetTypingEffectsGloballyEnabled : undefined,
       teacherSlideLeftPane: leftPanelMode === 'whiteboard' ? 'whiteboard' : 'visual',
       ...(!(worksheetId || examCode) ? { studentCurriculumRightMode: studentCurriculumRemoteMode } : {}),
     }
+    let delivered = false
     try {
       const w = studentViewWindowRef.current
-      if (w && !w.closed) w.postMessage(payload, window.location.origin)
+      if (w && !w.closed) {
+        w.postMessage(payload, window.location.origin)
+        delivered = true
+      }
     } catch {
-      /* ignore */
+      /* fallback sang BroadcastChannel */
     }
-    try {
-      syncChannelRef.current?.postMessage(payload)
-    } catch {
-      /* ignore */
+    if (!delivered) {
+      try {
+        syncChannelRef.current?.postMessage(payload)
+      } catch {
+        /* ignore */
+      }
     }
-  }, [content, topic, currentIndex, curriculumId, slideMode, personalViewSubMode, hasOriginalSlides, teacherTimerSeconds, teacherTimerRunning, toStudentSlidePayload, worksheetId, examCode, isWorksheetSlideMode, answerRevealProgress, answerTypingEnabled, worksheetTypingEffectsGloballyEnabled, studentCurriculumRemoteMode, leftPanelMode])
+  }, [content, topic, currentIndex, curriculumId, slideMode, personalViewSubMode, hasOriginalSlides, toStudentSlidePayload, worksheetId, examCode, isWorksheetSlideMode, answerTypingEnabled, worksheetTypingEffectsGloballyEnabled, studentCurriculumRemoteMode, leftPanelMode])
 
   /** Phiếu / giáo trình (đã lưu): khi ẩn/hiện đáp án hoặc bật/tắt chế độ gõ, gửi lại dữ liệu sang học sinh */
   useEffect(() => {
@@ -1580,11 +1642,11 @@ export default function GiaoVienWorksheetPage() {
     })
   }, [answerTypingPaused, answerVisibility, answerTypingEnabled, answerTypingSpeedMs, worksheetTypingEffectsGloballyEnabled, worksheetId, examCode, studentViewOpened, phoneBoard.phoneSessionId, phoneFollowerId, sendToStudentView])
 
-  /** Đồng bộ định kỳ sang học sinh khi cửa sổ mở – đảm bảo visual (đồ thị từ ô nhập) luôn cập nhật */
+  /** Đồng bộ theo thay đổi (debounce nhẹ), tránh interval 2s bắn full-payload lặp lại gây giật. */
   useEffect(() => {
     if (!studentViewOpened || slides.length === 0) return
-    const id = window.setInterval(() => sendCurriculumDataToStudent(slides, currentIndex), 2000)
-    return () => window.clearInterval(id)
+    const id = window.setTimeout(() => sendCurriculumDataToStudent(slides, currentIndex), 220)
+    return () => window.clearTimeout(id)
   }, [studentViewOpened, slides, currentIndex, sendCurriculumDataToStudent])
 
   const commitCurrentSlideDraft = useCallback(() => {
@@ -1771,77 +1833,88 @@ export default function GiaoVienWorksheetPage() {
       await saveQueueRef.current
     }
   }, [curriculumId, slideMode, topic, toast, tr])
+  const worksheetBroadcastHandlerRef = useRef<(event: MessageEvent, channel: BroadcastChannel) => void>(() => {})
+  worksheetBroadcastHandlerRef.current = (event: MessageEvent, channel: BroadcastChannel) => {
+    if (event.data?.type === 'student-viewer-ready') {
+      setStudentViewerReady(true)
+      flushPendingProjectorRef.current(studentViewWindowRef.current)
+      return
+    }
+    if (event.data?.type === 'presentation-full-slide' && typeof event.data.full === 'boolean') {
+      if (event.data.full === fullSlideRef.current) return
+      fullSlideRef.current = event.data.full
+      setFullSlide(event.data.full)
+      sendToStudentView({ type: 'presentation-full-slide', full: event.data.full })
+      return
+    }
+    if (event.data?.type !== 'request-curriculum' || (!content && slides.length === 0)) return
+    const seq = syncSeqRef.current++
+    channel.postMessage({
+      type: 'curriculum-data',
+      wireId: `ws:${seq}`,
+      __syncSeq: seq,
+      fullSlide: fullSlideRef.current,
+      content,
+      topic,
+      currentIndex,
+      curriculumId: curriculumId ?? null,
+      scanExamCode: examCode || null,
+      scanWorksheetId: examCode ? null : (worksheetId || null),
+      slideMode: slideMode ?? null,
+      personalViewSubMode,
+      hasOriginalSlides,
+      slides: slides.map((s, i) => toStudentSlidePayload(s, i)),
+      teacherTimerSeconds: teacherTimerSecondsRef.current,
+      teacherTimerRunning: teacherTimerRunningRef.current,
+      worksheetId: isWorksheetSlideMode,
+      worksheetAnswerReveal: (worksheetId || examCode || curriculumId) ? answerRevealProgressRef.current : undefined,
+      worksheetAnswerTypingEnabled: (worksheetId || examCode || curriculumId) ? answerTypingEnabled : undefined,
+      worksheetStemTypingEnabled: (worksheetId || examCode) ? worksheetTypingEffectsGloballyEnabled : undefined,
+      teacherSlideLeftPane: leftPanelMode === 'whiteboard' ? 'whiteboard' : 'visual',
+      ...(!(worksheetId || examCode) ? { studentCurriculumRightMode: studentCurriculumRemoteMode } : {}),
+    })
+    channel.postMessage({ type: 'presentation-mode', mode: 'slide-interaction' })
+    channel.postMessage({ type: 'presentation-full-slide', full: fullSlideRef.current })
+    channel.postMessage({ type: 'set-auto-play', value: remoteAutoPlay })
+    channel.postMessage({ type: 'set-auto-play-interval', ms: remoteAutoPlayIntervalMs })
+    if (visualFullscreenOpen)
+      channel.postMessage({
+        type: 'visual-fullscreen-open',
+        cellIndex: typeof teacherExpandedCellIndex === 'number' ? teacherExpandedCellIndex : undefined,
+      })
+    else channel.postMessage({ type: 'visual-fullscreen-close' })
+    channel.postMessage({ type: 'quiz-popup-open', value: quizPopupOpen })
+    if (quizPopupOpen) {
+      const scrollEl = document.querySelector('[data-quiz-popup-scroll]') as HTMLElement | null
+      if (scrollEl) channel.postMessage({ type: 'quiz-popup-scroll', scrollTop: scrollEl.scrollTop })
+    }
+    Object.entries(quizSessionData).forEach(([key, data]) => {
+      const [si, bi] = key.split('-').map(Number)
+      if (!isNaN(si) && !isNaN(bi)) channel.postMessage({ type: 'quiz-session-code', slideIndex: si, blockIndex: bi, sessionCode: data.sessionCode, quizDurationSeconds: data.quizDurationSeconds })
+    })
+    Object.entries(quizSessionSettings).forEach(([key, settings]) => {
+      const [si, bi] = key.split('-').map(Number)
+      if (!isNaN(si) && !isNaN(bi)) channel.postMessage({ type: 'quiz-session-settings', slideIndex: si, blockIndex: bi, quizDurationSeconds: settings.quizDurationSeconds, autoRevealOnTimerEnd: settings.autoRevealOnTimerEnd })
+    })
+    if (leftPanelMode === 'whiteboard') {
+      const wb = phoneBoard.whiteboardStateRef.current
+      channel.postMessage({ type: 'student-curriculum-left-pane', pane: 'whiteboard' })
+      channel.postMessage({ type: 'whiteboard-sync', objects: wb.objects, camera: wb.camera, grid: wb.grid })
+    }
+  }
+
   useEffect(() => {
     if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return
     const channel = new BroadcastChannel(getPresentationBroadcastChannelName(presentationSyncId))
     syncChannelRef.current = channel
-    const onMessage = (event: MessageEvent) => {
-      if (event.data?.type === 'student-viewer-ready') {
-        setStudentViewerReady(true)
-        flushPendingProjectorRef.current(studentViewWindowRef.current)
-        return
-      }
-      if (event.data?.type === 'presentation-full-slide' && typeof event.data.full === 'boolean') {
-        if (event.data.full === fullSlideRef.current) return
-        fullSlideRef.current = event.data.full
-        setFullSlide(event.data.full)
-        sendToStudentView({ type: 'presentation-full-slide', full: event.data.full })
-        return
-      }
-      if (event.data?.type !== 'request-curriculum' || !content) return
-      channel.postMessage({
-        type: 'curriculum-data',
-        fullSlide: fullSlideRef.current,
-        content,
-        topic,
-        currentIndex,
-        curriculumId: curriculumId ?? null,
-        scanExamCode: examCode || null,
-        scanWorksheetId: examCode ? null : (worksheetId || null),
-        slideMode: slideMode ?? null,
-        personalViewSubMode,
-        hasOriginalSlides,
-        slides: slides.map((s, i) => toStudentSlidePayload(s, i)),
-        teacherTimerSeconds,
-        teacherTimerRunning,
-        worksheetId: isWorksheetSlideMode,
-        worksheetAnswerReveal: (worksheetId || examCode || curriculumId) ? answerRevealProgress : undefined,
-        worksheetAnswerTypingEnabled: (worksheetId || examCode || curriculumId) ? answerTypingEnabled : undefined,
-        worksheetStemTypingEnabled: (worksheetId || examCode) ? worksheetTypingEffectsGloballyEnabled : undefined,
-      teacherSlideLeftPane: leftPanelMode === 'whiteboard' ? 'whiteboard' : 'visual',
-        ...(!(worksheetId || examCode) ? { studentCurriculumRightMode: studentCurriculumRemoteMode } : {}),
-      })
-      channel.postMessage({ type: 'presentation-mode', mode: 'slide-interaction' })
-      channel.postMessage({ type: 'presentation-full-slide', full: fullSlideRef.current })
-      channel.postMessage({ type: 'set-auto-play', value: remoteAutoPlay })
-      channel.postMessage({ type: 'set-auto-play-interval', ms: remoteAutoPlayIntervalMs })
-      if (visualFullscreenOpen)
-        channel.postMessage({
-          type: 'visual-fullscreen-open',
-          cellIndex: typeof teacherExpandedCellIndex === 'number' ? teacherExpandedCellIndex : undefined,
-        })
-      else channel.postMessage({ type: 'visual-fullscreen-close' })
-      channel.postMessage({ type: 'quiz-popup-open', value: quizPopupOpen })
-      if (quizPopupOpen) {
-        const scrollEl = document.querySelector('[data-quiz-popup-scroll]') as HTMLElement | null
-        if (scrollEl) channel.postMessage({ type: 'quiz-popup-scroll', scrollTop: scrollEl.scrollTop })
-      }
-      Object.entries(quizSessionData).forEach(([key, data]) => {
-        const [si, bi] = key.split('-').map(Number)
-        if (!isNaN(si) && !isNaN(bi)) channel.postMessage({ type: 'quiz-session-code', slideIndex: si, blockIndex: bi, sessionCode: data.sessionCode, quizDurationSeconds: data.quizDurationSeconds })
-      })
-      Object.entries(quizSessionSettings).forEach(([key, settings]) => {
-        const [si, bi] = key.split('-').map(Number)
-        if (!isNaN(si) && !isNaN(bi)) channel.postMessage({ type: 'quiz-session-settings', slideIndex: si, blockIndex: bi, quizDurationSeconds: settings.quizDurationSeconds, autoRevealOnTimerEnd: settings.autoRevealOnTimerEnd })
-      })
-    }
+    const onMessage = (event: MessageEvent) => worksheetBroadcastHandlerRef.current(event, channel)
     channel.addEventListener('message', onMessage)
     return () => {
       channel.removeEventListener('message', onMessage)
       channel.close()
       if (syncChannelRef.current === channel) syncChannelRef.current = null
     }
-  }, [presentationSyncId, content, topic, currentIndex, curriculumId, slideMode, personalViewSubMode, hasOriginalSlides, slides, teacherTimerSeconds, teacherTimerRunning, remoteAutoPlay, remoteAutoPlayIntervalMs, visualFullscreenOpen, teacherExpandedCellIndex, quizPopupOpen, quizSessionData, quizSessionSettings, toStudentSlidePayload, worksheetId, examCode, isWorksheetSlideMode, answerRevealProgress, answerTypingEnabled, worksheetTypingEffectsGloballyEnabled, studentCurriculumRemoteMode, leftPanelMode])
+  }, [presentationSyncId])
 
   const openTeacherVisualFullscreen = useCallback((cellIndex?: number) => {
     setTeacherExpandedCellIndex(typeof cellIndex === 'number' ? cellIndex : null)
@@ -2420,13 +2493,39 @@ export default function GiaoVienWorksheetPage() {
     }
     let timer: number | null = null
     let lastSent = 0
+    let gestureUntil = 0
+    const markGesture = () => {
+      gestureUntil = Date.now() + 800
+    }
     const emit = () => {
+      if (Date.now() > gestureUntil) return
       const now = Date.now()
-      const wait = 32 - (now - lastSent)
+      const wait = 48 - (now - lastSent)
       const fire = () => {
         lastSent = Date.now()
         timer = null
-        sendToStudentView(readAnchor())
+        const msg = readAnchor() as {
+          anchor?: string
+          slideIndex?: number
+          blockIndex?: number
+          syncId?: string
+          rel?: number
+        }
+        const anchor = String(msg.anchor ?? '')
+        const slideIndex = typeof msg.slideIndex === 'number' ? msg.slideIndex : null
+        const blockIndex = typeof msg.blockIndex === 'number' ? msg.blockIndex : null
+        const syncId = typeof msg.syncId === 'string' ? msg.syncId : ''
+        const rel = typeof msg.rel === 'number' && Number.isFinite(msg.rel) ? msg.rel : 0
+        const prev = chainScrollWireRef.current
+        const sameAnchor =
+          !!prev &&
+          prev.anchor === anchor &&
+          prev.slideIndex === slideIndex &&
+          prev.blockIndex === blockIndex &&
+          prev.syncId === syncId
+        if (sameAnchor && Math.abs(prev.rel - rel) < 0.02) return
+        chainScrollWireRef.current = { anchor, slideIndex, blockIndex, syncId, rel }
+        sendToStudentView({ ...msg, gesture: true })
       }
       if (wait <= 0) {
         if (timer != null) {
@@ -2439,20 +2538,16 @@ export default function GiaoVienWorksheetPage() {
       if (timer != null) return
       timer = window.setTimeout(fire, wait)
     }
-    emit()
-    const retrySoon = window.setTimeout(emit, 140)
-    const retryLater = window.setTimeout(emit, 420)
+    scrollEl.addEventListener('wheel', markGesture, { passive: true })
+    scrollEl.addEventListener('touchmove', markGesture, { passive: true })
+    scrollEl.addEventListener('pointerdown', markGesture, { passive: true })
     scrollEl.addEventListener('scroll', emit, { passive: true })
-    const ro = new ResizeObserver(() => emit())
-    ro.observe(scrollEl)
-    const content = scrollEl.firstElementChild
-    if (content) ro.observe(content)
     return () => {
-      window.clearTimeout(retrySoon)
-      window.clearTimeout(retryLater)
       if (timer != null) window.clearTimeout(timer)
+      scrollEl.removeEventListener('wheel', markGesture)
+      scrollEl.removeEventListener('touchmove', markGesture)
+      scrollEl.removeEventListener('pointerdown', markGesture)
       scrollEl.removeEventListener('scroll', emit)
-      ro.disconnect()
     }
   }, [studentViewOpened, slideViewMode, currentIndex, slides.length, sendToStudentView])
 
@@ -2594,6 +2689,7 @@ export default function GiaoVienWorksheetPage() {
         /* ignore postMessage errors */
       }
     }
+    lastStudentWirePayloadRef.current = ''
     sendState()
     setTimeout(sendState, 300)
     if (!navigated) flushPendingProjector(targetWin)
@@ -2819,7 +2915,25 @@ export default function GiaoVienWorksheetPage() {
         body: JSON.stringify(body),
       })
       const data = await res.json().catch(() => ({}))
-      if (!res.ok || !data?.markers?.length) return
+      if (!res.ok || !data?.markers?.length) {
+        if (data?.code === 'INSUFFICIENT_CREDITS') {
+          toast({
+            title: tr('Không đủ credits', 'Not enough credits', '积分不足', 'クレジット不足', '크레딧 부족'),
+            description: tr(
+              'Mỗi câu trên slide tính 0,2 credit. Câu này không có bản lưu để dùng lại.',
+              'Each slide question costs 0.2 credit. It is not reused from a saved copy.',
+              '每道幻灯片题目收取 0.2 积分。这道题不会从已存副本复用。',
+              'スライドの問題は1問0.2クレジットです。保存済みからは再利用しません。',
+              '슬라이드 문항은 문항당 0.2크레딧입니다. 저장된 복사본으로 재사용하지 않습니다.',
+            ),
+            variant: 'destructive',
+          })
+        }
+        return
+      }
+      if (data.creditsCharged && typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('credits-updated'))
+      }
       const markers = (data.markers as string[]).slice(0, 1)
       if (markers.length === 0) return
       const markerText = markers.join('\n\n')
@@ -2836,7 +2950,7 @@ export default function GiaoVienWorksheetPage() {
     } finally {
       setQuizGenLoading(null)
     }
-  }, [slides, topic, curriculumId, sendCurriculumDataToStudent])
+  }, [slides, topic, curriculumId, sendCurriculumDataToStudent, toast, tr])
 
   const sendUpdateSlideBlocks = useCallback((slideIndex: number, blocks: Array<{ header?: string; content?: string }>) => {
     if (window.opener) window.opener.postMessage({ type: 'update-slide-blocks', slideIndex, blocks }, window.location.origin)
@@ -3512,8 +3626,8 @@ export default function GiaoVienWorksheetPage() {
     }
   }
 
-  useEffect(() => {
-    const handler = (e: MessageEvent) => {
+  const worksheetWindowMessageHandlerRef = useRef<(e: MessageEvent) => void>(() => {})
+  worksheetWindowMessageHandlerRef.current = (e: MessageEvent) => {
       if (e.origin !== window.location.origin) return
       if (e.data?.type === 'student-viewer-ready') {
         const src = e.source
@@ -3524,12 +3638,17 @@ export default function GiaoVienWorksheetPage() {
         setStudentViewerReady(true)
         flushPendingProjectorRef.current(studentViewWindowRef.current)
       }
-      if (e.data?.type === 'request-curriculum' && e.source && content) {
+      if (e.data?.type === 'request-curriculum' && e.source && (content || slides.length > 0)) {
         try {
           const src = e.source as Window
+          studentViewWindowRef.current = src
+          setStudentViewOpened(true)
+          const seq = syncSeqRef.current++
           src.postMessage(
             {
               type: 'curriculum-data',
+              wireId: `ws:${seq}`,
+              __syncSeq: seq,
               fullSlide: fullSlideRef.current,
               content,
               topic,
@@ -3541,13 +3660,13 @@ export default function GiaoVienWorksheetPage() {
               personalViewSubMode,
               hasOriginalSlides,
               slides: slides.map(toStudentSlidePayload),
-              teacherTimerSeconds,
-              teacherTimerRunning,
+              teacherTimerSeconds: teacherTimerSecondsRef.current,
+              teacherTimerRunning: teacherTimerRunningRef.current,
               worksheetId: isWorksheetSlideMode,
-              worksheetAnswerReveal: (worksheetId || examCode || curriculumId) ? answerRevealProgress : undefined,
+              worksheetAnswerReveal: (worksheetId || examCode || curriculumId) ? answerRevealProgressRef.current : undefined,
               worksheetAnswerTypingEnabled: (worksheetId || examCode || curriculumId) ? answerTypingEnabled : undefined,
               worksheetStemTypingEnabled: (worksheetId || examCode) ? worksheetTypingEffectsGloballyEnabled : undefined,
-      teacherSlideLeftPane: leftPanelMode === 'whiteboard' ? 'whiteboard' : 'visual',
+              teacherSlideLeftPane: leftPanelMode === 'whiteboard' ? 'whiteboard' : 'visual',
               ...(!(worksheetId || examCode) ? { studentCurriculumRightMode: studentCurriculumRemoteMode } : {}),
             },
             window.location.origin
@@ -3704,10 +3823,13 @@ export default function GiaoVienWorksheetPage() {
         setTeacherTimerSeconds(typeof e.data.teacherTimerSeconds === 'number' ? e.data.teacherTimerSeconds : 0)
         setTeacherTimerRunning(Boolean(e.data.teacherTimerRunning))
       }
-    }
-    window.addEventListener('message', handler)
-    return () => window.removeEventListener('message', handler)
-  }, [content, topic, currentIndex, curriculumId, slideMode, personalViewSubMode, hasOriginalSlides, slides, teacherTimerSeconds, teacherTimerRunning, quizPopupOpen, openQuizPopupFresh, worksheetId, examCode, isWorksheetSlideMode, answerRevealProgress, answerTypingEnabled, worksheetTypingEffectsGloballyEnabled, toStudentSlidePayload, studentCurriculumRemoteMode, leftPanelMode, commitCurrentSlideDraft])
+  }
+
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => worksheetWindowMessageHandlerRef.current(e)
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [])
 
   useEffect(() => {
     slidesRef.current = slides

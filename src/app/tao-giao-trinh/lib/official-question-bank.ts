@@ -3,7 +3,7 @@
  * Ba bộ sách GDPT 2018 được dạy đại trà: Kết nối tri thức, Cánh diều, Chân trời sáng tạo.
  * Bài theo chủ đề và sách khác nhà xuất bản không tạo.
  * 6 trắc nghiệm (2 Dễ, 2 Trung bình, 2 Khó) và 5 tự luận, mỗi mức Bloom một bài.
- * Nằm trong 10 câu miễn phí mỗi loại. Không trừ credit. Giáo viên bấm tạo phần còn lại, hết 10 thì tính 0,5 credit.
+ * Nằm trong 10 câu miễn phí mỗi loại. Không trừ credit. Giáo viên bấm tạo phần còn lại, hết 10 thì tính 0,2 credit.
  */
 
 export const MASS_TEXTBOOK_SET_IDS = ['ket-noi-tri-thuc', 'canh-dieu', 'chan-troi-sang-tao'] as const

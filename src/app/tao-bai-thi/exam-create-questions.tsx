@@ -120,6 +120,7 @@ export function ExamCreateQuestions({
   const [running, setRunning] = useState(false)
   const [report, setReport] = useState<CreateReport | null>(null)
   const [createdSoFar, setCreatedSoFar] = useState<number | null>(null)
+  const [allowFreeQuota, setAllowFreeQuota] = useState(true)
   const [quotaNonce, setQuotaNonce] = useState(0)
   const maxCount = kind === 'quiz' ? 20 : 10
   const selectedId = curricula.some((c) => c.id === curriculumId) ? curriculumId : (curricula[0]?.id ?? '')
@@ -135,6 +136,7 @@ export function ExamCreateQuestions({
       requested,
       curriculumCreated: createdSoFar,
       hasCurriculum: Boolean(selectedId),
+      allowFree: allowFreeQuota,
     })
   const chargeText = quote && quote.credits > 0
     ? (quote.free > 0
@@ -156,6 +158,7 @@ export function ExamCreateQuestions({
         const raw = kind === 'quiz' ? data.quizCurriculumCreated : data.essayCurriculumCreated
         const n = Number(raw)
         setCreatedSoFar(Number.isFinite(n) ? n : 0)
+        setAllowFreeQuota(data.allowFree !== false)
       })
       .catch(() => {})
     return () => ac.abort()
@@ -232,6 +235,7 @@ export function ExamCreateQuestions({
         requested: created,
         curriculumCreated: quotaBefore ?? 0,
         hasCurriculum: quotaBefore != null,
+        allowFree: allowFreeQuota,
       })
       setReport({
         requested,
@@ -250,6 +254,7 @@ export function ExamCreateQuestions({
         requested: created,
         curriculumCreated: quotaBefore ?? 0,
         hasCurriculum: quotaBefore != null,
+        allowFree: allowFreeQuota,
       })
       setReport({
         requested,

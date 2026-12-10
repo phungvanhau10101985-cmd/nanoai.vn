@@ -702,7 +702,8 @@ type InfographicDrawStroke = {
 }
 
 const STUDENT_SLIDE_CHUNK_SIZE = 2
-const STUDENT_CHUNK_RADIUS = 0
+/** Khớp cửa sổ giáo viên & hook sync học sinh: giữ sẵn cụm trước/sau để chuyển slide không nháy trống. */
+const STUDENT_CHUNK_RADIUS = 1
 
 function pruneStudentSlidesByChunk(
   slides: SlideItem[],
@@ -715,6 +716,7 @@ function pruneStudentSlidesByChunk(
   const currentChunk = Math.floor(Math.max(0, currentIndex) / chunkSize)
   const keepStart = Math.max(0, (currentChunk - radius) * chunkSize)
   const keepEnd = Math.min(slides.length - 1, ((currentChunk + radius + 1) * chunkSize) - 1)
+  if (keepStart === 0 && keepEnd >= slides.length - 1) return slides
   const keepFullTextForAllSlides = options?.keepFullTextForAllSlides === true
 
   return slides.map((s, idx) => {
@@ -3235,7 +3237,8 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
     if (Math.abs(delta) >= 28) pane.scrollTop += delta
   }, [])
 
-  useEffect(() => {
+  const studentMainMessageHandlerRef = useRef<(e: MessageEvent) => void>(() => {})
+  studentMainMessageHandlerRef.current = (e: MessageEvent) => {
     const followRemotePointer = (x: number, y: number, data: Record<string, unknown> | null | undefined) => {
       const anchor = studentPointerScrollAnchor(data) ?? (
         data?.slideContentPane === true ? studentSlideContentLayoutRef.current : null
@@ -3254,8 +3257,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       }
       return { x: next.x, y: next.y }
     }
-    const handler = (e: MessageEvent) => {
-      if (e.origin !== window.location.origin) return
+    if (e.origin !== window.location.origin) return
       // Deduplicate: sendToStudentView gửi cả postMessage + BroadcastChannel → student nhận 2 lần
       const wireId = e.data?.wireId
       if (typeof wireId === 'string' && wireId) {
@@ -3554,14 +3556,17 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
         startSandTimerRef.current(e.data.seconds)
       }
       else if (t === 'presentation-mode' && (e.data?.mode === 'independent' || e.data?.mode === 'slide-interaction')) {
+        const modeChanged = e.data.mode !== presentationMode
         setPresentationMode(e.data.mode)
         if (e.data.mode === 'independent') {
           virtualMouseRef.current?.hide()
           setSyncedTeacherSlideLayoutW(null)
         }
-        lastMouseScopeRef.current = null
-        lastRenderedVirtualMouseRef.current = null
-        lastVisualScopeMoveAtRef.current = 0
+        if (modeChanged) {
+          lastMouseScopeRef.current = null
+          lastRenderedVirtualMouseRef.current = null
+          lastVisualScopeMoveAtRef.current = 0
+        }
       }
       else if (t === 'visual-fullscreen-open') {
         const cellIndex = typeof e.data?.cellIndex === 'number' ? e.data.cellIndex : undefined
@@ -4186,50 +4191,49 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
           }
         })
       }
-    }
-    window.addEventListener('message', handler)
+  }
+
+  useEffect(() => {
+    const onWindowMessage = (e: MessageEvent) => studentMainMessageHandlerRef.current(e)
+    window.addEventListener('message', onWindowMessage)
     let channel: BroadcastChannel | null = null
     if (typeof BroadcastChannel !== 'undefined') {
       channel = new BroadcastChannel(presentationBroadcastChannelName)
       const channelHandler = (event: MessageEvent) => {
-        handler({ origin: window.location.origin, data: event.data } as MessageEvent)
+        studentMainMessageHandlerRef.current({ origin: window.location.origin, data: event.data } as MessageEvent)
       }
       channel.addEventListener('message', channelHandler)
-      channel.postMessage({ type: 'request-curriculum' })
+      if (!isTeacherView) {
+        const ready = { type: 'student-viewer-ready' }
+        let sentViaOpener = false
+        try {
+          if (window.opener && !window.opener.closed) {
+            window.opener.postMessage(ready, window.location.origin)
+            sentViaOpener = true
+          }
+        } catch {
+          sentViaOpener = false
+        }
+        if (!sentViaOpener) {
+          try { channel.postMessage(ready) } catch { /* ignore */ }
+        }
+        // Xin trạng thái viewer (presentation-mode, fullscreen, quiz, whiteboard) đúng 1 lần khi mount.
+        try { channel.postMessage({ type: 'request-curriculum' }) } catch { /* ignore */ }
+      }
       return () => {
-        window.removeEventListener('message', handler)
+        window.removeEventListener('message', onWindowMessage)
         channel?.removeEventListener('message', channelHandler)
         channel?.close()
       }
     }
-    return () => window.removeEventListener('message', handler)
-  }, [onSlidesSaved, openVisualFullscreen, closeVisualFullscreen, openInfographicFullscreen, closeInfographicFullscreen, presentationMode, visualFullscreenOpen, infographicFullscreenOpen, presentationBroadcastChannelName, isTeacherView, worksheetPresentation, mergeIncomingInfographicStrokes, upsertInfographicStroke, appendInfographicStrokePoint, appendInfographicStrokePoints, clearInfographicStrokes, undoInfographicStroke, applyStudentChainPaneScroll])
-
-  useEffect(() => {
-    if (isTeacherView || typeof window === 'undefined') return
-    const ready = { type: 'student-viewer-ready' }
-    try {
-      window.opener?.postMessage(ready, window.location.origin)
-    } catch {
-      /* ignore */
-    }
-    let channel: BroadcastChannel | null = null
-    if (typeof BroadcastChannel !== 'undefined') {
-      channel = new BroadcastChannel(presentationBroadcastChannelName)
+    if (!isTeacherView) {
       try {
-        channel.postMessage(ready)
+        window.opener?.postMessage({ type: 'student-viewer-ready' }, window.location.origin)
       } catch {
         /* ignore */
       }
     }
-    return () => channel?.close()
-  }, [isTeacherView, presentationBroadcastChannelName])
-
-  useEffect(() => {
-    if (isTeacherView || typeof BroadcastChannel === 'undefined') return
-    const channel = new BroadcastChannel(presentationBroadcastChannelName)
-    channel.postMessage({ type: 'request-curriculum' })
-    return () => channel.close()
+    return () => window.removeEventListener('message', onWindowMessage)
   }, [isTeacherView, presentationBroadcastChannelName])
 
   const target = typeof window !== 'undefined' ? (window.opener || (window !== window.top ? window.parent : null)) : null
@@ -4445,7 +4449,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
     const idx = typeof initialSlideIndex === 'number' ? Math.max(0, Math.min(initialSlideIndex, nextSlides.length - 1)) : 0
     setCurrentIndex((prev) => {
       const phoneSlide = latestPhoneSlideRef.current
-      if (!isTeacherView && phoneSlide && phoneSlide.index !== idx && Date.now() - phoneSlide.at < 8000) {
+      if (!isTeacherView && phoneSlide && phoneSlide.index !== idx && Date.now() - phoneSlide.at < 1500) {
         return Math.max(0, Math.min(phoneSlide.index, Math.max(0, nextSlides.length - 1)))
       }
       if (!isTeacherView && nextSlides.length > 0) {
@@ -4460,17 +4464,21 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
     })
   }, [baseSlidesForDisplay, initialSlideIndex, isTeacherView])
 
+  const studentSlideChunk = Math.floor(Math.max(0, currentIndex) / STUDENT_SLIDE_CHUNK_SIZE)
   useEffect(() => {
     const nextSlides = baseSlidesForDisplay
     if (isTeacherView) {
       setSlides(nextSlides)
       return
     }
-    const idx = Math.max(0, Math.min(currentIndex, Math.max(0, nextSlides.length - 1)))
-    setSlides(pruneStudentSlidesByChunk(nextSlides, idx, {
+    const anchorIndex = Math.max(
+      0,
+      Math.min(studentSlideChunk * STUDENT_SLIDE_CHUNK_SIZE, Math.max(0, nextSlides.length - 1)),
+    )
+    setSlides(pruneStudentSlidesByChunk(nextSlides, anchorIndex, {
       keepFullTextForAllSlides: studentCurriculumRightMode === 'markdown-all',
     }))
-  }, [baseSlidesForDisplay, isTeacherView, currentIndex, studentCurriculumRightMode])
+  }, [baseSlidesForDisplay, isTeacherView, studentSlideChunk, studentCurriculumRightMode])
 
   const lastPublishedSlideRef = useRef<{ index: number; blockIndex: number; at: number } | null>(null)
   const publishStudentSlide = useCallback((index: number, blockIndex = 0) => {
@@ -4548,21 +4556,24 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
     () => goExpandedImage(1),
   )
 
+  const slidesLengthForNavRef = useRef(slides.length)
+  slidesLengthForNavRef.current = slides.length
   useEffect(() => {
-    const handler = (e: MessageEvent) => {
-      if (e.origin !== window.location.origin) return
-      if (e.data?.type === 'slide-prev') {
+    const handleNavData = (data: Record<string, unknown> | null | undefined) => {
+      if (!data) return
+      const slideCount = slidesLengthForNavRef.current
+      if (data.type === 'slide-prev') {
         setAutoPlay(false)
         setTransitionDirection('prev')
         setActiveBlockIndex(0)
         setCurrentIndex((i) => Math.max(i - 1, 0))
-      } else if (e.data?.type === 'slide-next') {
+      } else if (data.type === 'slide-next') {
         setAutoPlay(false)
         setTransitionDirection('next')
         setActiveBlockIndex(0)
-        setCurrentIndex((i) => Math.min(i + 1, slides.length - 1))
-      } else if (e.data?.type === 'slide-go' && typeof e.data?.index === 'number') {
-        const slideWire = e.data?.wireId
+        setCurrentIndex((i) => Math.min(i + 1, Math.max(0, slideCount - 1)))
+      } else if (data.type === 'slide-go' && typeof data.index === 'number') {
+        const slideWire = data.wireId
         if (typeof slideWire === 'string' && slideWire) {
           if (processedSlideWireRef.current.has(slideWire)) return
           processedSlideWireRef.current.add(slideWire)
@@ -4570,13 +4581,15 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
             processedSlideWireRef.current = new Set(Array.from(processedSlideWireRef.current).slice(-90))
           }
         }
-        if (slides.length <= 0) {
-          pendingSlideGoIndexRef.current = e.data.index
+        if (slideCount <= 0) {
+          pendingSlideGoIndexRef.current = data.index
           return
         }
-        const idx = Math.max(0, Math.min(e.data.index, slides.length - 1))
-        const hasBlock = typeof e.data.blockIndex === 'number' && Number.isFinite(e.data.blockIndex)
-        const block = hasBlock ? Math.max(0, Math.floor(e.data.blockIndex)) : null
+        const idx = Math.max(0, Math.min(data.index, slideCount - 1))
+        const rawBlock = data.blockIndex
+        const block = typeof rawBlock === 'number' && Number.isFinite(rawBlock)
+          ? Math.max(0, Math.floor(rawBlock))
+          : null
         latestPhoneSlideRef.current = { index: idx, at: Date.now() }
         ignoreChainScrollUntilRef.current = Date.now() + 700
         setCurrentIndex((prev) => {
@@ -4590,9 +4603,26 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
         })
       }
     }
+    const handler = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin) return
+      handleNavData(e.data as Record<string, unknown> | null | undefined)
+    }
     window.addEventListener('message', handler)
+    let channel: BroadcastChannel | null = null
+    if (!isTeacherView && typeof BroadcastChannel !== 'undefined') {
+      channel = new BroadcastChannel(presentationBroadcastChannelName)
+      const channelHandler = (event: MessageEvent) => {
+        handleNavData(event.data as Record<string, unknown> | null | undefined)
+      }
+      channel.addEventListener('message', channelHandler)
+      return () => {
+        window.removeEventListener('message', handler)
+        channel?.removeEventListener('message', channelHandler)
+        channel?.close()
+      }
+    }
     return () => window.removeEventListener('message', handler)
-  }, [slides.length])
+  }, [isTeacherView, presentationBroadcastChannelName])
 
   useEffect(() => {
     const pending = pendingSlideGoIndexRef.current
@@ -4683,7 +4713,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
     }
     window.addEventListener('message', handler)
     let channel: BroadcastChannel | null = null
-    if (typeof BroadcastChannel !== 'undefined') {
+    if (isTeacherView && typeof BroadcastChannel !== 'undefined') {
       channel = new BroadcastChannel(LEGACY_PRESENTATION_BROADCAST_CHANNEL)
       channel.addEventListener('message', (event) => {
         handler({ origin: window.location.origin, data: event.data } as MessageEvent)
@@ -4693,7 +4723,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       window.removeEventListener('message', handler)
       channel?.close()
     }
-  }, [curriculumId, toast, tr])
+  }, [curriculumId, isTeacherView, toast, tr])
 
   useEffect(() => {
     const handler = (e: MessageEvent) => {
@@ -5168,9 +5198,16 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       lastMdAutoScrollIndexRef.current = currentIndex
       lastMdAutoScrollAtRef.current = now
     }
-    const timers = [window.setTimeout(scrollToSlide, alignTop ? 0 : 100)]
-    if (alignTop) timers.push(window.setTimeout(scrollToSlide, 160))
+    let rafId = 0
+    const timers: number[] = []
+    if (alignTop) {
+      scrollToSlide()
+      timers.push(window.setTimeout(scrollToSlide, 160))
+    } else {
+      rafId = window.requestAnimationFrame(scrollToSlide)
+    }
     return () => {
+      if (rafId) window.cancelAnimationFrame(rafId)
       for (const timer of timers) window.clearTimeout(timer)
     }
   }, [currentIndex, studentCurriculumRightMode, slides.length, isTeacherView, worksheetPresentation, visualFullscreenOpen])

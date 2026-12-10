@@ -54,6 +54,29 @@ function mergeRevealForward(
   return changed ? next : base
 }
 
+function acceptWire(seen: Set<string>, data: { wireId?: unknown } | null | undefined): boolean {
+  const id = data && typeof data.wireId === 'string' ? data.wireId : ''
+  if (!id) return true
+  if (seen.has(id)) return false
+  seen.add(id)
+  if (seen.size > 180) {
+    const keep = Array.from(seen).slice(-90)
+    seen.clear()
+    for (const item of keep) seen.add(item)
+  }
+  return true
+}
+
+function sameBoolRecord(a: Record<string, boolean>, b: Record<string, boolean>): boolean {
+  const ka = Object.keys(a)
+  const kb = Object.keys(b)
+  if (ka.length !== kb.length) return false
+  for (const k of ka) {
+    if (a[k] !== b[k]) return false
+  }
+  return true
+}
+
 function sameWorksheetSlides(
   prev: WorksheetStudentViewData['slides'],
   incoming: WorksheetStudentViewData['slides']
@@ -64,19 +87,36 @@ function sameWorksheetSlides(
     const a = prev[i]
     const b = incoming[i]
     if ((a.title ?? '') !== (b.title ?? '')) return false
+    if ((a.imageUrl ?? '') !== (b.imageUrl ?? '')) return false
+    if ((a.visualEmbed ?? '') !== (b.visualEmbed ?? '')) return false
+    if ((a.visualLayout ?? 1) !== (b.visualLayout ?? 1)) return false
+    const ac = a.visualCells ?? []
+    const bc = b.visualCells ?? []
+    if (ac.length !== bc.length) return false
+    for (let k = 0; k < ac.length; k++) {
+      if ((ac[k].imageUrl ?? '') !== (bc[k].imageUrl ?? '')) return false
+      if ((ac[k].visualEmbed ?? '') !== (bc[k].visualEmbed ?? '')) return false
+    }
     const ab = a.blocks ?? []
     const bb = b.blocks ?? []
     if (ab.length !== bb.length) return false
     for (let j = 0; j < ab.length; j++) {
       if ((ab[j].header ?? '') !== (bb[j].header ?? '')) return false
       if ((ab[j].content ?? '') !== (bb[j].content ?? '')) return false
+      const aHidden = Boolean((ab[j] as { studentAnswerHidden?: boolean }).studentAnswerHidden)
+      const bHidden = Boolean((bb[j] as { studentAnswerHidden?: boolean }).studentAnswerHidden)
+      if (aHidden !== bHidden) return false
     }
   }
   return true
 }
 
 type WirePayload = {
+  wireId?: string
+  __syncSeq?: number
   type?: string
+  index?: number
+  full?: boolean
   slides?: unknown
   content?: string
   topic?: string
@@ -118,6 +158,9 @@ export function useWorksheetStudentSlideSync(): {
     typingOn: true,
   })
   const pendingFullSlideRef = useRef<boolean | null>(null)
+  const processedSyncSeqRef = useRef<Set<number>>(new Set())
+  const seenWireRef = useRef<Set<string>>(new Set())
+  const slideHoldRef = useRef<{ index: number; until: number } | null>(null)
   const publishProgressRef = useRef<(next: Record<string, number>, react: boolean) => void>(() => {})
   publishProgressRef.current = (next, react) => {
     const d = dataRef.current
@@ -143,6 +186,15 @@ export function useWorksheetStudentSlideSync(): {
     const applyWorksheetPayload = (raw: { data?: WirePayload }) => {
       const e = raw.data
       if (e?.type !== 'curriculum-data') return
+      const seq = e.__syncSeq
+      if (typeof seq === 'number' && Number.isFinite(seq)) {
+        if (processedSyncSeqRef.current.has(seq)) return
+        processedSyncSeqRef.current.add(seq)
+        if (processedSyncSeqRef.current.size > 120) {
+          const arr = Array.from(processedSyncSeqRef.current).sort((a, b) => a - b)
+          processedSyncSeqRef.current = new Set(arr.slice(-60))
+        }
+      }
       const sl = Array.isArray(e.slides) ? e.slides : []
       const wr = e.worksheetAnswerReveal
       const wte = e.worksheetAnswerTypingEnabled
@@ -151,13 +203,17 @@ export function useWorksheetStudentSlideSync(): {
       setData((prev) => {
         const incomingIndexRaw = typeof e.currentIndex === 'number' ? e.currentIndex : 0
         const maxIndex = Math.max(0, sl.length - 1)
-        const incomingIndex = Math.max(0, Math.min(incomingIndexRaw, maxIndex))
+        const hold = slideHoldRef.current
+        const preferred = hold && Date.now() < hold.until ? hold.index : incomingIndexRaw
+        const incomingIndex = Math.max(0, Math.min(preferred, maxIndex))
         const slides = prev && sameWorksheetSlides(prev.slides, sl as WorksheetStudentViewData['slides'])
           ? prev.slides
           : (sl as WorksheetStudentViewData['slides'])
         const worksheetAnswerReveal = mergeRevealForward(prev?.worksheetAnswerReveal, wr)
         const worksheetAnswerTypingEnabled =
-          wte != null && typeof wte === 'object' ? { ...wte } : (prev?.worksheetAnswerTypingEnabled ?? {})
+          wte != null && typeof wte === 'object'
+            ? (prev && sameBoolRecord(prev.worksheetAnswerTypingEnabled, wte) ? prev.worksheetAnswerTypingEnabled : { ...wte })
+            : (prev?.worksheetAnswerTypingEnabled ?? {})
         const worksheetStemTypingEnabled = typeof wStem === 'boolean' ? wStem : (prev?.worksheetStemTypingEnabled ?? true)
         const teacherSlideLeftPane =
           e.teacherSlideLeftPane === 'whiteboard' || e.teacherSlideLeftPane === 'visual' || e.teacherSlideLeftPane === 'infographic'
@@ -169,6 +225,7 @@ export function useWorksheetStudentSlideSync(): {
           prev.slides === slides &&
           prev.currentIndex === incomingIndex &&
           prev.worksheetAnswerReveal === worksheetAnswerReveal &&
+          prev.worksheetAnswerTypingEnabled === worksheetAnswerTypingEnabled &&
           prev.worksheetStemTypingEnabled === worksheetStemTypingEnabled &&
           prev.teacherSlideLeftPane === teacherSlideLeftPane &&
           prev.fullSlide === fullSlide
@@ -266,35 +323,69 @@ export function useWorksheetStudentSlideSync(): {
       })
     }
 
+    const applySlideGo = (rawIndex: number) => {
+      slideHoldRef.current = { index: rawIndex, until: Date.now() + 1500 }
+      setData((d) => {
+        if (!d) return d
+        const clamped = Math.max(0, Math.min(Math.floor(rawIndex), Math.max(0, d.slides.length - 1)))
+        if (d.currentIndex === clamped) return d
+        return { ...d, currentIndex: clamped }
+      })
+    }
+
+    const dispatchIncoming = (raw: { data?: WirePayload }) => {
+      const payload = raw.data
+      if (!acceptWire(seenWireRef.current, payload)) return
+      if (payload?.type === 'presentation-full-slide') {
+        applyFullSlide(payload)
+        return
+      }
+      if (payload?.type === 'slide-go' && typeof payload.index === 'number') {
+        applySlideGo(payload.index)
+        return
+      }
+      if (payload?.type === 'worksheet-answer-reveal') {
+        applyAnswerRevealOnly(payload as Record<string, unknown>)
+        return
+      }
+      applyWorksheetPayload(raw)
+    }
+
     const handler = (ev: MessageEvent) => {
       if (ev.origin !== window.location.origin) return
-      if (ev.data?.type === 'presentation-full-slide') {
-        applyFullSlide(ev.data)
-        return
-      }
-      if (ev.data?.type === 'worksheet-answer-reveal') {
-        applyAnswerRevealOnly(ev.data)
-        return
-      }
-      applyWorksheetPayload(ev)
+      dispatchIncoming(ev)
     }
 
     window.addEventListener('message', handler)
-    window.opener?.postMessage({ type: 'request-curriculum' }, window.location.origin)
+    let askedOpener = false
+    try {
+      if (window.opener && !window.opener.closed) {
+        window.opener.postMessage({ type: 'request-curriculum' }, window.location.origin)
+        askedOpener = true
+      }
+    } catch {
+      askedOpener = false
+    }
 
     const channelName = getPresentationBroadcastChannelName(presentationBroadcastSyncId)
     let channel: BroadcastChannel | null = null
+    let fallbackReqTimer: number | null = null
     if (typeof BroadcastChannel !== 'undefined') {
       channel = new BroadcastChannel(channelName)
       channel.addEventListener('message', (event) => {
-        if (event.data?.type === 'presentation-full-slide') applyFullSlide(event.data)
-        else if (event.data?.type === 'worksheet-answer-reveal') applyAnswerRevealOnly(event.data)
-        else applyWorksheetPayload(event)
+        dispatchIncoming(event)
       })
-      channel.postMessage({ type: 'request-curriculum' })
+      if (!askedOpener) {
+        channel.postMessage({ type: 'request-curriculum' })
+      } else {
+        fallbackReqTimer = window.setTimeout(() => {
+          if (!dataRef.current) channel?.postMessage({ type: 'request-curriculum' })
+        }, 250)
+      }
     }
 
     return () => {
+      if (fallbackReqTimer != null) window.clearTimeout(fallbackReqTimer)
       window.removeEventListener('message', handler)
       channel?.close()
     }

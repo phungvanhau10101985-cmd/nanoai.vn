@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { NanoAISlideViewer } from './nano-ai-slide-viewer'
 import type { AISlideData } from '../lib/curriculum-to-slides'
 import { getWebLocale, tr, useOpenerFullscreenOnMount } from './xem-slide-student-ui-locale'
@@ -13,6 +13,11 @@ import { useWorksheetStudentSlideSync } from './xem-slide-student-worksheet-sync
 export default function XemSlideStudentWorksheetClient() {
   const [locale, setLocale] = useState<'vi' | 'en' | 'zh' | 'ja' | 'ko'>('vi')
   const { data, presentationBroadcastSyncId } = useWorksheetStudentSlideSync()
+  const trForLocale = useCallback(
+    (vi: string, en: string, zh: string, ja: string, ko: string) => tr(locale, vi, en, zh, ja, ko),
+    [locale]
+  )
+  const handleClose = useCallback(() => window.close(), [])
 
   useEffect(() => {
     setLocale(getWebLocale())
@@ -70,12 +75,12 @@ export default function XemSlideStudentWorksheetClient() {
     <NanoAISlideViewer
       curriculumMarkdown={data.content}
       topic={data.topic}
-      onClose={() => window.close()}
+      onClose={handleClose}
       aiSlides={aiSlides}
       curriculumId={data.curriculumId}
       scanExamCode={data.scanExamCode}
       scanWorksheetId={data.scanWorksheetId}
-      tr={tr.bind(null, locale)}
+      tr={trForLocale}
       slideMode={data.slideMode ?? undefined}
       initialSlideIndex={data.currentIndex}
       isTeacherView={false}

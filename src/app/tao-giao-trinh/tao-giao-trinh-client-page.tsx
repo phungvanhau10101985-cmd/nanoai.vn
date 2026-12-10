@@ -5321,7 +5321,7 @@ export default function TaoGiaoTrinhClientPage({
                     essayBatchCount > 0 ? `${essayBatchCount} ${stepKindLabel('essay')}` : '',
                   ].filter(Boolean).join(' + ')
                   const totalFree = active.reduce((sum, row) => sum + row.quote.free, 0)
-                  const totalCredits = active.reduce((sum, row) => sum + row.quote.credits, 0)
+                  const totalCredits = Math.round(active.reduce((sum, row) => sum + row.quote.credits, 0) * 100) / 100
                   const totalPhrase = active.length === 0
                     ? ''
                     : totalCredits <= 0
@@ -5353,18 +5353,18 @@ export default function TaoGiaoTrinhClientPage({
                       {' '}
                       {chargesLikeTopic
                         ? tr(
-                            'Bài theo chủ đề và sách khác nhà xuất bản: mỗi câu trắc nghiệm và mỗi bài tự luận đều 0,5 credit. Không có câu miễn phí.',
-                            'Topic lessons and other-publisher books: every quiz and every essay costs 0.5 credit. No free questions.',
-                            '按主题和其他出版社教材：每道选择题和每道主观题都是 0.5 积分。没有免费题。',
-                            '主題の教材と他社の教科書：クイズも記述も1問0.5クレジット。無料の問題はありません。',
-                            '주제 교육과정과 다른 출판사 교과서: 퀴즈와 서술형 모두 문항당 0.5크레딧입니다. 무료 문항은 없습니다.',
+                            'Bài theo chủ đề và sách khác nhà xuất bản: mỗi câu trắc nghiệm và mỗi bài tự luận đều 0,2 credit. Không có câu miễn phí.',
+                            'Topic lessons and other-publisher books: every quiz and every essay costs 0.2 credit. No free questions.',
+                            '按主题和其他出版社教材：每道选择题和每道主观题都是 0.2 积分。没有免费题。',
+                            '主題の教材と他社の教科書：クイズも記述も1問0.2クレジット。無料の問題はありません。',
+                            '주제 교육과정과 다른 출판사 교과서: 퀴즈와 서술형 모두 문항당 0.2크레딧입니다. 무료 문항은 없습니다.',
                           )
                         : tr(
-                            `Giáo trình này được ${WORKSHEET_FREE_PER_SCOPE} câu trắc nghiệm và ${WORKSHEET_FREE_PER_SCOPE} bài tự luận miễn phí. Câu thêm 0,5 credit.`,
-                            `This curriculum includes ${WORKSHEET_FREE_PER_SCOPE} free quiz questions and ${WORKSHEET_FREE_PER_SCOPE} free essays. Extra questions cost 0.5 credit.`,
-                            `本课程含 ${WORKSHEET_FREE_PER_SCOPE} 道免费选择题和 ${WORKSHEET_FREE_PER_SCOPE} 道免费主观题。超出每题 0.5 积分。`,
-                            `このカリキュラムはクイズ${WORKSHEET_FREE_PER_SCOPE}問と記述${WORKSHEET_FREE_PER_SCOPE}問が無料。追加は1問0.5クレジット。`,
-                            `이 교육과정은 퀴즈 ${WORKSHEET_FREE_PER_SCOPE}문항과 서술형 ${WORKSHEET_FREE_PER_SCOPE}문항이 무료입니다. 추가 문항은 0.5크레딧입니다.`,
+                            `Giáo trình này được ${WORKSHEET_FREE_PER_SCOPE} câu trắc nghiệm và ${WORKSHEET_FREE_PER_SCOPE} bài tự luận miễn phí. Câu thêm 0,2 credit.`,
+                            `This curriculum includes ${WORKSHEET_FREE_PER_SCOPE} free quiz questions and ${WORKSHEET_FREE_PER_SCOPE} free essays. Extra questions cost 0.2 credit.`,
+                            `本课程含 ${WORKSHEET_FREE_PER_SCOPE} 道免费选择题和 ${WORKSHEET_FREE_PER_SCOPE} 道免费主观题。超出每题 0.2 积分。`,
+                            `このカリキュラムはクイズ${WORKSHEET_FREE_PER_SCOPE}問と記述${WORKSHEET_FREE_PER_SCOPE}問が無料。追加は1問0.2クレジット。`,
+                            `이 교육과정은 퀴즈 ${WORKSHEET_FREE_PER_SCOPE}문항과 서술형 ${WORKSHEET_FREE_PER_SCOPE}문항이 무료입니다. 추가 문항은 0.2크레딧입니다.`,
                           )}
                     </p>
                     <p className="text-xs text-muted-foreground">

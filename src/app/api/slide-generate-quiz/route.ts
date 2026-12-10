@@ -243,7 +243,7 @@ export async function POST(req: NextRequest) {
     const chargeSlideQuiz = Boolean(userId) && !isCurriculumAiCreditsDisabled()
     if (chargeSlideQuiz && userId) {
       const balance = await readUserCreditBalance(userId)
-      if (balance < quizPrice) {
+      if (balance + 1e-9 < quizPrice) {
         return NextResponse.json(
           { error: 'insufficient_credits', code: 'INSUFFICIENT_CREDITS', balance, required: quizPrice },
           { status: 402 }

@@ -105,7 +105,7 @@ function keepGalleryUrls(prev: string[] | undefined, incoming: string[] | undefi
 function slideListSig(slides: CurriculumStudentViewData['slides']): string {
   let out = ''
   for (const s of slides) {
-    out += `${s.title}\n${s.imageUrl ?? ''}\n${s.visualEmbed ?? ''}\n${s.infographic?.imageUrl ?? ''}\n`
+    out += `${s.title}\n${s.imageUrl ?? ''}\n${s.visualEmbed ?? ''}\n${s.infographic?.imageUrl ?? ''}\n${s.assistantImage?.imageUrl ?? ''}\n`
     const blocks = s.blocks
     if (blocks) {
       for (const b of blocks) out += `${b.header ?? ''}|${b.content ?? ''}\n`
@@ -117,6 +117,16 @@ function slideListSig(slides: CurriculumStudentViewData['slides']): string {
     out += '\u0001'
   }
   return out
+}
+
+function sameBoolRecord(a: Record<string, boolean>, b: Record<string, boolean>): boolean {
+  const ka = Object.keys(a)
+  const kb = Object.keys(b)
+  if (ka.length !== kb.length) return false
+  for (const k of ka) {
+    if (a[k] !== b[k]) return false
+  }
+  return true
 }
 
 /** Payload lặp khi mở cửa sổ học sinh không được đổi mảng slide — đổi mảng thì thẻ chữ nháy. */
@@ -309,7 +319,11 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
         if (Object.prototype.hasOwnProperty.call(e, 'curriculumInfographic')) {
           const ci = e.curriculumInfographic
           if (ci && typeof ci === 'object' && typeof (ci as SlideInfographic).imageUrl === 'string') {
-            nextCurriculumInfographic = ci as SlideInfographic
+            const incomingInfo = ci as SlideInfographic
+            nextCurriculumInfographic =
+              prev?.curriculumInfographic && prev.curriculumInfographic.imageUrl === incomingInfo.imageUrl
+                ? prev.curriculumInfographic
+                : incomingInfo
           } else {
             nextCurriculumInfographic = undefined
           }
@@ -322,33 +336,68 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
             }
           }
         }
+        const nextContent = compactedSlides.length > 0 ? '' : (e.content ?? '')
+        const nextTopic = e.topic ?? ''
+        const nextActiveBlockIndex = typeof e.blockIndex === 'number' && Number.isFinite(e.blockIndex)
+          ? Math.max(0, Math.floor(e.blockIndex))
+          : (prev?.activeBlockIndex ?? 0)
+        const nextCurriculumId = typeof e.curriculumId === 'string' ? e.curriculumId : null
+        const nextGradeLevelId = typeof e.gradeLevelId === 'string' && e.gradeLevelId.trim()
+          ? e.gradeLevelId.trim()
+          : (prev?.gradeLevelId ?? null)
+        const nextSlideMode: CurriculumStudentViewData['slideMode'] =
+          e.slideMode === 'personal' || e.slideMode === 'shared' || e.slideMode === 'original' ? e.slideMode : null
+        const nextSlides = prev && sameSlideList(prev.slides, compactedSlides) ? prev.slides : compactedSlides
+        const nextRevealProgress = mergeRevealForward(prev?.answerRevealProgress, wr)
+        const nextTypingEnabled =
+          wte != null && typeof wte === 'object'
+            ? (prev && sameBoolRecord(prev.answerTypingEnabled, wte) ? prev.answerTypingEnabled : { ...wte })
+            : (prev?.answerTypingEnabled ?? {})
+        const nextRightMode = studentCurriculumRightMode ?? prev?.studentCurriculumRightMode
+        const nextGalleryUrls = keepGalleryUrls(prev?.slideGalleryUrls, readSlideGalleryUrls(e.slideGalleryUrls))
+        const nextLeftPane = (() => {
+          if (!Object.prototype.hasOwnProperty.call(e, 'teacherSlideLeftPane')) return prev?.teacherSlideLeftPane
+          const tls = e.teacherSlideLeftPane
+          if (tls === 'infographic' || tls === 'visual' || tls === 'whiteboard') return tls
+          return undefined
+        })()
+        const nextFullSlide = typeof e.fullSlide === 'boolean' ? e.fullSlide : (pendingFullSlideRef.current ?? prev?.fullSlide)
+        if (
+          prev &&
+          prev.content === nextContent &&
+          prev.topic === nextTopic &&
+          prev.currentIndex === incomingIndex &&
+          (prev.activeBlockIndex ?? 0) === nextActiveBlockIndex &&
+          prev.curriculumId === nextCurriculumId &&
+          (prev.gradeLevelId ?? null) === nextGradeLevelId &&
+          prev.slideMode === nextSlideMode &&
+          prev.slides === nextSlides &&
+          prev.answerRevealProgress === nextRevealProgress &&
+          prev.answerTypingEnabled === nextTypingEnabled &&
+          prev.studentCurriculumRightMode === nextRightMode &&
+          prev.curriculumInfographic === nextCurriculumInfographic &&
+          prev.slideGalleryUrls === nextGalleryUrls &&
+          prev.teacherSlideLeftPane === nextLeftPane &&
+          prev.fullSlide === nextFullSlide
+        ) {
+          return prev
+        }
         return {
-          content: compactedSlides.length > 0 ? '' : (e.content ?? ''),
-          topic: e.topic ?? '',
+          content: nextContent,
+          topic: nextTopic,
           currentIndex: incomingIndex,
-          activeBlockIndex: typeof e.blockIndex === 'number' && Number.isFinite(e.blockIndex)
-            ? Math.max(0, Math.floor(e.blockIndex))
-            : (prev?.activeBlockIndex ?? 0),
-          curriculumId: typeof e.curriculumId === 'string' ? e.curriculumId : null,
-          gradeLevelId: typeof e.gradeLevelId === 'string' && e.gradeLevelId.trim()
-            ? e.gradeLevelId.trim()
-            : (prev?.gradeLevelId ?? null),
-          slideMode:
-            e.slideMode === 'personal' || e.slideMode === 'shared' || e.slideMode === 'original' ? e.slideMode : null,
-          slides: prev && sameSlideList(prev.slides, compactedSlides) ? prev.slides : compactedSlides,
-          answerRevealProgress: mergeRevealForward(prev?.answerRevealProgress, wr),
-          answerTypingEnabled:
-            wte != null && typeof wte === 'object' ? { ...wte } : (prev?.answerTypingEnabled ?? {}),
-          studentCurriculumRightMode: studentCurriculumRightMode ?? prev?.studentCurriculumRightMode,
+          activeBlockIndex: nextActiveBlockIndex,
+          curriculumId: nextCurriculumId,
+          gradeLevelId: nextGradeLevelId,
+          slideMode: nextSlideMode,
+          slides: nextSlides,
+          answerRevealProgress: nextRevealProgress,
+          answerTypingEnabled: nextTypingEnabled,
+          studentCurriculumRightMode: nextRightMode,
           curriculumInfographic: nextCurriculumInfographic,
-          slideGalleryUrls: keepGalleryUrls(prev?.slideGalleryUrls, readSlideGalleryUrls(e.slideGalleryUrls)),
-          teacherSlideLeftPane: (() => {
-            if (!Object.prototype.hasOwnProperty.call(e, 'teacherSlideLeftPane')) return prev?.teacherSlideLeftPane
-            const tls = e.teacherSlideLeftPane
-            if (tls === 'infographic' || tls === 'visual' || tls === 'whiteboard') return tls
-            return undefined
-          })(),
-          fullSlide: typeof e.fullSlide === 'boolean' ? e.fullSlide : (pendingFullSlideRef.current ?? prev?.fullSlide),
+          slideGalleryUrls: nextGalleryUrls,
+          teacherSlideLeftPane: nextLeftPane,
+          fullSlide: nextFullSlide,
         }
       })
     }
@@ -455,10 +504,19 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
     }
 
     window.addEventListener('message', handler)
-    window.opener?.postMessage({ type: 'request-curriculum' }, window.location.origin)
+    let askedOpener = false
+    try {
+      if (window.opener && !window.opener.closed) {
+        window.opener.postMessage({ type: 'request-curriculum' }, window.location.origin)
+        askedOpener = true
+      }
+    } catch {
+      askedOpener = false
+    }
 
     const channelName = getPresentationBroadcastChannelName(presentationBroadcastSyncId)
     let channel: BroadcastChannel | null = null
+    let fallbackReqTimer: number | null = null
     if (typeof BroadcastChannel !== 'undefined') {
       channel = new BroadcastChannel(channelName)
       channel.addEventListener('message', (event) => {
@@ -482,10 +540,17 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
         } else if (event.data?.type === 'worksheet-answer-reveal') applyAnswerRevealOnly(event.data)
         else applyCurriculumPayload(event)
       })
-      channel.postMessage({ type: 'request-curriculum' })
+      if (!askedOpener) {
+        channel.postMessage({ type: 'request-curriculum' })
+      } else {
+        fallbackReqTimer = window.setTimeout(() => {
+          if (!dataRef.current) channel?.postMessage({ type: 'request-curriculum' })
+        }, 250)
+      }
     }
 
     return () => {
+      if (fallbackReqTimer != null) window.clearTimeout(fallbackReqTimer)
       window.removeEventListener('message', handler)
       channel?.close()
     }
