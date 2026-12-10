@@ -77,7 +77,7 @@ import {
 } from '@/app/tao-giao-trinh/lib/worksheet-answer-segments'
 import { typingRevealBus } from '@/app/tao-giao-trinh/lib/typing-reveal-bus'
 import { getOrCreatePresentationSyncId, getPresentationBroadcastChannelName } from '../lib/presentation-broadcast'
-import { getStudentSlideWindowConfig, isPathMatchingStudentSlideKind, onlyOneDisplayConnected, placeStudentWindowOnDisplay, shareStudentWindowOnExternalDisplay, warmDisplayPermission, STUDENT_WINDOW_TO_TV, STUDENT_WINDOW_TO_TV_RESULT, studentSlideUrlWithSync, studentTvCommandIsLive } from '../lib/student-slide-window'
+import { getStudentSlideWindowConfig, isPathMatchingStudentSlideKind, onlyOneDisplayConnected, openStudentSlidePopup, openStudentUrlPopup, placeStudentWindowOnDisplay, shareStudentWindowOnExternalDisplay, warmDisplayPermission, STUDENT_WINDOW_NAME_CURRICULUM, STUDENT_WINDOW_TO_TV, STUDENT_WINDOW_TO_TV_RESULT, studentSlideUrlWithSync, studentTvCommandIsLive } from '../lib/student-slide-window'
 import { TEACHER_SLIDE_WINDOW_TARGET_NAME } from '@/lib/tao-giao-trinh/teacher-slide-window'
 import { QuizPopupDialog } from '../components/quiz-popup-dialog'
 import { getCurriculumById, getSlideProposalsForCurriculum, readLessonAssistantImagesAction, resetPersonalToOriginal, saveSlidesToCurriculum, saveUserCustomizedSlides, saveWorksheetContent } from '../actions'
@@ -4848,25 +4848,16 @@ export default function CurriculumViewPage() {
     const { url: baseSlideUrl, windowName } = getStudentSlideWindowConfig(!!worksheetId)
     const urlWithSync = studentSlideUrlWithSync(baseSlideUrl, presentationSyncId)
     const kind = worksheetId ? 'worksheet' : 'curriculum'
-    const sw = typeof screen !== 'undefined' ? screen.availWidth || 1920 : 1920
-    const sh = typeof screen !== 'undefined' ? screen.availHeight || 1080 : 1080
-    const features = `width=${sw},height=${sh},left=0,top=0,scrollbars=no,resizable=yes`
-    let targetWin: Window | null = studentViewWindowRef.current
-    if (!targetWin || targetWin.closed) targetWin = window.open('', windowName)
-    if (targetWin && !targetWin.closed) {
-      try {
-        const path = targetWin.location.pathname || ''
-        const syncOk = new URLSearchParams(targetWin.location.search || '').get('sync') === presentationSyncId
-        if (isPathMatchingStudentSlideKind(path, kind) && syncOk) targetWin.focus()
-        else targetWin.location.href = urlWithSync
-      } catch {
-        targetWin = window.open(urlWithSync, windowName, features)
-      }
-    } else {
-      targetWin = window.open(urlWithSync, windowName, features)
-    }
+    const { win: targetWin } = openStudentSlidePopup({
+      existing: studentViewWindowRef.current,
+      urlWithSync,
+      windowName,
+      kind,
+      syncId: presentationSyncId,
+    })
     if (targetWin) {
       studentViewWindowRef.current = targetWin
+      setStudentViewOpened(true)
       try { targetWin.focus() } catch { /* ignore */ }
       const focusRetry = () => { try { targetWin?.focus() } catch { /* ignore */ } }
       setTimeout(focusRetry, 50)
@@ -4934,25 +4925,16 @@ export default function CurriculumViewPage() {
     setInfographicFullscreenOpen(true)
     const { url: baseSlideUrl, windowName } = getStudentSlideWindowConfig(false)
     const urlWithSync = studentSlideUrlWithSync(baseSlideUrl, presentationSyncId)
-    const sw = typeof screen !== 'undefined' ? screen.availWidth || 1920 : 1920
-    const sh = typeof screen !== 'undefined' ? screen.availHeight || 1080 : 1080
-    const features = `width=${sw},height=${sh},left=0,top=0,scrollbars=no,resizable=yes`
-    let targetWin: Window | null = studentViewWindowRef.current
-    if (!targetWin || targetWin.closed) targetWin = window.open('', windowName)
-    if (targetWin && !targetWin.closed) {
-      try {
-        const path = targetWin.location.pathname || ''
-        const syncOk = new URLSearchParams(targetWin.location.search || '').get('sync') === presentationSyncId
-        if (isPathMatchingStudentSlideKind(path, 'curriculum') && syncOk) targetWin.focus()
-        else targetWin.location.href = urlWithSync
-      } catch {
-        targetWin = window.open(urlWithSync, windowName, features)
-      }
-    } else {
-      targetWin = window.open(urlWithSync, windowName, features)
-    }
+    const { win: targetWin } = openStudentSlidePopup({
+      existing: studentViewWindowRef.current,
+      urlWithSync,
+      windowName,
+      kind: 'curriculum',
+      syncId: presentationSyncId,
+    })
     if (targetWin) {
       studentViewWindowRef.current = targetWin
+      setStudentViewOpened(true)
       try { targetWin.focus() } catch { /* ignore */ }
       const focusRetry = () => { try { targetWin?.focus() } catch { /* ignore */ } }
       setTimeout(focusRetry, 50)
@@ -6259,10 +6241,10 @@ export default function CurriculumViewPage() {
     studentViewWindowRef.current = w
     setStudentViewOpened(true)
     try { w.focus() } catch { /* ignore */ }
+    void placeStudentWindowOnDisplay(w).catch(() => {})
     try {
       w.postMessage({ type: 'request-projector-mode' }, window.location.origin)
     } catch { /* ignore */ }
-    void placeStudentWindowOnDisplay(w).catch(() => {})
   }, [])
 
   const flushPendingProjector = useCallback((w: Window | null) => {
@@ -6276,21 +6258,16 @@ export default function CurriculumViewPage() {
   const openStudentViewNow = useCallback(() => {
     if (typeof window === 'undefined') return null
     warmDisplayPermission()
-    const sw = typeof screen !== 'undefined' ? screen.availWidth || 1920 : 1920
-    const sh = typeof screen !== 'undefined' ? screen.availHeight || 1080 : 1080
-    const features = `width=${sw},height=${sh},left=0,top=0,scrollbars=no,resizable=yes`
     const { url: baseSlideUrl, windowName } = getStudentSlideWindowConfig(!!worksheetId)
     const urlWithSync = studentSlideUrlWithSync(baseSlideUrl, presentationSyncId)
     const kind = worksheetId ? 'worksheet' : 'curriculum'
-    let targetWin: Window | null = null
-    try {
-      targetWin = window.open('', windowName)
-    } catch {
-      targetWin = null
-    }
-    if (!targetWin || targetWin.closed) {
-      targetWin = window.open(urlWithSync, windowName, features)
-    }
+    const { win: targetWin, navigated } = openStudentSlidePopup({
+      existing: studentViewWindowRef.current,
+      urlWithSync,
+      windowName,
+      kind,
+      syncId: presentationSyncId,
+    })
     if (!targetWin) {
       setStudentViewOpened(false)
       setStudentViewerReady(false)
@@ -6305,20 +6282,6 @@ export default function CurriculumViewPage() {
     }
     studentViewWindowRef.current = targetWin
     setStudentViewOpened(true)
-
-    // Cùng phương thức với chiều Học sinh -> Giáo viên:
-    // dùng named window trước, nếu sai URL thì điều hướng một lần.
-    let navigated = false
-    try {
-      const path = targetWin.location.pathname || ''
-      const syncOk = new URLSearchParams(targetWin.location.search || '').get('sync') === presentationSyncId
-      if (!isPathMatchingStudentSlideKind(path, kind) || !syncOk) {
-        targetWin.location.href = urlWithSync
-        navigated = true
-      }
-    } catch {
-      /* ignore access errors */
-    }
 
     try {
       targetWin.focus()
@@ -6391,7 +6354,7 @@ export default function CurriculumViewPage() {
     const placed = await shareStudentWindowOnExternalDisplay(target)
     if (placed === 'shared') {
       try { target.focus() } catch { /* ignore */ }
-      try { target.postMessage({ type: 'request-projector-mode' }, window.location.origin) } catch { /* ignore */ }
+      try { target.postMessage({ type: 'request-projector-mode', action: 'enter' }, window.location.origin) } catch { /* ignore */ }
     }
     if (!opts?.silent) setStudentDisplayShare(placed)
     return placed
@@ -6554,13 +6517,7 @@ export default function CurriculumViewPage() {
 
   const viewOpenedStudentView = useCallback(() => {
     if (typeof window === 'undefined') return
-    const { windowName } = getStudentSlideWindowConfig(!!worksheetId)
-    let targetWin: Window | null = null
-    try {
-      targetWin = window.open('', windowName)
-    } catch {
-      targetWin = studentViewWindowRef.current
-    }
+    const targetWin = studentViewWindowRef.current
     if (!targetWin || targetWin.closed) {
       studentViewWindowRef.current = null
       setStudentViewOpened(false)
@@ -6582,7 +6539,7 @@ export default function CurriculumViewPage() {
         description: tr('Trình duyệt chưa cho phép focus ngay. Bạn có thể chọn cửa sổ trên taskbar.', 'Browser did not allow immediate focus. You can select it from taskbar.', '浏览器暂未允许立即聚焦。可在任务栏选择该窗口。', 'ブラウザが即時フォーカスを許可しませんでした。タスクバーから選択できます。', '브라우저가 즉시 포커스를 허용하지 않았습니다. 작업 표시줄에서 선택하세요.'),
       })
     }
-  }, [toast, tr, worksheetId])
+  }, [toast, tr])
 
   const updateCurrentSlideVisualInput = useCallback((key: 'visualInput1' | 'visualInput2' | 'visualInput3' | 'visualInput4', value: string) => {
     visualManualEditedRef.current[currentIndex] = true
@@ -8178,7 +8135,7 @@ export default function CurriculumViewPage() {
           existing.location.href = href
           try { existing.focus() } catch { /* ignore */ }
         } else {
-          const opened = window.open(href, 'xem-slide')
+          const opened = openStudentUrlPopup(href, STUDENT_WINDOW_NAME_CURRICULUM)
           if (opened) studentViewWindowRef.current = opened
         }
       }

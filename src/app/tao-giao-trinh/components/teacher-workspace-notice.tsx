@@ -95,13 +95,21 @@ export function StudentDisplayShareDialog({
           )
   const detail = result === 'no-display'
     ? tr(
-      'Máy tính chỉ thấy một màn hình. Hãy cắm cáp HDMI, DisplayPort hoặc máy chiếu, rồi chọn Mở rộng màn hình. Nhân bản không hiện thành màn hình thứ hai.',
-      'This computer sees only one screen. Plug in HDMI, DisplayPort, or a projector, then choose Extend. Duplicate does not appear as a second screen.',
-      '这台电脑只看到一个屏幕。请接上 HDMI、DisplayPort 或投影仪，然后选择扩展。复制不会显示为第二块屏幕。',
-      'このパソコンは画面を1つだけ認識しています。HDMI、DisplayPort、またはプロジェクターを接続し、拡張を選んでください。複製は2台目の画面になりません。',
-      '이 컴퓨터는 화면을 하나만 인식합니다. HDMI, DisplayPort 또는 프로젝터를 연결한 뒤 확장을 선택하세요. 복제는 두 번째 화면으로 보이지 않습니다.'
+      'Máy tính chỉ thấy một màn hình. Sau khi cắm cáp HDMI / nối tivi, hãy bấm Windows + P → chọn Mở rộng (Extend) (trên Mac: Cài đặt Màn hình → Mở rộng). Chế độ Nhân bản (Duplicate) sẽ chiếu y hệt màn laptop nên không tách riêng cửa sổ học sinh được.',
+      'This computer sees only one screen. After plugging in HDMI or connecting the TV, press Windows + P and choose Extend (Mac: Display Settings → Extended Display). Duplicate mirrors the laptop and cannot show the student window separately.',
+      '这台电脑只看到一个屏幕。接上 HDMI 或连接电视后，请按 Windows + P 选择“扩展 (Extend)”（Mac：显示器设置 → 扩展显示）。复制模式会镜像笔记本屏幕，无法单独投送学生窗口。',
+      'このパソコンは画面を1つだけ認識しています。HDMIやテレビを接続後、Windows + P を押して「拡張 (Extend)」を選んでください（Mac：ディスプレイ設定 → 拡張）。複製モードでは生徒画面だけを分けられません。',
+      '이 컴퓨터는 화면을 하나만 인식합니다. HDMI나 TV 연결 후 Windows + P를 눌러 확장(Extend)을 선택하세요(Mac: 디스플레이 설정 → 확장). 복제 모드에서는 학생 창만 따로 띄울 수 없습니다.'
     )
-    : null
+    : result === 'failed'
+      ? tr(
+        'Hãy cho phép trình duyệt quyền "Quản lý cửa sổ / Xem thông tin màn hình" rồi bấm lại. Hoặc kéo cửa sổ học sinh sang màn hình tivi rồi bấm F11.',
+        'Allow the browser "Window Management" permission and try again, or drag the student popup window onto the TV screen and press F11.',
+        '请允许浏览器的“窗口管理”权限后重试，或直接把学生弹出窗口拖到电视屏幕上再按 F11。',
+        'ブラウザの「ウィンドウ管理」権限を許可してもう一度押すか、生徒ウィンドウをテレビ画面へドラッグして F11 を押してください。',
+        '브라우저의 "창 관리" 권한을 허용한 뒤 다시 누르거나, 학생 팝업 창을 TV 화면으로 끌어다 놓고 F11을 누르세요.'
+      )
+      : null
   return (
     <Dialog open={result !== null} onOpenChange={(next) => { if (!next) onClose() }}>
       <DialogContent

@@ -52,7 +52,7 @@ import {
   visualImageIsCurriculumInfographic,
 } from '../lib/default-visual-image'
 import { getOrCreatePresentationSyncId, getPresentationBroadcastChannelName, LEGACY_PRESENTATION_BROADCAST_CHANNEL } from '../lib/presentation-broadcast'
-import { getStudentSlideWindowConfig, isPathMatchingStudentSlideKind, onlyOneDisplayConnected, placeStudentWindowOnDisplay, shareStudentWindowOnExternalDisplay, studentSlideUrlWithSync, warmDisplayPermission, STUDENT_WINDOW_NAME_CURRICULUM, STUDENT_WINDOW_NAME_WORKSHEET } from '../lib/student-slide-window'
+import { getStudentSlideWindowConfig, onlyOneDisplayConnected, openStudentSlidePopup, placeStudentWindowOnDisplay, shareStudentWindowOnExternalDisplay, studentSlideUrlWithSync, warmDisplayPermission, STUDENT_WINDOW_NAME_CURRICULUM, STUDENT_WINDOW_NAME_WORKSHEET } from '../lib/student-slide-window'
 import { TEACHER_SLIDE_WINDOW_TARGET_NAME } from '@/lib/tao-giao-trinh/teacher-slide-window'
 import { detectAppleSlideDevice, useAppleSlideShell } from '../lib/apple-slide-shell'
 import { TeacherWhiteboardCanvas, applyRemoteWhiteboard, emptyWhiteboardState } from './teacher-whiteboard-canvas'
@@ -337,10 +337,10 @@ function ProjectorRemoteButton({
       return
     }
     try { w.focus() } catch { /* ignore */ }
+    void placeStudentWindowOnDisplay(w).catch(() => {})
     try {
       w.postMessage({ type: 'request-projector-mode' }, window.location.origin)
     } catch { /* ignore */ }
-    void placeStudentWindowOnDisplay(w).catch(() => {})
   }, [getStudentWindow, t])
   return (
     <button
@@ -2965,14 +2965,16 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
 
   const openStudentView = useCallback(() => {
     if (typeof window === 'undefined' || !isWorksheetTeacher || slides.length === 0) return
-    const sw = typeof screen !== 'undefined' ? screen.availWidth || 1920 : 1920
-    const sh = typeof screen !== 'undefined' ? screen.availHeight || 1080 : 1080
-    const features = `width=${sw},height=${sh},left=0,top=0,scrollbars=no,resizable=yes`
+    warmDisplayPermission()
     const { url: baseSlideUrl, windowName } = getStudentSlideWindowConfig(true)
     const urlWithSync = studentSlideUrlWithSync(baseSlideUrl, worksheetTabSyncId)
-    let targetWin: Window | null = null
-    try { targetWin = window.open('', windowName) } catch { targetWin = null }
-    if (!targetWin || targetWin.closed) targetWin = window.open(urlWithSync, windowName, features)
+    const { win: targetWin } = openStudentSlidePopup({
+      existing: studentViewWindowRef.current,
+      urlWithSync,
+      windowName,
+      kind: 'worksheet',
+      syncId: worksheetTabSyncId,
+    })
     if (!targetWin) {
       toast({ title: tr('Không mở được giao diện học sinh', 'Cannot open student view', '无法打开学生界面', '生徒画面を開けません', '학생 화면을 열 수 없습니다'), description: tr('Trình duyệt đã chặn popup.', 'Popup was blocked.', '浏览器阻止了弹窗。', 'ポップアップがブロックされました。', '팝업이 차단되었습니다.'), variant: 'destructive' })
       return
@@ -2981,11 +2983,6 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
     // New/recovered student window should receive a fresh full payload immediately.
     lastCurriculumPayloadDigestRef.current = ''
     lastCurriculumPayloadSentAtRef.current = 0
-    try {
-      const path = targetWin.location?.pathname || ''
-      const syncOk = new URLSearchParams(targetWin.location.search || '').get('sync') === worksheetTabSyncId
-      if (!isPathMatchingStudentSlideKind(path, 'worksheet') || !syncOk) targetWin.location.href = urlWithSync
-    } catch { /* ignore */ }
     try { targetWin.focus() } catch { /* ignore */ }
     const sendState = () => {
       try {
@@ -3337,9 +3334,12 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
             document.fullscreenElement ??
             (document as Document & { webkitFullscreenElement?: Element | null }).webkitFullscreenElement ??
             null
+          const enterOnly = e.data?.action === 'enter'
           if (fsEl) {
-            const exitFs = (document.exitFullscreen ?? (document as Document & { webkitExitFullscreen?: () => Promise<void> }).webkitExitFullscreen)?.bind(document)
-            try { void exitFs?.()?.catch(() => {}) } catch { /* ignore */ }
+            if (!enterOnly) {
+              const exitFs = (document.exitFullscreen ?? (document as Document & { webkitExitFullscreen?: () => Promise<void> }).webkitExitFullscreen)?.bind(document)
+              try { void exitFs?.()?.catch(() => {}) } catch { /* ignore */ }
+            }
             setProjectorPromptVisible(false)
           } else if (detectAppleSlideDevice() === 'ios') {
             setProjectorPromptVisible(false)
