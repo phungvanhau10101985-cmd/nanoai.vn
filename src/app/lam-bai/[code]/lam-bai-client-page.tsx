@@ -18,6 +18,7 @@ import { Toaster } from '@/components/ui/toaster'
 import type { Dictionary } from '@/lib/i18n/dictionaries'
 import { computeExamScoresOn100And10 } from '@/lib/exam-feedback'
 import { ImageRegionPicker } from '@/components/media/image-region-picker'
+import { InPageCameraModal } from '@/components/media/in-page-camera-modal'
 import { HomeworkConsultButton } from '@/components/student-study/homework-consult-button'
 import { compressEssayImageForUpload } from '@/lib/exam-essay-client-image'
 import { EXAM_ESSAY_IMAGE_RETENTION_DAYS, formatExamEssayImageExpireAtForUi } from '@/lib/exam-essay-config'
@@ -25,8 +26,10 @@ import { SITE_HEADER_BACK_SLOT_ID } from '@/components/layout/site-header-back-s
 import { cn } from '@/lib/utils'
 import {
   EXAM_HEARTBEAT_INTERVAL_MS,
-  EXAM_HIDDEN_GRACE_MS,
+  EXAM_MEDIA_PICKER_GRACE_MS,
+  EXAM_MEDIA_PICKER_RETURN_SETTLE_MS,
   parseExamAutoSubmitReason,
+  resolveExamHiddenSubmitDelayMs,
   type ExamAutoSubmitReason,
 } from '@/lib/exam-session/exam-presence'
 import {
@@ -42,6 +45,26 @@ import {
 
 const EXAM_ESSAY_MAX_IMAGES = 10
 const ALLOWED_ESSAY_IMAGE_MIME = new Set(['image/jpeg', 'image/png', 'image/webp'])
+
+function normalizeEssayImageFile(file: File): File | null {
+  const mime = (file.type || '').toLowerCase()
+  if (ALLOWED_ESSAY_IMAGE_MIME.has(mime)) return file
+  if (mime === 'image/jpg') {
+    return new File([file], file.name || 'essay.jpg', {
+      type: 'image/jpeg',
+      lastModified: file.lastModified || Date.now(),
+    })
+  }
+  if (!mime && /\.(jpe?g|png|webp)$/i.test(file.name || '')) {
+    const ext = (file.name.match(/\.(jpe?g|png|webp)$/i)?.[1] ?? 'jpg').toLowerCase()
+    const inferred = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg'
+    return new File([file], file.name, {
+      type: inferred,
+      lastModified: file.lastModified || Date.now(),
+    })
+  }
+  return null
+}
 
 type Question = {
   id: string
@@ -558,6 +581,13 @@ export default function LamBaiClientPage({
   const essayImageUrlsRef = useRef<Record<string, string[]>>({})
   const [essayUploadingId, setEssayUploadingId] = useState<string | null>(null)
   const [essayCrop, setEssayCrop] = useState<{ questionId: string; files: File[]; index: number } | null>(null)
+  const [cameraQuestionId, setCameraQuestionId] = useState<string | null>(null)
+  const cameraInputRefs = useRef<Record<string, HTMLInputElement | null>>({})
+  const essayMediaPickerActiveRef = useRef(false)
+  const essayMediaPickerUntilRef = useRef(0)
+  const essayMediaPickerSettleTimerRef = useRef<number | null>(null)
+  const flushDraftRef = useRef<() => void>(() => {})
+  const sendHeartbeatRef = useRef<(opts?: { mediaPicker?: boolean; keepalive?: boolean }) => void>(() => {})
   const [studentName, setStudentName] = useState('')
   const [studentDob, setStudentDob] = useState('')
   const [dobDay, setDobDay] = useState('')
@@ -1026,7 +1056,8 @@ export default function LamBaiClientPage({
 
   const uploadEssayImage = useCallback(
     async (questionId: string, file: File): Promise<boolean> => {
-      if (!ALLOWED_ESSAY_IMAGE_MIME.has(file.type)) {
+      const normalizedFile = normalizeEssayImageFile(file)
+      if (!normalizedFile) {
         toast({ variant: 'destructive', description: t.examEssayUploadFailed })
         return false
       }
@@ -1041,7 +1072,7 @@ export default function LamBaiClientPage({
       }
       setEssayUploadingId(questionId)
       try {
-        const toSend = await compressEssayImageForUpload(file)
+        const toSend = await compressEssayImageForUpload(normalizedFile)
         if (!ALLOWED_ESSAY_IMAGE_MIME.has(toSend.type)) {
           toast({ variant: 'destructive', description: t.examEssayUploadFailed })
           return false
@@ -1076,10 +1107,44 @@ export default function LamBaiClientPage({
     [code, layoutToken, t, toast]
   )
 
-  const handleEssayFilesSelected = useCallback(
-    (questionId: string, fileList: FileList | null) => {
-      if (!fileList?.length || essayCrop) return
-      const files = Array.from(fileList).filter((f) => ALLOWED_ESSAY_IMAGE_MIME.has(f.type))
+  const beginEssayMediaPicker = useCallback(() => {
+    if (typeof window === 'undefined') return
+    if (essayMediaPickerSettleTimerRef.current != null) {
+      window.clearTimeout(essayMediaPickerSettleTimerRef.current)
+      essayMediaPickerSettleTimerRef.current = null
+    }
+    const nowMs = Date.now()
+    const alreadyFresh =
+      essayMediaPickerActiveRef.current && nowMs < essayMediaPickerUntilRef.current - 5_000
+    essayMediaPickerActiveRef.current = true
+    essayMediaPickerUntilRef.current = nowMs + EXAM_MEDIA_PICKER_GRACE_MS
+    if (!alreadyFresh) {
+      flushDraftRef.current()
+      sendHeartbeatRef.current({ mediaPicker: true, keepalive: true })
+    }
+  }, [])
+
+  const scheduleEndEssayMediaPicker = useCallback((delayMs = EXAM_MEDIA_PICKER_RETURN_SETTLE_MS) => {
+    if (typeof window === 'undefined') return
+    if (essayMediaPickerSettleTimerRef.current != null) {
+      window.clearTimeout(essayMediaPickerSettleTimerRef.current)
+      essayMediaPickerSettleTimerRef.current = null
+    }
+    essayMediaPickerSettleTimerRef.current = window.setTimeout(() => {
+      essayMediaPickerSettleTimerRef.current = null
+      if (document.visibilityState !== 'visible') return
+      essayMediaPickerActiveRef.current = false
+      essayMediaPickerUntilRef.current = 0
+      sendHeartbeatRef.current()
+    }, delayMs)
+  }, [])
+
+  const handleEssayFilesArray = useCallback(
+    (questionId: string, rawFiles: File[]) => {
+      if (!rawFiles.length || essayCrop) return
+      const files = rawFiles
+        .map((f) => normalizeEssayImageFile(f))
+        .filter((f): f is File => f !== null)
       if (files.length === 0) {
         toast({ variant: 'destructive', description: t.examEssayUploadFailed })
         return
@@ -1093,6 +1158,14 @@ export default function LamBaiClientPage({
       setEssayCrop({ questionId, files: picked, index: 0 })
     },
     [essayCrop, t, toast]
+  )
+
+  const handleEssayFilesSelected = useCallback(
+    (questionId: string, fileList: FileList | null) => {
+      if (!fileList?.length) return
+      handleEssayFilesArray(questionId, Array.from(fileList))
+    },
+    [handleEssayFilesArray]
   )
 
   const acceptEssayCrop = useCallback(
@@ -1225,6 +1298,37 @@ export default function LamBaiClientPage({
         }),
       }).catch(() => {})
     }
+    flushDraftRef.current = flushDraft
+    const beat = (opts?: { mediaPicker?: boolean; keepalive?: boolean }) => {
+      if (resultRef.current || examRef.current?.practiceHomework) return
+      if (!opts?.mediaPicker && document.visibilityState === 'hidden') return
+      const token = layoutTokenRef.current
+      if (!token) return
+      void fetch(`/api/exam-session/${encodeURIComponent(code)}/heartbeat`, {
+        method: 'POST',
+        keepalive: Boolean(opts?.keepalive),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          layoutToken: token,
+          ...(opts?.mediaPicker ? { mediaPicker: true } : {}),
+        }),
+      })
+        .then(async (res) => {
+          const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
+          if (data.alreadySubmitted === true) applyAlreadySubmittedPayload(data, false)
+        })
+        .catch(() => {})
+    }
+    sendHeartbeatRef.current = beat
+
+    // Bài tập về nhà không khóa rời trang / tự nộp khi ẩn tab.
+    if (exam.practiceHomework) {
+      return () => {
+        flushDraftRef.current = () => {}
+        sendHeartbeatRef.current = () => {}
+      }
+    }
+
     const submitHidden = () => {
       if (resultRef.current) return
       if (document.visibilityState === 'visible') return
@@ -1239,16 +1343,39 @@ export default function LamBaiClientPage({
     }
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {
+        if (essayMediaPickerSettleTimerRef.current != null) {
+          window.clearTimeout(essayMediaPickerSettleTimerRef.current)
+          essayMediaPickerSettleTimerRef.current = null
+        }
         flushDraft()
         clearHideTimer()
-        hideTimer = window.setTimeout(submitHidden, EXAM_HIDDEN_GRACE_MS)
+        const delayMs = resolveExamHiddenSubmitDelayMs({
+          pickerActive: essayMediaPickerActiveRef.current,
+          pickerUntilMs: essayMediaPickerUntilRef.current,
+          nowMs: Date.now(),
+        })
+        hideTimer = window.setTimeout(submitHidden, delayMs)
         return
       }
       clearHideTimer()
+      if (essayMediaPickerActiveRef.current) {
+        scheduleEndEssayMediaPicker(EXAM_MEDIA_PICKER_RETURN_SETTLE_MS)
+      } else {
+        beat()
+      }
+    }
+    const onWindowFocus = () => {
+      if (essayMediaPickerActiveRef.current && document.visibilityState === 'visible') {
+        scheduleEndEssayMediaPicker(EXAM_MEDIA_PICKER_RETURN_SETTLE_MS)
+      }
     }
     const onPageHide = (event: PageTransitionEvent) => {
       if (event.persisted || resultRef.current) return
       flushDraft()
+      // Đang mở hộp chọn ảnh / camera hệ thống để chụp bài tự luận: không gửi beacon nộp bài sớm.
+      if (essayMediaPickerActiveRef.current && Date.now() < essayMediaPickerUntilRef.current) {
+        return
+      }
       const token = layoutTokenRef.current
       const current = examRef.current
       if (!token || !current) return
@@ -1277,36 +1404,29 @@ export default function LamBaiClientPage({
       )
       navigator.sendBeacon(`/api/exam-session/${encodeURIComponent(code)}/submit`, blob)
     }
-    const beat = () => {
-      if (document.visibilityState === 'hidden' || resultRef.current) return
-      const token = layoutTokenRef.current
-      if (!token) return
-      void fetch(`/api/exam-session/${encodeURIComponent(code)}/heartbeat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ layoutToken: token }),
-      })
-        .then(async (res) => {
-          const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
-          if (data.alreadySubmitted === true) applyAlreadySubmittedPayload(data, false)
-        })
-        .catch(() => {})
-    }
-    const beatTimer = window.setInterval(beat, EXAM_HEARTBEAT_INTERVAL_MS)
+    const beatTimer = window.setInterval(() => beat(), EXAM_HEARTBEAT_INTERVAL_MS)
     beat()
     document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('focus', onWindowFocus)
     window.addEventListener('pagehide', onPageHide)
     return () => {
       clearHideTimer()
+      if (essayMediaPickerSettleTimerRef.current != null) {
+        window.clearTimeout(essayMediaPickerSettleTimerRef.current)
+        essayMediaPickerSettleTimerRef.current = null
+      }
       window.clearInterval(beatTimer)
       document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('focus', onWindowFocus)
       window.removeEventListener('pagehide', onPageHide)
+      flushDraftRef.current = () => {}
+      sendHeartbeatRef.current = () => {}
     }
-  }, [examStarted, result, exam, code, applyAlreadySubmittedPayload])
+  }, [examStarted, result, exam, code, applyAlreadySubmittedPayload, scheduleEndEssayMediaPicker])
 
   /** Rời trang bằng link trên site (không pagehide): nộp nháp. Trễ một nhịp để Strict Mode không nộp lúc vừa vào bài. */
   useEffect(() => {
-    if (!examStarted || result || !exam) return
+    if (!examStarted || result || !exam || exam.practiceHomework) return
     const armId = ++leaveBeaconArmRef.current
     return () => {
       window.setTimeout(() => {
@@ -2101,13 +2221,17 @@ export default function LamBaiClientPage({
                             multiple
                             accept="image/jpeg,image/png,image/webp"
                             className="sr-only"
+                            onClick={beginEssayMediaPicker}
                             onChange={(e) => {
                               handleEssayFilesSelected(q.id, e.target.files)
                               e.target.value = ''
+                              scheduleEndEssayMediaPicker(800)
                             }}
                           />
                           <label
                             htmlFor={`essay-gallery-${q.id}`}
+                            onPointerDown={beginEssayMediaPicker}
+                            onClick={beginEssayMediaPicker}
                             className={cn(
                               buttonVariants({ variant: 'outline', size: 'sm' }),
                               'h-9 cursor-pointer inline-flex items-center justify-center',
@@ -2118,21 +2242,31 @@ export default function LamBaiClientPage({
                           >
                             {essayUploadingId === q.id ? t.examEssayUploading : t.examEssayUploadPick}
                           </label>
-                          {/* Chỉ mobile / màn nhỏ: máy ảnh; desktop chỉ "Chọn ảnh" */}
+                          {/* Chỉ mobile / màn nhỏ: mở máy ảnh trực tiếp trong trang (không rời tab thi); có fallback máy ảnh hệ thống */}
                           <div className="inline-flex md:hidden">
                             <input
+                              ref={(el) => {
+                                cameraInputRefs.current[q.id] = el
+                              }}
                               type="file"
                               id={`essay-camera-${q.id}`}
                               accept="image/jpeg,image/png,image/webp"
                               capture="environment"
                               className="sr-only"
+                              onClick={beginEssayMediaPicker}
                               onChange={(e) => {
                                 handleEssayFilesSelected(q.id, e.target.files)
                                 e.target.value = ''
+                                scheduleEndEssayMediaPicker(800)
                               }}
                             />
-                            <label
-                              htmlFor={`essay-camera-${q.id}`}
+                            <button
+                              type="button"
+                              disabled={
+                                essayUploadingId === q.id ||
+                                (essayImageUrls[q.id]?.length ?? 0) >= EXAM_ESSAY_MAX_IMAGES
+                              }
+                              onClick={() => setCameraQuestionId(q.id)}
                               className={cn(
                                 buttonVariants({ variant: 'outline', size: 'sm' }),
                                 'h-9 cursor-pointer inline-flex items-center justify-center gap-1.5',
@@ -2149,7 +2283,7 @@ export default function LamBaiClientPage({
                                   {t.examEssayUploadCamera}
                                 </>
                               )}
-                            </label>
+                            </button>
                           </div>
                         </div>
                       ) : null}
@@ -2202,6 +2336,27 @@ export default function LamBaiClientPage({
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+
+        <InPageCameraModal
+          open={cameraQuestionId != null}
+          title={t.examEssayUploadCamera}
+          hint={t.examEssayPhotoHint}
+          captureLabel={t.examEssayUploadCamera}
+          cancelLabel={t.examEssayCropCancel}
+          onCapture={(file) => {
+            const qid = cameraQuestionId
+            setCameraQuestionId(null)
+            if (qid) handleEssayFilesArray(qid, [file])
+          }}
+          onFallbackNative={() => {
+            const qid = cameraQuestionId
+            setCameraQuestionId(null)
+            if (!qid) return
+            beginEssayMediaPicker()
+            cameraInputRefs.current[qid]?.click()
+          }}
+          onClose={() => setCameraQuestionId(null)}
+        />
 
         <ImageRegionPicker
           file={essayCrop?.files[essayCrop.index] ?? null}

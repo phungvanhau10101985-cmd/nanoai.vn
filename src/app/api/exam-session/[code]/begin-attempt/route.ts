@@ -185,6 +185,7 @@ export async function POST(
     const durationMin = typeof sess.duration_minutes === 'number' ? sess.duration_minutes : 15
 
     async function jsonIfExamSignalLost(row: ExistingAttemptRow): Promise<NextResponse | null> {
+      if (practiceHomework) return null
       const nowMs = Date.now()
       if (!isExamSignalLost(row.last_seen_at, nowMs)) {
         const touched = await touchExamAttemptLastSeenPg(row.id, userId)

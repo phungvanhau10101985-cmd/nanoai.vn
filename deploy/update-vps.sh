@@ -256,6 +256,10 @@ if [[ -n "${OLD_COMMIT}" ]] && [[ "${OLD_COMMIT}" != "${NEW_HEAD}" ]]; then
 fi
 
 echo "[4/15] Stop all apps — không chạy web/188 trong suốt deploy"
+if [[ "$(id -u)" -eq 0 && -f "${APP_DIR}/deploy/apply-nginx-upgrade-page.sh" ]] && command -v nginx >/dev/null 2>&1; then
+  echo "  Đảm bảo trang thông báo 'Đang nâng cấp hệ thống' hoạt động trên Nginx trước khi dừng app..."
+  bash "${APP_DIR}/deploy/apply-nginx-upgrade-page.sh" || echo "  Cảnh báo: không thể cập nhật trang nâng cấp Nginx (tiếp tục deploy)."
+fi
 stop_all_apps_for_deploy
 assert_no_app_listeners
 echo "  NanoAI + 188 sẽ start lại sau build (188 sau health OK)."

@@ -1,5 +1,5 @@
 import { isPgConfigured } from '@/lib/db/pool'
-import { EXAM_SIGNAL_LOST_MS } from '@/lib/exam-session/exam-presence'
+import { EXAM_MEDIA_PICKER_GRACE_MS, EXAM_SIGNAL_LOST_MS } from '@/lib/exam-session/exam-presence'
 import { pgQuery, pgQueryOne } from '@/lib/db/pg-query'
 
 /**
@@ -180,16 +180,25 @@ export async function updateExamAttemptDraftAnswersPg(
   }
 }
 
-/** Gia hạn tín hiệu sống nếu còn trong ngưỡng. `stale` = quá ngưỡng, chưa nộp. */
+/**
+ * Gia hạn tín hiệu sống nếu còn trong ngưỡng. `stale` = quá ngưỡng, chưa nộp.
+ * Khi `extendMs > 0` (học sinh bấm chọn/chụp ảnh bài tự luận), đẩy mốc `last_seen_at` ra tương lai tối đa `EXAM_MEDIA_PICKER_GRACE_MS`;
+ * nhịp heartbeat bình thường (`extendMs = 0`) ngay khi quay lại sẽ kéo `last_seen_at` về `now()`.
+ */
 export async function touchExamAttemptLastSeenPg(
   attemptId: string,
-  userId: string
+  userId: string,
+  opts?: { extendMs?: number }
 ): Promise<'ok' | 'stale' | 'closed' | null> {
   if (!isPgConfigured()) return null
+  const extendMs = Math.max(0, Math.min(EXAM_MEDIA_PICKER_GRACE_MS, Math.trunc(opts?.extendMs ?? 0)))
   try {
     const fresh = await pgQueryOne<{ id: string }>(
       `update public.exam_attempts
-       set last_seen_at = now()
+       set last_seen_at = case
+         when $4::int > 0 then greatest(coalesce(last_seen_at, now()), now() + ($4::int * interval '1 millisecond'))
+         else now()
+       end
        where id = $1::uuid
          and user_id = $2::uuid
          and submitted_at is null
@@ -198,7 +207,7 @@ export async function touchExamAttemptLastSeenPg(
            or last_seen_at >= now() - ($3::int * interval '1 millisecond')
          )
        returning id::text as id`,
-      [attemptId, userId, EXAM_SIGNAL_LOST_MS]
+      [attemptId, userId, EXAM_SIGNAL_LOST_MS, extendMs]
     )
     if (fresh) return 'ok'
     const row = await pgQueryOne<{ submitted_at: unknown }>(

@@ -9,7 +9,11 @@ import {
 import { isPgConfigured } from '@/lib/db/pool'
 import { verifyExamLayoutToken } from '@/lib/exam-layout-token'
 import { CLASS_ENROLLMENT_ERROR_VI } from '@/lib/lop/require-class-enrollment'
-import { isExamSignalLost } from '@/lib/exam-session/exam-presence'
+import {
+  EXAM_MEDIA_PICKER_GRACE_MS,
+  hasEssayQuestionInLayoutSnapshot,
+  isExamSignalLost,
+} from '@/lib/exam-session/exam-presence'
 import {
   fetchAlreadySubmittedPayloadForAttemptPg,
   finalizedAttemptClientJson,
@@ -39,6 +43,7 @@ export async function POST(
     }
     const body = await req.json().catch(() => ({}))
     const layoutToken = String(body?.layoutToken ?? '').trim()
+    const mediaPicker = body?.mediaPicker === true
     if (!layoutToken) {
       return NextResponse.json({ error: 'Thiếu layoutToken.' }, { status: 400, headers: NO_STORE_HEADERS })
     }
@@ -92,6 +97,7 @@ export async function POST(
 
     const serverNowMs = Date.now()
     const title = sessionRow.title.trim()
+    const practiceHomework = Boolean(sessionRow.is_practice_homework)
     if (
       isServerDeadlinePassed(attempt.deadline_at, attempt.started_at, sessionRow.duration_minutes, serverNowMs)
     ) {
@@ -99,7 +105,7 @@ export async function POST(
         sessionId: String(sessionRow.id),
         sessionTitle: title,
         durationMinutes: sessionRow.duration_minutes,
-        practiceHomework: Boolean(sessionRow.is_practice_homework),
+        practiceHomework,
         attemptId: attempt.id,
         layoutSnapshot: attempt.layout_snapshot,
         answers: attempt.answers,
@@ -113,12 +119,16 @@ export async function POST(
       }
     }
 
+    if (practiceHomework) {
+      return NextResponse.json({ ok: true }, { headers: NO_STORE_HEADERS })
+    }
+
     if (isExamSignalLost(attempt.last_seen_at, serverNowMs)) {
       const lost = await tryFinalizeSignalLostExamAttemptPg({
         sessionId: String(sessionRow.id),
         sessionTitle: title,
         durationMinutes: sessionRow.duration_minutes,
-        practiceHomework: Boolean(sessionRow.is_practice_homework),
+        practiceHomework,
         attemptId: attempt.id,
         layoutSnapshot: attempt.layout_snapshot,
         answers: attempt.answers,
@@ -133,7 +143,7 @@ export async function POST(
       }
       const saved = await fetchAlreadySubmittedPayloadForAttemptPg(
         attempt.id,
-        Boolean(sessionRow.is_practice_homework),
+        practiceHomework,
         title,
         sessionRow.duration_minutes
       )
@@ -146,7 +156,11 @@ export async function POST(
       )
     }
 
-    const touched = await touchExamAttemptLastSeenPg(attempt.id, user.id)
+    const extendMs =
+      mediaPicker && hasEssayQuestionInLayoutSnapshot(attempt.layout_snapshot)
+        ? EXAM_MEDIA_PICKER_GRACE_MS
+        : 0
+    const touched = await touchExamAttemptLastSeenPg(attempt.id, user.id, { extendMs })
     if (touched === 'stale' || touched === 'closed') {
       const lost =
         touched === 'stale'

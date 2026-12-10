@@ -5,6 +5,7 @@ import { hasCompleteClassMemberProfileForExamPg } from '@/lib/db/classes-pg'
 import {
   fetchExamAttemptOpenForDraftPg,
   fetchExamSessionActiveForStudentFlowPg,
+  touchExamAttemptLastSeenPg,
 } from '@/lib/db/exam-session-pg'
 import { isPgConfigured } from '@/lib/db/pool'
 import { verifyExamLayoutToken } from '@/lib/exam-layout-token'
@@ -117,6 +118,9 @@ export async function POST(
         contentType: mime,
         upsert: false,
       })
+      if (attemptState !== 'missing' && !sessionRow.is_practice_homework) {
+        await touchExamAttemptLastSeenPg(attemptState.id, user.id)
+      }
       return NextResponse.json({ url: publicUrl })
     } catch (upErr: unknown) {
       const msg = upErr instanceof Error ? upErr.message : String(upErr)

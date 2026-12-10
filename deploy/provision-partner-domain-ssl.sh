@@ -50,6 +50,7 @@ else
   cat > "${HTTP_ONLY}" <<'NGINXEOF'
 server {
     include /etc/nginx/snippets/nanoai-abuse-status.inc;
+    include /etc/nginx/snippets/nanoai-upgrade-page.inc;
     listen 80;
     listen [::]:80;
     server_name HOST_PLACEHOLDER;

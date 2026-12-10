@@ -230,7 +230,7 @@ export async function GET(
           )
         }
 
-        if (isExamSignalLost(attemptRow.last_seen_at, serverNowMs)) {
+        if (!practiceHomework && isExamSignalLost(attemptRow.last_seen_at, serverNowMs)) {
           const lost = await tryFinalizeSignalLostExamAttemptPg({
             sessionId: String(session.id),
             sessionTitle: resolvedSessionTitle,
@@ -269,7 +269,7 @@ export async function GET(
           )
         }
 
-        {
+        if (!practiceHomework) {
           const touched = await touchExamAttemptLastSeenPg(String(attemptRow.id), user.id)
           if (touched === 'stale' || touched === 'closed') {
             const lost =
