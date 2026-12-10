@@ -1,4 +1,5 @@
 import { canonicalGradeLevelId, teachClassesMatchingGrade } from '@/app/tao-giao-trinh/lib/curriculum-subjects'
+import { canonicalSubjectId, equivalentSubjectIds } from '@/lib/lop/class-subject'
 import { pgQuery, pgQueryOne } from '@/lib/db/pg-query'
 import { isPgConfigured } from '@/lib/db/pool'
 
@@ -29,7 +30,8 @@ export async function listTeachClassesForSubjectPg(
   if (!isPgConfigured()) return []
   const subject = subjectId.trim()
   const grade = canonicalGradeLevelId(gradeLevelId)
-  if (!subject || !grade) return []
+  const subjectIds = equivalentSubjectIds(subject)
+  if (subjectIds.length === 0 || !grade) return []
   const rows = await pgQuery<{
     class_id: string
     class_name: string | null
@@ -48,7 +50,7 @@ export async function listTeachClassesForSubjectPg(
      join public.classes c on c.id = cs.class_id
      left join public.schools sch on sch.id = c.school_id
      where cs.teacher_id = $1::uuid
-       and cs.subject_id = $2
+       and cs.subject_id = any($2::text[])
        and c.dissolved_at is null
        and (
          coalesce(c.class_kind, 'school') <> 'tutoring'
@@ -59,7 +61,7 @@ export async function listTeachClassesForSubjectPg(
          )
        )
      order by c.name asc`,
-    [teacherId, subject]
+    [teacherId, subjectIds]
   )
   const mapped = rows.map((row) => ({
     classId: row.class_id,
@@ -98,7 +100,7 @@ export async function attachTaughtLessonPg(opts: {
     `select subject_id, grade_level_id from public.worksheet_curricula where id = $1::uuid limit 1`,
     [opts.curriculumId]
   )
-  if (!curriculum || String(curriculum.subject_id ?? '') !== subjectId) {
+  if (!curriculum || canonicalSubjectId(String(curriculum.subject_id ?? '')) !== canonicalSubjectId(subjectId)) {
     return { ok: false, error: 'subject_mismatch' }
   }
   const classGrade = await pgQueryOne<{ grade_level_id: string | null }>(

@@ -167,6 +167,17 @@ export function canonicalGradeLevelId(id: string): string {
   return key
 }
 
+/** Danh sách mã khối tương đương (gồm cả mã gộp cũ nếu có) để tra cứu giáo trình/lớp. */
+export function equivalentGradeLevelIds(id: string): string[] {
+  const key = id.trim()
+  if (!key) return []
+  const canonical = canonicalGradeLevelId(key)
+  if (canonical === 'lop-1') return ['lop-1', 'tieu-hoc']
+  if (canonical === 'lop-6') return ['lop-6', 'thcs']
+  if (canonical === 'lop-12') return ['lop-12', 'thpt']
+  return [canonical]
+}
+
 /** Lớp đưa vào hộp ghép khi mở slide: cùng một khối với giáo trình. Khối trống hoặc không khớp thì danh sách rỗng. */
 export function teachClassesMatchingGrade<T extends { gradeLevelId?: string | null }>(
   rows: readonly T[],

@@ -1,7 +1,9 @@
 import { randomUUID } from 'crypto'
 import { CURRICULUM_ORIGINAL_BODY_SQL } from '@/app/tao-giao-trinh/lib/curriculum-original-body'
+import { equivalentGradeLevelIds } from '@/app/tao-giao-trinh/lib/curriculum-subjects'
 import { normalizeTopicForSearch } from '@/app/tao-giao-trinh/lib/topic-normalize'
 import { curriculumBuyerSourceForStorage } from '@/lib/curriculum/curriculum-buyer-source'
+import { equivalentSubjectIds } from '@/lib/lop/class-subject'
 import { normalizeCurriculumApiCostId } from '@/lib/track-ai-usage'
 import { getPgPool, isPgConfigured } from '@/lib/db/pool'
 import { pgQuery, pgQueryOne } from '@/lib/db/pg-query'
@@ -737,6 +739,18 @@ const CURRICULUM_LIST_SELECT = `id::text,
   lesson_duration_minutes,
   created_at::timestamptz::text as created_at`
 
+const CURRICULUM_LIST_SELECT_C = `c.id::text as id,
+  c.topic,
+  c.subject_id,
+  c.grade_level_id,
+  c.textbook_set_id,
+  c.textbook_volume,
+  c.lesson_number::float as lesson_number,
+  c.lesson_type_id,
+  c.num_lessons,
+  c.lesson_duration_minutes,
+  c.created_at::timestamptz::text as created_at`
+
 export async function fetchWorksheetCurriculumRowByIdPg(id: string): Promise<Record<string, unknown> | null> {
   if (!isPgConfigured()) return null
   try {
@@ -776,20 +790,22 @@ export async function listOwnCurriculaPg(opts: {
   limit: number
 }): Promise<Record<string, unknown>[]> {
   if (!isPgConfigured()) return []
+  const subjectIds = opts.subjectId?.trim() ? equivalentSubjectIds(opts.subjectId) : null
+  const gradeIds = opts.gradeLevelId?.trim() ? equivalentGradeLevelIds(opts.gradeLevelId) : null
   try {
     return await pgQuery<Record<string, unknown>>(
       `select ${CURRICULUM_LIST_SELECT}
        from public.worksheet_curricula
        where user_id = $1::uuid
-         and ($2::text is null or subject_id = $2)
-         and ($3::text is null or grade_level_id = $3)
+         and ($2::text[] is null or subject_id = any($2::text[]))
+         and ($3::text[] is null or grade_level_id = any($3::text[]))
          and (cardinality($4::uuid[]) = 0 or not (id = any($4::uuid[])))
        order by created_at desc
        limit $5`,
       [
         opts.userId,
-        opts.subjectId ?? null,
-        opts.gradeLevelId ?? null,
+        subjectIds && subjectIds.length > 0 ? subjectIds : null,
+        gradeIds && gradeIds.length > 0 ? gradeIds : null,
         opts.hiddenCurriculumIds,
         opts.limit,
       ]
@@ -808,16 +824,23 @@ export async function fetchCurriculaByIdsPg(opts: {
 }): Promise<Record<string, unknown>[]> {
   if (!isPgConfigured() || opts.ids.length === 0) return []
   const hidden = opts.hiddenCurriculumIds ?? []
+  const subjectIds = opts.subjectId?.trim() ? equivalentSubjectIds(opts.subjectId) : null
+  const gradeIds = opts.gradeLevelId?.trim() ? equivalentGradeLevelIds(opts.gradeLevelId) : null
   try {
     return await pgQuery<Record<string, unknown>>(
       `select ${CURRICULUM_LIST_SELECT},
               user_id::text as user_id
        from public.worksheet_curricula
        where id = any($1::uuid[])
-         and ($2::text is null or subject_id = $2)
-         and ($3::text is null or grade_level_id = $3)
+         and ($2::text[] is null or subject_id = any($2::text[]))
+         and ($3::text[] is null or grade_level_id = any($3::text[]))
          and (cardinality($4::uuid[]) = 0 or not (id = any($4::uuid[])))`,
-      [opts.ids, opts.subjectId ?? null, opts.gradeLevelId ?? null, hidden]
+      [
+        opts.ids,
+        subjectIds && subjectIds.length > 0 ? subjectIds : null,
+        gradeIds && gradeIds.length > 0 ? gradeIds : null,
+        hidden,
+      ]
     )
   } catch (e) {
     console.error('[tao-giao-trinh-curriculum-pg] fetchCurriculaByIdsPg', e)
@@ -826,23 +849,42 @@ export async function fetchCurriculaByIdsPg(opts: {
 }
 
 export async function listCurriculaForExamPg(opts: {
+  userId?: string | null
   hiddenCurriculumIds: string[]
   subjectId?: string
   gradeLevelId?: string
   limit: number
 }): Promise<Record<string, unknown>[]> {
   if (!isPgConfigured()) return []
+  const subjectIds = opts.subjectId?.trim() ? equivalentSubjectIds(opts.subjectId) : null
+  const gradeIds = opts.gradeLevelId?.trim() ? equivalentGradeLevelIds(opts.gradeLevelId) : null
+  const userId = opts.userId?.trim() || null
+  // Chỉ giáo trình của chính giáo viên: do họ tạo hoặc đã có trong «Giáo trình của tôi» (user_opened_curricula).
+  if (!userId) return []
   try {
     return await pgQuery<Record<string, unknown>>(
-      `select ${CURRICULUM_LIST_SELECT},
-              user_id::text as user_id
-       from public.worksheet_curricula
-       where ($1::text is null or subject_id = $1)
-         and ($2::text is null or grade_level_id = $2)
-         and (cardinality($3::uuid[]) = 0 or not (id = any($3::uuid[])))
-       order by created_at desc
-       limit $4`,
-      [opts.subjectId ?? null, opts.gradeLevelId ?? null, opts.hiddenCurriculumIds, opts.limit]
+      `select ${CURRICULUM_LIST_SELECT_C},
+              c.user_id::text as user_id,
+              (o.user_id is not null) as is_opened
+       from public.worksheet_curricula c
+       left join public.user_opened_curricula o
+         on o.curriculum_id = c.id
+        and o.user_id = $4::uuid
+       where ($1::text[] is null or c.subject_id = any($1::text[]))
+         and ($2::text[] is null or c.grade_level_id = any($2::text[]))
+         and (cardinality($3::uuid[]) = 0 or not (c.id = any($3::uuid[])))
+         and (c.user_id = $4::uuid or o.user_id is not null)
+       order by
+         coalesce(o.opened_at, c.created_at) desc,
+         c.created_at desc
+       limit $5`,
+      [
+        subjectIds && subjectIds.length > 0 ? subjectIds : null,
+        gradeIds && gradeIds.length > 0 ? gradeIds : null,
+        opts.hiddenCurriculumIds,
+        userId,
+        opts.limit,
+      ]
     )
   } catch (e) {
     console.error('[tao-giao-trinh-curriculum-pg] listCurriculaForExamPg', e)
@@ -1027,6 +1069,9 @@ export async function fetchCurriculaForCreateDuplicateCheckPg(opts: {
   textbookIsbnWhenKhac: string | null
 }): Promise<CurriculumCreateDuplicateRowPg[]> {
   if (!isPgConfigured()) return []
+  const subjectIds = equivalentSubjectIds(opts.subjectId)
+  const gradeIds = equivalentGradeLevelIds(opts.gradeLevelId)
+  if (subjectIds.length === 0 || gradeIds.length === 0) return []
   const isbnFilter = opts.textbookSetId === 'khac' && opts.textbookIsbnWhenKhac ? opts.textbookIsbnWhenKhac : null
   try {
     return await pgQuery<CurriculumCreateDuplicateRowPg>(
@@ -1036,8 +1081,8 @@ export async function fetchCurriculaForCreateDuplicateCheckPg(opts: {
               lesson_number::float as lesson_number,
               textbook_isbn::text as textbook_isbn
        from public.worksheet_curricula
-       where subject_id = $1
-         and grade_level_id = $2
+       where subject_id = any($1::text[])
+         and grade_level_id = any($2::text[])
          and textbook_set_id = $3
          and lesson_type_id = $4
          and num_lessons = $5
@@ -1046,8 +1091,8 @@ export async function fetchCurriculaForCreateDuplicateCheckPg(opts: {
        order by created_at desc
        limit 100`,
       [
-        opts.subjectId,
-        opts.gradeLevelId,
+        subjectIds,
+        gradeIds,
         opts.textbookSetId,
         opts.lessonTypeId,
         opts.numLessons,
@@ -1270,13 +1315,15 @@ export async function findTopicCurriculumByNormalizedKeyPg(opts: {
 }): Promise<{ id: string; topic: string; content_markdown: string } | null> {
   if (!isPgConfigured()) return null
   const key = opts.topicNormalized.trim()
-  if (key.length < 2) return null
+  const subjectIds = equivalentSubjectIds(opts.subjectId)
+  const gradeIds = equivalentGradeLevelIds(opts.gradeLevelId)
+  if (key.length < 2 || subjectIds.length === 0 || gradeIds.length === 0) return null
   try {
     return await pgQueryOne<{ id: string; topic: string; content_markdown: string }>(
       `select id::text as id, topic, content_markdown
        from public.worksheet_curricula
-       where subject_id = $1
-         and grade_level_id = $2
+       where subject_id = any($1::text[])
+         and grade_level_id = any($2::text[])
          and lesson_type_id = $3
          and num_lessons = $4
          and lesson_duration_minutes = $5
@@ -1286,8 +1333,8 @@ export async function findTopicCurriculumByNormalizedKeyPg(opts: {
        order by created_at asc
        limit 1`,
       [
-        opts.subjectId,
-        opts.gradeLevelId,
+        subjectIds,
+        gradeIds,
         opts.lessonTypeId,
         opts.numLessons,
         opts.lessonDurationMinutes,
@@ -1306,19 +1353,22 @@ export async function listCurriculaTopicModeCandidatesPg(
   limit: number
 ): Promise<TopicModeCurriculumCandidatePg[]> {
   if (!isPgConfigured()) return []
+  const subjectIds = equivalentSubjectIds(subjectId)
+  const gradeIds = equivalentGradeLevelIds(gradeLevelId)
+  if (subjectIds.length === 0 || gradeIds.length === 0) return []
   try {
     return await pgQuery<TopicModeCurriculumCandidatePg>(
       `select id::text as id,
               topic,
               created_at::timestamptz::text as created_at
        from public.worksheet_curricula
-       where subject_id = $1
-         and grade_level_id = $2
+       where subject_id = any($1::text[])
+         and grade_level_id = any($2::text[])
          and lesson_number is null
          and ${CURRICULUM_ORIGINAL_BODY_SQL}
        order by created_at desc
        limit $3`,
-      [subjectId, gradeLevelId, Math.min(200, Math.max(1, limit))]
+      [subjectIds, gradeIds, Math.min(200, Math.max(1, limit))]
     )
   } catch (e) {
     console.error('[tao-giao-trinh-curriculum-pg] listCurriculaTopicModeCandidatesPg', e)
@@ -1356,13 +1406,16 @@ export async function findCurriculumTextbookExactMatchPg(opts: {
   textbookIsbnWhenKhac: string | null
 }): Promise<{ id: string; content_markdown: string; topic: string } | null> {
   if (!isPgConfigured()) return null
+  const subjectIds = equivalentSubjectIds(opts.subjectId)
+  const gradeIds = equivalentGradeLevelIds(opts.gradeLevelId)
+  if (subjectIds.length === 0 || gradeIds.length === 0) return null
   const vol = opts.textbookVolume
   const isbnFilter = opts.textbookSetId === 'khac' ? opts.textbookIsbnWhenKhac : null
   try {
     let volClause: string
     const params: unknown[] = [
-      opts.subjectId,
-      opts.gradeLevelId,
+      subjectIds,
+      gradeIds,
       opts.textbookSetId,
       opts.lessonTypeId,
       opts.numLessons,
@@ -1379,8 +1432,8 @@ export async function findCurriculumTextbookExactMatchPg(opts: {
     return await pgQueryOne<{ id: string; content_markdown: string; topic: string }>(
       `select id::text as id, content_markdown, topic
        from public.worksheet_curricula
-       where subject_id = $1
-         and grade_level_id = $2
+       where subject_id = any($1::text[])
+         and grade_level_id = any($2::text[])
          and textbook_set_id = $3
          and lesson_type_id = $4
          and num_lessons = $5

@@ -28,7 +28,7 @@ import { beginFeatureTrial } from '@/lib/feature-trial-start'
 import { getProfileRoleWithFallback } from '@/lib/db/read-user-dashboard-pg'
 import { assertStepUp, STEP_UP_REQUIRED } from '@/lib/auth/step-up-guard'
 import { isPgConfigured } from '@/lib/db/pool'
-import { syncCurriculumIntoMatchingClasses } from '@/lib/db/class-teacher-curricula-pg'
+import { attachTeacherCurriculum } from '@/lib/curriculum/attach-opened-curriculum'
 import {
   deleteWorksheetSlideEditHistoryOlderThanPg,
   runClearCurriculumDerivedDataPg,
@@ -45,7 +45,6 @@ import {
   fetchHiddenCurriculumIdsForUserPg,
   fetchUserOpenedCurriculaRowsPg,
   upsertUserHiddenCurriculumPg,
-  upsertUserOpenedCurriculumPg,
   updateUserCustomizedSlidesJsonPg,
   upsertUserCustomizedSlidesPg,
   insertUserCustomizedSlidesHistoryPg,
@@ -668,13 +667,24 @@ Chỉ trả về JSON, không markdown.`
   }
 }
 
-/** Tạo giáo trình bằng AI cho mọi môn học. Hỗ trợ 2 mode: textbook (gửi ảnh sách), topic.
- * Chuẩn hóa đầu vào trước khi tra DB / tạo. */
-async function syncCurriculumToTeacherClasses(userId: string, curriculumId: string | null | undefined) {
+/** Gắn ngay giáo trình vào tài khoản giáo viên (bỏ ẩn, ghi user_opened_curricula, đồng bộ vào lớp cùng môn/khối). */
+async function bindCurriculumToTeacher(
+  userId: string,
+  curriculumId: string | null | undefined,
+  buyerSource?: { source: string; detail: string } | null
+) {
   const id = String(curriculumId ?? '').trim()
   const teacherId = String(userId ?? '').trim()
   if (!id || !teacherId) return
-  await syncCurriculumIntoMatchingClasses({ teacherId, curriculumId: id })
+  const res = await attachTeacherCurriculum({
+    userId: teacherId,
+    curriculumId: id,
+    buyerSource: buyerSource ?? null,
+    skipExistenceCheck: true,
+  })
+  if (res.error) {
+    console.warn('[tao-giao-trinh] bindCurriculumToTeacher', { teacherId, curriculumId: id, error: res.error })
+  }
 }
 
 export async function createCurriculum(formData: FormData) {
@@ -733,7 +743,8 @@ export async function createCurriculum(formData: FormData) {
       lessonDurationMinutes: thoiLuong,
     })
     if (cached.hit) {
-      await syncCurriculumToTeacherClasses(user.id, cached.hit.id)
+      const buyerSource = await buyerSourceForForm(formData.get('buyerSource'))
+      await bindCurriculumToTeacher(user.id, cached.hit.id, buyerSource)
       return {
         success: true,
         curriculumMarkdown: cached.hit.curriculumMarkdown,
@@ -808,7 +819,8 @@ export async function createCurriculum(formData: FormData) {
   }
 
   if (match) {
-    await syncCurriculumToTeacherClasses(user.id, match.id)
+    const buyerSource = await buyerSourceForForm(formData.get('buyerSource'))
+    await bindCurriculumToTeacher(user.id, match.id, buyerSource)
     return {
       success: true,
       curriculumMarkdown: stripCurriculumOriginalBodyMarker(match.content_markdown),
@@ -912,6 +924,7 @@ Chỉ trả JSON hợp lệ:
     const curriculumId = ins.id ?? null
     if (curriculumId) await upsertCurriculumLessonRows(curriculumId, markedOutline)
     if (curriculumId && user?.id) {
+      await bindCurriculumToTeacher(user.id, curriculumId, buyerSource)
       const lessonNos = markedOutline.map((item) => item.lessonNo)
       try {
         await enqueueLessonMaterialJobs({ curriculumId, userId: user.id, lessonNos })
@@ -1068,6 +1081,8 @@ export async function saveCurriculum(formData: FormData) {
     if (upd.error) return { error: `Cập nhật thất bại: ${upd.error}` }
     await upsertCurriculumLessonRows(curriculumId, markedOutline)
     if (user?.id) {
+      const buyerSource = await buyerSourceForForm(formData.get('buyerSource'))
+      await bindCurriculumToTeacher(user.id, curriculumId, buyerSource)
       const lessonNos = markedOutline.map((item) => item.lessonNo)
       try {
         await enqueueLessonMaterialJobs({ curriculumId, userId: user.id, lessonNos })
@@ -1151,7 +1166,7 @@ export async function saveCurriculum(formData: FormData) {
       }
     }
   }
-  await syncCurriculumToTeacherClasses(user.id, newCurriculumId)
+  await bindCurriculumToTeacher(user.id, newCurriculumId, buyerSource)
   return { success: true, curriculumId: newCurriculumId }
 }
 
@@ -1464,9 +1479,14 @@ export async function recordCurriculumOpen(curriculumId: string, buyerSource?: u
 
   const openedAt = new Date().toISOString()
   const source = await buyerSourceForForm(buyerSource)
-  const r = await upsertUserOpenedCurriculumPg(user.id, curriculumId, openedAt, source)
+  const r = await attachTeacherCurriculum({
+    userId: user.id,
+    curriculumId,
+    openedAtIso: openedAt,
+    buyerSource: source,
+    skipExistenceCheck: true,
+  })
   if (r.error) return { error: r.error }
-  await syncCurriculumToTeacherClasses(user.id, curriculumId)
   return { success: true }
 }
 
@@ -1550,7 +1570,7 @@ export async function listOpenedCurriculaForExam(opts?: { subjectId?: string; gr
   return { success: true, items: enriched }
 }
 
-/** Danh sách giáo trình cho Tạo bài thi – lấy chung từ mọi giáo viên (RLS cho phép xem tất cả). */
+/** Danh sách giáo trình cho Tạo bài thi – chỉ giáo trình của giáo viên đang đăng nhập (tự tạo hoặc trong «Giáo trình của tôi»), lọc theo môn/khối. */
 export async function listCurriculaForExam(opts?: { subjectId?: string; gradeLevelId?: string; limit?: number }) {
   const authResult = await getUserForCreditAction()
   if ('error' in authResult) return { error: authResult.error }
@@ -1565,7 +1585,7 @@ export async function listCurriculaForExam(opts?: { subjectId?: string; gradeLev
     hiddenIds.push(...(await fetchHiddenCurriculumIdsForUserPg(user.id)))
   }
 
-  const limit = Math.min(100, opts?.limit ?? 100)
+  const limit = Math.min(300, opts?.limit ?? 200)
 
   type ExamCurriculumRow = {
     id: string
@@ -1576,9 +1596,11 @@ export async function listCurriculaForExam(opts?: { subjectId?: string; gradeLev
     textbook_volume?: string | null
     lesson_number?: number | null
     user_id?: string | null
+    is_opened?: boolean
   }
 
   const items: ExamCurriculumRow[] = (await listCurriculaForExamPg({
+    userId: user?.id ?? null,
     hiddenCurriculumIds: hiddenIds,
     subjectId: opts?.subjectId,
     gradeLevelId: opts?.gradeLevelId,
@@ -1617,7 +1639,11 @@ export async function listCurriculaForExam(opts?: { subjectId?: string; gradeLev
     }
   }
 
-  const enriched = items.map((c) => ({ ...c, isOwn: c.user_id === user?.id }))
+  const enriched = items.map((c) => ({
+    ...c,
+    isOwn: c.user_id === user?.id,
+    isOpened: Boolean(c.is_opened),
+  }))
   return { success: true, items: enriched }
 }
 
@@ -1658,6 +1684,9 @@ export async function getCurriculumById(id: string) {
   }
   const row = await fetchWorksheetCurriculumRowByIdPg(id)
   if (!row) return { error: 'Không tìm thấy giáo trình.' }
+  if (authResult.user?.id) {
+    await bindCurriculumToTeacher(authResult.user.id, id)
+  }
   return {
     success: true,
     curriculum: {
@@ -2783,6 +2812,7 @@ export async function getCurriculumLessonMeta(curriculumId: string, mode: Curric
 export async function getCurriculumSlidesByLesson(curriculumId: string, mode: CurriculumSlideModeForLesson, lessonNo: number) {
   const authResult = await getUserForCreditAction()
   if ('error' in authResult) return { error: authResult.error }
+  await bindCurriculumToTeacher(authResult.user.id, curriculumId)
   return loadOrGenerateLessonSlides(authResult.user.id, curriculumId, mode, lessonNo)
 }
 
@@ -3055,6 +3085,7 @@ export async function ensureCurriculumLessonSlidesPrepared(curriculumId: string,
   const authResult = await getUserForCreditAction()
   if ('error' in authResult) return { error: authResult.error }
   const { user } = authResult
+  await bindCurriculumToTeacher(user.id, curriculumId)
   const safeLessonNo = Math.max(1, Math.floor(Number(lessonNo) || 1))
 
   const originalRes = await getCurriculumSlidesByLesson(curriculumId, 'original', safeLessonNo)
@@ -3109,6 +3140,7 @@ export async function getCurriculumSlidesByLessonCached(curriculumId: string, mo
     return { error: 'Thiếu DATABASE_URL — không thể tải slide theo tiết.' }
   }
   const { user } = authResult
+  await bindCurriculumToTeacher(user.id, curriculumId)
   const safeLessonNo = Math.max(1, Math.floor(Number(lessonNo) || 1))
 
   const lessonRows = await loadCurriculumLessonRows(curriculumId)

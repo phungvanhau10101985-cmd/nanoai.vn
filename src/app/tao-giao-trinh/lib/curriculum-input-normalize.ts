@@ -4,6 +4,7 @@
  */
 
 import { SUBJECTS, isStoredGradeLevelId, TEXTBOOK_SETS, LESSON_TYPES } from './curriculum-subjects'
+import { canonicalSubjectId } from '@/lib/lop/class-subject'
 
 /** Mỗi tiết luôn 45 phút. Form không còn cho chọn thời lượng. */
 export const CURRICULUM_LESSON_MINUTES = 45
@@ -61,7 +62,7 @@ export interface RawCurriculumInput {
  * Dùng chung cho checkCurriculumExists và createCurriculum.
  */
 export function normalizeCurriculumInput(raw: RawCurriculumInput): NormalizedCurriculumInput {
-  const subjectId = (raw.subjectId ?? '').trim() || 'toan'
+  const subjectId = canonicalSubjectId((raw.subjectId ?? '').trim()) || 'toan'
   const gradeLevelId = (raw.gradeLevelId ?? '').trim() || 'lop-6'
   const textbookSetId = (raw.textbookSetId ?? '').trim() || 'ket-noi-tri-thuc'
   const lessonTypeId = (raw.lessonTypeId ?? '').trim() || 'hinh-thanh-kien-thuc'

@@ -1,3 +1,5 @@
+import { equivalentGradeLevelIds } from '@/app/tao-giao-trinh/lib/curriculum-subjects'
+import { equivalentSubjectIds } from '@/lib/lop/class-subject'
 import { pgQuery, pgQueryOne } from '@/lib/db/pg-query'
 import { isPgConfigured } from '@/lib/db/pool'
 
@@ -44,16 +46,26 @@ export async function syncCurriculumIntoMatchingClasses(opts: {
   const curriculumId = opts.curriculumId.trim()
   if (!teacherId || !curriculumId) return
   try {
+    const meta = await pgQueryOne<{ subject_id: string | null; grade_level_id: string | null }>(
+      `select subject_id, grade_level_id
+       from public.worksheet_curricula
+       where id = $1::uuid
+       limit 1`,
+      [curriculumId]
+    )
+    const subjectIds = equivalentSubjectIds(String(meta?.subject_id ?? ''))
+    const gradeIds = equivalentGradeLevelIds(String(meta?.grade_level_id ?? ''))
+    if (subjectIds.length === 0 || gradeIds.length === 0) return
     await pgQuery(
       `insert into public.class_teacher_curricula (class_id, teacher_id, subject_id, curriculum_id)
        select cs.class_id, cs.teacher_id, cs.subject_id, c.id
        from public.worksheet_curricula c
        join public.class_subjects cs
          on cs.teacher_id = $2::uuid
-        and cs.subject_id = c.subject_id
+        and cs.subject_id = any($3::text[])
        join public.classes cl
          on cl.id = cs.class_id
-        and cl.grade_level_id = c.grade_level_id
+        and cl.grade_level_id = any($4::text[])
         and cl.dissolved_at is null
        where c.id = $1::uuid
          and (c.user_id = $2::uuid or exists (
@@ -65,7 +77,7 @@ export async function syncCurriculumIntoMatchingClasses(opts: {
            where h.user_id = $2::uuid and h.curriculum_id = c.id
          )
        on conflict (class_id, teacher_id, subject_id, curriculum_id) do nothing`,
-      [curriculumId, teacherId]
+      [curriculumId, teacherId, subjectIds, gradeIds]
     )
   } catch (e) {
     console.error('[class-teacher-curricula] syncCurriculumIntoMatchingClasses', e)
@@ -82,7 +94,9 @@ export async function syncTeacherSubjectCurriculaIntoClass(opts: {
   if (!isPgConfigured()) return
   const subjectId = opts.subjectId.trim()
   const gradeLevelId = opts.gradeLevelId.trim()
-  if (!subjectId || !gradeLevelId) return
+  const subjectIds = equivalentSubjectIds(subjectId)
+  const gradeIds = equivalentGradeLevelIds(gradeLevelId)
+  if (!subjectId || subjectIds.length === 0 || gradeIds.length === 0) return
   await pgQuery(
     `insert into public.class_teacher_curricula (class_id, teacher_id, subject_id, curriculum_id)
      select $1::uuid, $2::uuid, $3::text, c.id
@@ -90,11 +104,11 @@ export async function syncTeacherSubjectCurriculaIntoClass(opts: {
      left join public.user_opened_curricula o
        on o.curriculum_id = c.id and o.user_id = $2::uuid
      where (c.user_id = $2::uuid or o.user_id is not null)
-       and c.subject_id = $3
-       and c.grade_level_id = $4
+       and c.subject_id = any($4::text[])
+       and c.grade_level_id = any($5::text[])
        and ${HIDDEN_SQL}
      on conflict (class_id, teacher_id, subject_id, curriculum_id) do nothing`,
-    [opts.classId, opts.teacherId, subjectId, gradeLevelId]
+    [opts.classId, opts.teacherId, subjectId, subjectIds, gradeIds]
   )
 }
 
@@ -105,8 +119,10 @@ export async function listClassTeacherCurricula(opts: {
   gradeLevelId: string
 }): Promise<ClassSavedCurriculumRow[]> {
   if (!isPgConfigured()) return []
-  const gradeLevelId = opts.gradeLevelId.trim()
-  if (!gradeLevelId) return []
+  const subjectId = opts.subjectId.trim()
+  const subjectIds = equivalentSubjectIds(subjectId)
+  const gradeIds = equivalentGradeLevelIds(opts.gradeLevelId)
+  if (!subjectId || subjectIds.length === 0 || gradeIds.length === 0) return []
   const rows = await pgQuery<{
     id: string
     topic: string | null
@@ -128,12 +144,12 @@ export async function listClassTeacherCurricula(opts: {
      where s.class_id = $1::uuid
        and s.teacher_id = $2::uuid
        and s.subject_id = $3
-       and c.subject_id = $3
-       and c.grade_level_id = $4
+       and c.subject_id = any($4::text[])
+       and c.grade_level_id = any($5::text[])
        and ${HIDDEN_SQL}
      order by coalesce(o.opened_at, s.saved_at) desc
      limit 80`,
-    [opts.classId, opts.teacherId, opts.subjectId, gradeLevelId]
+    [opts.classId, opts.teacherId, subjectId, subjectIds, gradeIds]
   )
   return rows.map(mapRow)
 }
@@ -146,8 +162,10 @@ export async function listTeacherCurriculaNotInClass(opts: {
   gradeLevelId: string
 }): Promise<ClassSavedCurriculumRow[]> {
   if (!isPgConfigured()) return []
-  const gradeLevelId = opts.gradeLevelId.trim()
-  if (!gradeLevelId) return []
+  const subjectId = opts.subjectId.trim()
+  const subjectIds = equivalentSubjectIds(subjectId)
+  const gradeIds = equivalentGradeLevelIds(opts.gradeLevelId)
+  if (!subjectId || subjectIds.length === 0 || gradeIds.length === 0) return []
   const rows = await pgQuery<{
     id: string
     topic: string | null
@@ -166,8 +184,8 @@ export async function listTeacherCurriculaNotInClass(opts: {
      left join public.user_opened_curricula o
        on o.curriculum_id = c.id and o.user_id = $2::uuid
      where (c.user_id = $2::uuid or o.user_id is not null)
-       and c.subject_id = $3
-       and c.grade_level_id = $4
+       and c.subject_id = any($4::text[])
+       and c.grade_level_id = any($5::text[])
        and ${HIDDEN_SQL}
        and not exists (
          select 1 from public.class_teacher_curricula s
@@ -178,7 +196,7 @@ export async function listTeacherCurriculaNotInClass(opts: {
        )
      order by o.opened_at desc nulls last, c.created_at desc
      limit 40`,
-    [opts.classId, opts.teacherId, opts.subjectId, gradeLevelId]
+    [opts.classId, opts.teacherId, subjectId, subjectIds, gradeIds]
   )
   return rows.map(mapRow)
 }

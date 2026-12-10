@@ -792,16 +792,30 @@ export default function TaoBaiThiClientPage({
   }
 
   useEffect(() => {
+    const cleanSubject = subjectId.trim()
+    const cleanGrade = gradeLevelId.trim()
+    if (!cleanSubject || !cleanGrade) {
+      setCurriculaList([])
+      setBrowseLoading(false)
+      return
+    }
+    let cancelled = false
     setBrowseLoading(true)
-    listCurriculaForExam({ subjectId, gradeLevelId, limit: 300 })
+    listCurriculaForExam({ subjectId: cleanSubject, gradeLevelId: cleanGrade, limit: 300 })
       .then((allRes) => {
+        if (cancelled) return
         if (allRes && 'items' in allRes) setCurriculaList(allRes.items ?? [])
         else setCurriculaList([])
       })
       .catch(() => {
-        setCurriculaList([])
+        if (!cancelled) setCurriculaList([])
       })
-      .finally(() => setBrowseLoading(false))
+      .finally(() => {
+        if (!cancelled) setBrowseLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [subjectId, gradeLevelId])
 
   useEffect(() => {

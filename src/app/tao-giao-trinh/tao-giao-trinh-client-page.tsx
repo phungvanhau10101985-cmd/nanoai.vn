@@ -3300,6 +3300,8 @@ export default function TaoGiaoTrinhClientPage({
       setShowBrowse(false)
       setFeatureSection('create')
       setAiSlides(null)
+      markExamTeacher()
+      void recordCurriculumOpen(id, rememberCurriculumBuyerSource())
       const wsRes = await getWorksheetsByCurriculumId(id)
       if (wsRes && 'items' in wsRes) setCurriculumWorksheets(compactWorksheetList((wsRes.items ?? []) as CurriculumWorksheetListItem[]))
       else setCurriculumWorksheets([])
@@ -3317,8 +3319,6 @@ export default function TaoGiaoTrinhClientPage({
       setInfographicShared(hasShared ? sharedMeta.curriculumInfographic : undefined)
       setInfographicOriginal(hasOriginal ? originalMeta.curriculumInfographic : undefined)
       setInfographicPersonal(hasPersonal ? personalMeta.curriculumInfographic : undefined)
-      markExamTeacher()
-      void recordCurriculumOpen(id, rememberCurriculumBuyerSource())
       toast({ title: tr('Đã tải giáo trình', 'Curriculum loaded', '已加载课程', 'カリキュラムを読み込み', '교육과정 로드됨'), duration: 2000 })
       if (!options?.skipScroll) {
         setTimeout(() => {
@@ -3340,9 +3340,12 @@ export default function TaoGiaoTrinhClientPage({
       const subjectFromClass = params.get('subject')?.trim() ?? ''
       const gradeFromClass = params.get('grade')?.trim() ?? ''
       if (openId) {
-        if (classId && subjectFromClass) void saveCurriculumToClass({ classId, subjectId: subjectFromClass, curriculumId: openId })
         skipNextResultScrollRef.current = true
-        void handleLoadCurriculum(openId, { skipScroll: true })
+        void handleLoadCurriculum(openId, { skipScroll: true }).then(() => {
+          if (classId && subjectFromClass) {
+            void saveCurriculumToClass({ classId, subjectId: subjectFromClass, curriculumId: openId })
+          }
+        })
         return
       }
       if (classId || subjectFromClass) {

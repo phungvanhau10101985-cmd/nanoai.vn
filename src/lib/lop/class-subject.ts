@@ -82,6 +82,32 @@ export function directExistingClassSubject<T extends ClassSubjectMatch>(items: T
   return items.find((item) => item.id === mapped) ?? null
 }
 
+const SUBJECT_ALIAS_GROUPS: readonly (readonly string[])[] = [
+  ['my-thuat', 'mi-thuat'],
+  ['vat-ly', 'vat-li'],
+  ['dia-ly', 'dia-li'],
+]
+
+/** Đưa các mã chính tả tương đương (vd: mi-thuat → my-thuat) về mã chuẩn. */
+export function canonicalSubjectId(subjectId: string): string {
+  const key = subjectId.trim()
+  if (!key) return ''
+  for (const group of SUBJECT_ALIAS_GROUPS) {
+    if (group.includes(key)) return group[0]
+  }
+  return key
+}
+
+/** Danh sách mọi mã môn tương đương để tra cứu giáo trình/lớp đã lưu trước đó. */
+export function equivalentSubjectIds(subjectId: string): string[] {
+  const key = subjectId.trim()
+  if (!key) return []
+  for (const group of SUBJECT_ALIAS_GROUPS) {
+    if (group.includes(key)) return [...group]
+  }
+  return [key]
+}
+
 /** Map nhãn tự do (Toán, Ngữ văn, …) về mã môn. Không khớp thì `khac`. */
 export function subjectIdFromFreeLabel(label: string): ClassSubjectId {
   const n = foldLabel(label)
@@ -89,16 +115,16 @@ export function subjectIdFromFreeLabel(label: string): ClassSubjectId {
   if (/(^| )toan($| )/.test(n) || n.includes('toan hoc')) return 'toan'
   if (n.includes('ngu van') || n.includes('van hoc') || n === 'van') return 'ngu-van'
   if (n.includes('tieng anh') || n.includes('anh van')) return 'tieng-anh'
-  if (n.includes('vat ly') || n.includes('vatli') || n === 'ly') return 'vat-ly'
+  if (n.includes('vat ly') || n.includes('vatli') || n.includes('vat li') || n === 'ly' || n === 'li') return 'vat-ly'
   if (n.includes('hoa hoc') || n === 'hoa') return 'hoa-hoc'
   if (n.includes('sinh hoc') || n === 'sinh') return 'sinh-hoc'
   if (n.includes('lich su')) return 'lich-su'
-  if (n.includes('dia ly') || n.includes('dialy')) return 'dia-ly'
+  if (n.includes('dia ly') || n.includes('dialy') || n.includes('dia li')) return 'dia-ly'
   if (n.includes('giao duc cong dan') || n === 'gdcd') return 'gdcd'
   if (n.includes('tin hoc')) return 'tin-hoc'
   if (n.includes('cong nghe')) return 'cong-nghe'
   if (n.includes('am nhac')) return 'am-nhac'
-  if (n.includes('my thuat')) return 'my-thuat'
+  if (n.includes('my thuat') || n.includes('mi thuat') || n.includes('mythuat') || n.includes('mithuat')) return 'my-thuat'
   if (n.includes('the duc')) return 'the-duc'
   return 'khac'
 }
