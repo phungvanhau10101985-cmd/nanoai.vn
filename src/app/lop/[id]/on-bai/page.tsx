@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { BrowserBackTextButton } from '@/components/navigation/browser-back-control'
-import { BookMarked, CalendarClock, ChevronRight, Flame, Gamepad2, Layers, Sparkles, Star } from 'lucide-react'
+import { BookMarked, BookOpen, CalendarClock, ChevronRight, Flame, Gamepad2, Layers, Sparkles, Star } from 'lucide-react'
 import { notFound, redirect } from 'next/navigation'
 import { redirectToLogin } from '@/lib/auth/login-redirect'
 import { getLopViewer } from '@/lib/lop/lop-viewer'
@@ -142,14 +142,25 @@ export default async function ClassReviewLessonsPage({
               <h1 className="text-xl font-extrabold text-foreground">{t.classes.classReviewTitle}</h1>
               <p className="mt-1 text-sm text-muted-foreground">{t.classes.classReviewLead}</p>
             </div>
-            {access.payload.isTeacher && lessons.length > 0 ? (
-              <Link
-                href={`/lop/${classId}/tro-choi?subject=${encodeURIComponent(focus.subjectId)}&teacher=${encodeURIComponent(focus.teacherId)}`}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-amber-600"
-              >
-                <Gamepad2 className="h-4 w-4" aria-hidden />
-                Chơi trên lớp
-              </Link>
+            {access.payload.isTeacher ? (
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <Link
+                  href={`/lop/${classId}/giao-trinh?subject=${encodeURIComponent(focus.subjectId)}&teacher=${encodeURIComponent(focus.teacherId)}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-violet-300 bg-violet-50 px-3 py-2 text-xs font-bold text-violet-950 shadow-2xs transition hover:bg-violet-100 dark:border-violet-700/70 dark:bg-violet-950/50 dark:text-violet-100"
+                >
+                  <BookOpen className="h-4 w-4" aria-hidden />
+                  Giáo trình
+                </Link>
+                {lessons.length > 0 ? (
+                  <Link
+                    href={`/lop/${classId}/tro-choi?subject=${encodeURIComponent(focus.subjectId)}&teacher=${encodeURIComponent(focus.teacherId)}`}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-amber-600"
+                  >
+                    <Gamepad2 className="h-4 w-4" aria-hidden />
+                    Chơi trên lớp
+                  </Link>
+                ) : null}
+              </div>
             ) : null}
           </div>
 

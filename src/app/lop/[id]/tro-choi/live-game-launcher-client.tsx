@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, Bell, Gamepad2, Loader2, Play, Trophy, Users, Zap } from 'lucide-react'
+import { ArrowLeft, Bell, BookOpen, Gamepad2, Loader2, Play, Sparkles, Trophy, Users, Zap } from 'lucide-react'
 import type { LiveGameKind } from '@/lib/db/live-game-pg'
 
 export type LaunchableLessonOption = {
@@ -64,6 +64,7 @@ export function LiveGameLauncherClient({
   backHref,
   reviewHref,
   curriculaHref,
+  returnSlide,
 }: {
   classId: string
   subjectId: string
@@ -83,6 +84,7 @@ export function LiveGameLauncherClient({
   backHref: string
   reviewHref?: string
   curriculaHref?: string
+  returnSlide?: string
 }) {
   const router = useRouter()
   const [selectedClassId, setSelectedClassId] = useState(classId)
@@ -127,7 +129,7 @@ export function LiveGameLauncherClient({
         return
       }
       router.push(
-        `/lop/${encodeURIComponent(selectedClassId)}/tro-choi/${encodeURIComponent(data.id)}`
+        `/lop/${encodeURIComponent(selectedClassId)}/tro-choi/${encodeURIComponent(data.id)}${returnSlide ? `?returnSlide=${encodeURIComponent(returnSlide)}` : ''}`
       )
     } catch {
       setError('Lỗi mạng khi tạo phòng chơi.')
@@ -138,13 +140,31 @@ export function LiveGameLauncherClient({
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-6 sm:py-8">
-      <Link
-        href={backHref}
-        className="mb-3 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" />
-        Quay lại môn {subjectLabel}
-      </Link>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <Link
+          href={returnSlide || curriculaHref || '/giao-trinh'}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-violet-300 bg-violet-50 px-3 py-1.5 text-xs font-bold text-violet-950 transition hover:bg-violet-100 dark:border-violet-700/70 dark:bg-violet-950/50 dark:text-violet-100"
+        >
+          <BookOpen className="h-3.5 w-3.5" />
+          ← Quay về giáo trình
+        </Link>
+        {reviewHref ? (
+          <Link
+            href={reviewHref}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-950 transition hover:bg-emerald-100 dark:border-emerald-700/70 dark:bg-emerald-950/50 dark:text-emerald-100"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Mở Ôn tập
+          </Link>
+        ) : null}
+        <Link
+          href={backHref}
+          className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Quay lại môn {subjectLabel}
+        </Link>
+      </div>
 
       <div className="mb-6 flex items-center gap-3">
         <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-500 text-white shadow-sm">

@@ -3,7 +3,7 @@
 
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { X, ArrowRight, TrendingUp, CalendarCheck, Lightbulb, BookOpen, Target, ClipboardList, Maximize2, MonitorPlay, Timer, Link2, Copy, ExternalLink, ChevronLeft, ChevronRight, Tv } from 'lucide-react'
+import { X, ArrowRight, TrendingUp, CalendarCheck, Lightbulb, BookOpen, Target, ClipboardList, Maximize2, Monitor, MonitorPlay, Timer, Link2, Copy, ExternalLink, ChevronLeft, ChevronRight, Tv } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -5498,7 +5498,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
             onPrint={presentationMode === 'slide-interaction' ? undefined : () => window.print()}
             onClose={presentationMode === 'slide-interaction' ? undefined : onClose}
             onShareClick={handleShareClick}
-            onOpenTeacherView={openTeacherView}
+            onOpenTeacherView={!isTeacherView && slides.length > 0 ? undefined : openTeacherView}
             onPhoneControl={!isTeacherView && !studentPhone ? askStudentPhoneRemote : undefined}
             onShareStudentDisplay={!isTeacherView && !studentPhone ? presentStudentOnTv : undefined}
             phoneControlLeading
@@ -6715,24 +6715,46 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
           {!isTeacherView && slides.length > 0 && (
             <div
               className={cn(
-                'flex shrink-0 items-center gap-2 overflow-x-auto border-b border-slate-200 bg-white px-3 shadow-sm print:hidden md:h-14 md:px-4',
+                'flex shrink-0 items-center justify-between gap-2 overflow-x-auto border-b border-slate-200 bg-white px-3 shadow-sm print:hidden md:h-14 md:px-4',
                 studentPhone ? 'h-11' : 'h-12'
               )}
               data-control="student-curriculum-mode"
             >
-              <div className={cn('flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap md:flex-none md:gap-2.5', studentPhone && 'w-full')}>
-              <FullSlideToggleButton
-                full={fullSlide}
-                onClick={toggleFullSlide}
-                tr={tr}
-                className={cn(
-                  'flex h-8 shrink-0 items-center rounded-lg border px-2.5 text-xs font-medium md:h-9 md:px-3 md:text-sm',
-                  fullSlide
-                    ? 'border-sky-500 bg-sky-50 text-sky-900'
-                    : 'border-slate-200 bg-slate-50 text-slate-700'
-                )}
-              />
+              <div className={cn('flex min-w-0 items-center gap-2 whitespace-nowrap md:gap-2.5')}>
+                <FullSlideToggleButton
+                  full={fullSlide}
+                  onClick={toggleFullSlide}
+                  tr={tr}
+                  className={cn(
+                    'flex h-8 shrink-0 items-center rounded-lg border px-2.5 text-xs font-medium md:h-9 md:px-3 md:text-sm',
+                    fullSlide
+                      ? 'border-sky-500 bg-sky-50 text-sky-900'
+                      : 'border-slate-200 bg-slate-50 text-slate-700'
+                  )}
+                />
               </div>
+              {openTeacherView ? (
+                <span className="ml-auto shrink-0 pointer-events-auto">
+                  <button
+                    data-control="giao-dien-giao-vien"
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault()
+                      openTeacherView()
+                    }}
+                    onClick={(e) => e.preventDefault()}
+                    className={cn(
+                      'flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-100 px-2.5 text-xs font-semibold text-slate-800 whitespace-nowrap transition hover:bg-slate-200 md:h-9 md:px-3',
+                      highlightedControl === 'giao-dien-giao-vien' && 'ring-2 ring-amber-400 ring-offset-1'
+                    )}
+                    title={tr('Mở nhanh giao diện giáo viên', 'Open teacher interface', '打开教师界面', '教師画面を開く', '교사 화면 열기')}
+                    aria-label={tr('Giao diện giáo viên', 'Teacher interface', '教师界面', '教師インターフェース', '교사 인터페이스')}
+                  >
+                    <Monitor className="h-4 w-4 shrink-0 text-slate-700" />
+                    {studentPhone ? null : tr('Giao diện giáo viên', 'Teacher interface', '教师界面', '教師インターフェース', '교사 인터페이스')}
+                  </button>
+                </span>
+              ) : null}
             </div>
           )}
           <div

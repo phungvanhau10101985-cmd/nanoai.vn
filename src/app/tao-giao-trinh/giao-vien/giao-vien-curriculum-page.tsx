@@ -5,7 +5,7 @@ import { markExamTeacher } from '@/lib/exam-teacher-mark'
 
 import React, { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { RotateCcw, Sparkles, Edit3, Plus, Save, FileText, FileEdit, History, Maximize2, MonitorPlay, X, ClipboardList, ClipboardCheck, Flag, Presentation, MoreVertical, Trash2, Eye, EyeOff, Keyboard, KeyboardOff, Pause, Play, Target, ChevronLeft, ChevronRight, Tv } from 'lucide-react'
+import { RotateCcw, Sparkles, Edit3, Plus, Save, FileText, FileEdit, History, Maximize2, MonitorPlay, X, ClipboardList, ClipboardCheck, Flag, Presentation, MoreVertical, Trash2, Eye, EyeOff, Keyboard, KeyboardOff, Pause, Play, Target, ChevronLeft, ChevronRight, ChevronDown, Tv, FolderOpen, Loader2, Check, Users } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { splitContentWithEmbeds, parseQuizData, parseContentEmbeds, ContentEmbed, type EmbedType } from '../components/content-embed'
 import { parseContentToBlocks } from '../lib/curriculum-to-slides'
@@ -102,8 +102,11 @@ import { coalesceEssayParts, formatEssayEditText, getEssayProblem, getEssaySolut
 import { useToast } from '@/hooks/use-toast'
 import { Toaster } from '@/components/ui/toaster'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { getCurriculumSlidesByLessonCachedAction, lessonHasOpenSlideEditAction, markTeacherReviewedLessonAction, saveCurriculumLessonInfographicAction, saveReviewedLessonMarkdownAction, teacherHasReviewedLessonAction } from '../lesson-actions'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { ensureCurriculumLessonSlidesPreparedAction, getCurriculumSlidesByLessonCachedAction, lessonHasOpenSlideEditAction, markTeacherReviewedLessonAction, saveCurriculumLessonInfographicAction, saveReviewedLessonMarkdownAction, teacherHasReviewedLessonAction } from '../lesson-actions'
+import { TeachClassDialog } from '@/components/lop/teach-class-dialog'
+import { attachLessonToClass, listClassesForTeaching } from '@/app/lop/class-lesson-actions'
+import type { TeachClassOption } from '@/lib/db/class-taught-lessons-pg'
 import { replaceCurriculumExercise } from '@/app/tao-giao-trinh/lib/curriculum-math-check'
 import { LessonExampleReviewDialog, patchSlidesWithReviewedExercise } from './lesson-example-review-dialog'
 import { detectAppleSlideDevice, useAppleSlideShell } from '../lib/apple-slide-shell'
@@ -1202,20 +1205,45 @@ export default function CurriculumViewPage() {
     : slides.length === 0 || (currentIndex >= slides.length - 1 && activeBlockIndex >= presentationBeatCount(slides[currentIndex]) - 1)
   const [topicLesson, setTopicLesson] = useState(false)
   const [curriculumLessonCount, setCurriculumLessonCount] = useState<number | null>(null)
+  const [directLessonLoading, setDirectLessonLoading] = useState(false)
+  const [switchingLessonNo, setSwitchingLessonNo] = useState<number | null>(null)
+  const [attachClassOpen, setAttachClassOpen] = useState(false)
+  const [attachClassLoading, setAttachClassLoading] = useState(false)
+  const [attachClasses, setAttachClasses] = useState<TeachClassOption[]>([])
+  const directHydratedKeyRef = useRef<string>('')
   useEffect(() => {
     if (!curriculumId) {
       setCurriculumLessonCount(null)
       return
     }
     let cancelled = false
-    setCurriculumLessonCount(null)
     void getCurriculumById(curriculumId).then((res) => {
       if (cancelled || !res || !('curriculum' in res) || !res.curriculum) return
-      const row = res.curriculum as { lesson_number?: number | string | null; textbook_set_id?: string | null; num_lessons?: number | string | null }
+      const row = res.curriculum as {
+        lesson_number?: number | string | null
+        textbook_set_id?: string | null
+        num_lessons?: number | string | null
+        subject_id?: string | null
+        grade_level_id?: string | null
+        topic?: string | null
+        content_markdown?: string | null
+      }
       const lessonNo = row.lesson_number
       setTopicLesson(row.textbook_set_id === 'khac' || lessonNo == null || lessonNo === '')
       const count = Number(row.num_lessons)
-      setCurriculumLessonCount(Number.isFinite(count) && count > 0 ? Math.floor(count) : null)
+      setCurriculumLessonCount(Number.isFinite(count) && count > 0 ? Math.floor(count) : 1)
+      if (typeof row.subject_id === 'string' && row.subject_id.trim()) {
+        setLessonSubjectId((prev) => prev || row.subject_id!.trim())
+      }
+      if (typeof row.grade_level_id === 'string' && row.grade_level_id.trim()) {
+        setLessonGradeLevelId((prev) => prev || row.grade_level_id!.trim())
+      }
+      if (typeof row.topic === 'string' && row.topic.trim()) {
+        setTopic((prev) => prev || row.topic!.trim())
+      }
+      if (typeof row.content_markdown === 'string' && row.content_markdown.trim()) {
+        setFullCurriculumMarkdown((prev) => prev || row.content_markdown!.trim())
+      }
     })
     return () => {
       cancelled = true
@@ -2180,6 +2208,9 @@ export default function CurriculumViewPage() {
     if (runtimeHydratedRef.current) return
     const phoneInUrl = new URLSearchParams(window.location.search).get('phone')
     const deskInUrl = new URLSearchParams(window.location.search).get('may')
+    const urlCurrId = (new URLSearchParams(window.location.search).get('curriculumId') || '').trim()
+    const urlLessonRaw = Number(new URLSearchParams(window.location.search).get('lesson') || '')
+    const urlLessonNo = Number.isFinite(urlLessonRaw) && urlLessonRaw >= 1 ? Math.floor(urlLessonRaw) : null
     if (phoneFollowerId || phoneInUrl || deskInUrl) {
       runtimeHydratedRef.current = true
       return
@@ -2211,6 +2242,10 @@ export default function CurriculumViewPage() {
         studentCurriculumRemoteMode?: 'single-slide' | 'markdown-all'
         infographicSourceView?: InfographicSourceView
         infographicDrawStrokesBySlide?: Record<string, InfographicDrawStroke[]>
+      }
+      // Nếu URL chỉ định rõ curriculumId/lesson khác cache cũ thì bỏ qua cache để tải đúng tiết từ server
+      if (urlCurrId && (cached?.curriculumId !== urlCurrId || (urlLessonNo != null && Number(cached?.lessonNo) !== urlLessonNo))) {
+        return
       }
       const cachedSlides = withoutAutoAddedReviewSlides(
         Array.isArray(cached?.slides) ? cached.slides.map((s) => normalizeSlideVisualInputs(s)) : []
@@ -9441,8 +9476,250 @@ export default function CurriculumViewPage() {
 
   const quizPopupSlideIndex = quizFocusSlideIndex ?? currentIndex
 
+  const loadCurriculumLessonInPlace = useCallback(
+    async (
+      targetCurriculumId: string,
+      targetLessonNo: number,
+      preferredMode?: 'shared' | 'original' | 'personal' | null
+    ) => {
+      if (!targetCurriculumId || targetLessonNo < 1) return
+      const isInitialEmpty = slidesRef.current.length === 0
+      if (isInitialEmpty) setDirectLessonLoading(true)
+      setSwitchingLessonNo(targetLessonNo)
+      try {
+        const metaRes = await getCurriculumById(targetCurriculumId)
+        let fullMd = ''
+        let metaTopic = ''
+        let metaSubj = ''
+        let metaGrade = ''
+        let metaNumLessons = 1
+        let isTopicMode = false
+        if (metaRes && 'curriculum' in metaRes && metaRes.curriculum) {
+          const row = metaRes.curriculum as {
+            topic?: string | null
+            content_markdown?: string | null
+            subject_id?: string | null
+            grade_level_id?: string | null
+            num_lessons?: number | string | null
+            lesson_number?: number | string | null
+            textbook_set_id?: string | null
+          }
+          fullMd = typeof row.content_markdown === 'string' ? row.content_markdown.trim() : ''
+          metaTopic = typeof row.topic === 'string' ? row.topic.trim() : ''
+          metaSubj = typeof row.subject_id === 'string' ? row.subject_id.trim() : ''
+          metaGrade = typeof row.grade_level_id === 'string' ? row.grade_level_id.trim() : ''
+          const parsedCount = Number(row.num_lessons)
+          metaNumLessons = Number.isFinite(parsedCount) && parsedCount > 0 ? Math.floor(parsedCount) : 1
+          isTopicMode = row.textbook_set_id === 'khac' || row.lesson_number == null || row.lesson_number === ''
+        }
+
+        await ensureCurriculumLessonSlidesPreparedAction(targetCurriculumId, targetLessonNo)
+        const modeCandidates: Array<'shared' | 'original' | 'personal'> =
+          preferredMode === 'personal'
+            ? ['personal', 'shared', 'original']
+            : preferredMode === 'original'
+              ? ['original', 'shared']
+              : ['shared', 'original']
+        let chosenMode: 'shared' | 'original' | 'personal' = 'shared'
+        let res: Awaited<ReturnType<typeof getCurriculumSlidesByLessonCachedAction>> | null = null
+        for (const m of modeCandidates) {
+          const attempt = await getCurriculumSlidesByLessonCachedAction(targetCurriculumId, m, targetLessonNo)
+          if (attempt?.success && Array.isArray(attempt.slides) && attempt.slides.length > 0) {
+            chosenMode = m
+            res = attempt
+            break
+          }
+        }
+        if (!res || !res.success || !Array.isArray(res.slides) || res.slides.length === 0) {
+          toast({
+            title: tr(`Chưa tải được slide Tiết ${targetLessonNo}`, `Could not load lesson ${targetLessonNo} slides`, `未能加载第 ${targetLessonNo} 课时幻灯片`, `第${targetLessonNo}時のスライドを読み込めません`, `${targetLessonNo}차시 슬라이드를 불러오지 못했습니다`),
+            variant: 'destructive',
+          })
+          return
+        }
+
+        const loadedSlides = withoutAutoAddedReviewSlides(
+          (res.slides as SlideItem[]).map((s) => normalizeSlideVisualInputs(s))
+        )
+        const lessonMd =
+          typeof (res as { lessonMarkdown?: unknown }).lessonMarkdown === 'string'
+            ? String((res as { lessonMarkdown?: string }).lessonMarkdown || '').trim()
+            : ''
+        const nextCurriculumInfographic =
+          typeof (res as { curriculumInfographic?: unknown }).curriculumInfographic === 'object' &&
+          (res as { curriculumInfographic?: SlideInfographic }).curriculumInfographic?.imageUrl
+            ? (res as { curriculumInfographic?: SlideInfographic }).curriculumInfographic
+            : undefined
+        const nextLessonInfographic =
+          typeof (res as { lessonInfographic?: unknown }).lessonInfographic === 'object' &&
+          (res as { lessonInfographic?: SlideInfographic }).lessonInfographic?.imageUrl
+            ? (res as { lessonInfographic?: SlideInfographic }).lessonInfographic
+            : undefined
+
+        setCurriculumId(targetCurriculumId)
+        setActiveLessonNo(targetLessonNo)
+        setCurriculumLessonCount(metaNumLessons)
+        setTopicLesson(isTopicMode)
+        if (metaTopic) setTopic(metaTopic)
+        if (metaSubj) setLessonSubjectId(metaSubj)
+        if (metaGrade) setLessonGradeLevelId(metaGrade)
+        if (fullMd) setFullCurriculumMarkdown(fullMd)
+        setContent(lessonMd || fullMd)
+        setSlideMode(chosenMode)
+        setHasOriginalSlides(true)
+        setPersonalViewSubMode('current')
+        setSlides(loadedSlides)
+        slidesRef.current = loadedSlides
+        setSlideTitles(loadedSlides.map((s) => s?.title ?? ''))
+        setCurrentIndex(0)
+        setActiveBlockIndex(0)
+        setCurriculumInfographic(nextCurriculumInfographic)
+        setLessonInfographic(nextLessonInfographic)
+        hasHydratedFromCurriculumRef.current = true
+
+        if (typeof window !== 'undefined') {
+          const nextParams = new URLSearchParams(window.location.search)
+          nextParams.set('curriculumId', targetCurriculumId)
+          nextParams.set('lesson', String(targetLessonNo))
+          nextParams.delete('vao-lop')
+          window.history.replaceState(null, '', `/giao-trinh/giao-vien?${nextParams.toString()}`)
+        }
+        sendCurriculumDataToStudent(loadedSlides, 0, nextLessonInfographic ?? nextCurriculumInfographic)
+      } catch (err) {
+        toast({
+          title: tr(`Lỗi tải Tiết ${targetLessonNo}`, `Error loading lesson ${targetLessonNo}`, `加载第 ${targetLessonNo} 课时出错`, `第${targetLessonNo}時の読み込みエラー`, `${targetLessonNo}차시 로드 오류`),
+          description: err instanceof Error ? err.message : undefined,
+          variant: 'destructive',
+        })
+      } finally {
+        setDirectLessonLoading(false)
+        setSwitchingLessonNo(null)
+      }
+    },
+    [sendCurriculumDataToStudent, toast, tr]
+  )
+
+  useEffect(() => {
+    if (worksheetId || phoneFollowerId || deskLinkId) return
+    const urlCurrId = (searchParams?.get('curriculumId') || '').trim()
+    if (!urlCurrId) return
+    const rawLesson = Number(searchParams?.get('lesson') || '1')
+    const urlLessonNo = Number.isFinite(rawLesson) && rawLesson >= 1 ? Math.floor(rawLesson) : 1
+    const key = `${urlCurrId}:${urlLessonNo}`
+    if (directHydratedKeyRef.current === key) return
+    if (curriculumId === urlCurrId && activeLessonNo === urlLessonNo && slides.length > 0) {
+      directHydratedKeyRef.current = key
+      return
+    }
+    directHydratedKeyRef.current = key
+    void loadCurriculumLessonInPlace(urlCurrId, urlLessonNo, slideMode)
+  }, [worksheetId, phoneFollowerId, deskLinkId, searchParams, curriculumId, activeLessonNo, slides.length, slideMode, loadCurriculumLessonInPlace])
+
+  const openAttachClassFromSlide = useCallback(() => {
+    if (!curriculumId || !lessonSubjectId || !lessonGradeLevelId) {
+      toast({
+        title: tr('Chưa đủ thông tin môn/khối để gắn lớp', 'Missing subject/grade to attach class', '缺少科目或年级信息', '科目または学年情報が不足しています', '과목/학년 정보가 부족합니다'),
+        variant: 'destructive',
+      })
+      return
+    }
+    setAttachClasses([])
+    setAttachClassLoading(true)
+    setAttachClassOpen(true)
+    void listClassesForTeaching(lessonSubjectId, lessonGradeLevelId)
+      .then((rows) => {
+        setAttachClasses(rows)
+      })
+      .catch(() => {
+        setAttachClasses([])
+      })
+      .finally(() => {
+        setAttachClassLoading(false)
+      })
+  }, [curriculumId, lessonSubjectId, lessonGradeLevelId, toast, tr])
+
+  const handleAttachClassPickFromSlide = useCallback(
+    async (targetClassId: string) => {
+      setAttachClassOpen(false)
+      if (!curriculumId || !lessonSubjectId) return
+      const lessonNo = activeLessonNo && activeLessonNo >= 1 ? activeLessonNo : 1
+      const res = await attachLessonToClass({
+        classId: targetClassId,
+        subjectId: lessonSubjectId,
+        curriculumId,
+        lessonNo,
+      })
+      if (res.ok) {
+        const picked = attachClasses.find((c) => c.classId === targetClassId)
+        toast({
+          title: tr('Đã gắn tiết vào lớp!', 'Lesson attached to class!', '已关联到班级！', 'クラスに割り当てました！', '학급에 연결되었습니다!'),
+          description: tr(
+            `Tiết ${lessonNo} đã gắn cho lớp ${picked?.className ?? ''}. Bài ôn tập tương tác đang tự động gửi tới học sinh lớp đó.`,
+            `Lesson ${lessonNo} attached to ${picked?.className ?? ''}. Interactive review is being assigned to students.`,
+            `第 ${lessonNo} 课时已关联到 ${picked?.className ?? ''}，互动复习将自动发送给该班学生。`,
+            `第${lessonNo}時を${picked?.className ?? ''}に割り当てました。復習が自動で配信されます。`,
+            `${lessonNo}차시가 ${picked?.className ?? ''}에 연결되어 학생들에게 복습이 자동 배정됩니다.`
+          ),
+        })
+      }
+    },
+    [curriculumId, lessonSubjectId, activeLessonNo, attachClasses, toast, tr]
+  )
+
   return (
     <div key={apple.ios ? 'apple-ios' : apple.mac ? 'apple-mac' : 'win'} {...apple.shellProps} className={cn('fixed inset-0 z-50 flex w-screen flex-col items-stretch overflow-x-hidden bg-slate-950 text-white', narrowTeacherLayout ? '!bottom-auto !h-dvh !max-h-dvh overflow-hidden' : 'h-screen', !narrowTeacherLayout && (apple.mac ? 'overflow-hidden' : 'overflow-y-auto'))}>
+      {directLessonLoading && slides.length === 0 ? (
+        <div className="absolute inset-0 z-[80] flex items-center justify-center bg-slate-950/95 px-6 text-center">
+          <div className="flex max-w-md flex-col items-center gap-3">
+            <Loader2 className="h-10 w-10 animate-spin text-violet-400" />
+            <p className="text-xl font-bold text-white">
+              {tr(
+                `Đang dựng Slide Tiết ${switchingLessonNo ?? 1} kèm học liệu trực quan...`,
+                `Preparing Lesson ${switchingLessonNo ?? 1} visual slides...`,
+                `正在生成第 ${switchingLessonNo ?? 1} 课时图文幻灯片...`,
+                `第${switchingLessonNo ?? 1}時のビジュアルスライドを準備中...`,
+                `${switchingLessonNo ?? 1}차시 시각 슬라이드를 준비 중...`
+              )}
+            </p>
+            <p className="text-sm text-slate-300">
+              {tr(
+                'Vui lòng đợi trong giây lát để mở thẳng giao diện trình chiếu đẹp mắt.',
+                'Please wait a moment while we open your visual slide presentation.',
+                '请稍候，正在为您直接打开教学幻灯片界面。',
+                'プレゼンテーション画面を開くまで少々お待ちください。',
+                '수업 슬라이드 화면을 여는 중입니다. 잠시만 기다려 주세요.'
+              )}
+            </p>
+          </div>
+        </div>
+      ) : null}
+      <TeachClassDialog
+        open={attachClassOpen}
+        loading={attachClassLoading}
+        classes={attachClasses}
+        locale={uiLocale}
+        labels={{
+          title: tr('Chọn lớp để gắn tiết dạy', 'Choose a class to attach lesson', '选择上课班级', '授業するクラスを選択', '수업할 학급 선택'),
+          lead: tr(
+            'Chỉ hiện lớp cùng khối với giáo trình này. Tiết gắn vào môn của cô trong lớp đã chọn.',
+            'Only classes in the same grade as this curriculum are listed.',
+            '只显示与本课程同一年级的班级。',
+            'このカリキュラムと同じ学年のクラスだけ表示します。',
+            '이 교육과정과 같은 학년의 학급만 표시합니다.'
+          ),
+          autoReviewNote: tr(
+            'Ghi chú: Chọn lớp sẽ tự động gắn bài ôn tập tương tác của tiết này vào mục Việc cần làm và gửi thông báo cho tất cả học sinh lớp đó.',
+            'Note: Selecting a class automatically assigns this lesson’s interactive review as a to-do item and notifies all students in that class.',
+            '提示：选择班级后，系统会自动将该课时的互动复习加入待办事项并通知该班全体学生。',
+            'メモ：クラスを選ぶと、この時間のインタラクティブ復習が自動的に課題として追加され、クラスの生徒全員に通知されます。',
+            '안내: 학급을 선택하면 이 차시의 인터랙티브 복습이 할 일로 자동 배정되고 해당 학급 모든 학생에게 알림이 전송됩니다.'
+          ),
+          loading: tr('Đang tải danh sách lớp…', 'Loading classes…', '正在加载班级…', 'クラスを読み込み中…', '학급 불러오는 중…'),
+          skip: tr('Đóng', 'Close', '关闭', '閉じる', '닫기'),
+        }}
+        onPick={(cid) => void handleAttachClassPickFromSlide(cid)}
+        onSkip={() => setAttachClassOpen(false)}
+      />
       {enterClass && (slides.length === 0 || lessonSlidesPending) ? (
         <div className="absolute inset-0 z-[80] flex items-center justify-center bg-slate-950 px-6 text-center">
           <div>
@@ -9585,6 +9862,81 @@ export default function CurriculumViewPage() {
         <PresentationControlBar
           variant="teacher"
           tr={tr}
+          leftSlot={
+            !worksheetId ? (
+              <>
+                <a
+                  href="/giao-trinh?tab=library"
+                  className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-slate-500/70 bg-slate-800/90 px-2.5 text-xs font-semibold text-slate-100 whitespace-nowrap transition hover:bg-slate-700"
+                  title={tr('Mở kho Giáo trình của tôi', 'Open My Curricula', '打开我的课程库', 'マイカリキュラムを開く', '내 교육과정 열기')}
+                >
+                  <FolderOpen className="h-4 w-4 shrink-0 text-violet-300" />
+                  {tr('Giáo trình của tôi', 'My curricula', '我的课程', 'マイ教材', '내 교육과정')}
+                </a>
+                {curriculumId ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        disabled={switchingLessonNo !== null}
+                        className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-600/25 px-2.5 text-xs font-semibold text-sky-100 whitespace-nowrap transition hover:bg-sky-600/40 disabled:opacity-60"
+                        title={tr('Chuyển tiết học hoặc xem bản chữ / gắn lớp dạy', 'Switch lesson or view text / attach class', '切换课时或查看教案/关联班级', '授業の切替・本文表示・クラス割当', '차시 전환 / 본문 보기 / 학급 연결')}
+                      >
+                        {switchingLessonNo !== null ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                        ) : null}
+                        <span>
+                          {tr('Tiết', 'Lesson', '第', '第', '')}{' '}
+                          {activeLessonNo && activeLessonNo >= 1 ? activeLessonNo : 1}
+                          {curriculumLessonCount && curriculumLessonCount > 1 ? `/${curriculumLessonCount}` : ''}
+                        </span>
+                        <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" className="z-[120] min-w-[210px]">
+                      {Array.from(
+                        { length: Math.max(curriculumLessonCount ?? 1, activeLessonNo ?? 1) },
+                        (_, idx) => idx + 1
+                      ).map((n) => {
+                        const isCurrent = (activeLessonNo ?? 1) === n
+                        return (
+                          <DropdownMenuItem
+                            key={n}
+                            disabled={switchingLessonNo !== null}
+                            onClick={() => {
+                              if (!isCurrent && curriculumId) {
+                                void loadCurriculumLessonInPlace(curriculumId, n, slideMode)
+                              }
+                            }}
+                            className="flex items-center justify-between gap-2 text-xs font-medium"
+                          >
+                            <span>
+                              {tr(`Tiết ${n}`, `Lesson ${n}`, `第 ${n} 课时`, `第${n}時`, `${n}차시`)}
+                            </span>
+                            {isCurrent ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : null}
+                          </DropdownMenuItem>
+                        )
+                      })}
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem asChild className="text-xs font-medium">
+                        <a href={`/giao-trinh?openCurriculum=${encodeURIComponent(curriculumId)}`}>
+                          <FileText className="mr-2 h-3.5 w-3.5 text-violet-600" />
+                          {tr('Xem bản chữ & Phiếu bài tập', 'View text & worksheets', '查看文字教案与练习', '本文・ワークシートを見る', '본문 및 활동지 보기')}
+                        </a>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={openAttachClassFromSlide}
+                        className="text-xs font-medium"
+                      >
+                        <Users className="mr-2 h-3.5 w-3.5 text-emerald-600" />
+                        {tr('Gắn lớp dạy tiết này', 'Attach lesson to class', '将本课时关联到班级', 'この時間をクラスに割当', '이 차시를 학급에 연결')}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : null}
+              </>
+            ) : undefined
+          }
           currentIndex={currentIndex}
           totalSlides={slideTitles.length || slides.length}
           teacherTimerSeconds={teacherTimerSeconds}
@@ -9607,6 +9959,38 @@ export default function CurriculumViewPage() {
           nextDisabled={beatAtEnd}
           onOpenStudentView={!phoneFollowerId && slides.length > 0 ? openStudentView : undefined}
           onPhoneControl={!phoneFollowerId && studentViewerReady ? () => setPhoneRemoteOpen(true) : undefined}
+          onOpenClassroomGame={
+            curriculumId && !worksheetId
+              ? () => {
+                  const lessonNo = activeLessonNo && activeLessonNo >= 1 ? activeLessonNo : 1
+                  const returnSlide =
+                    typeof window !== 'undefined'
+                      ? `${window.location.pathname}${window.location.search}`
+                      : ''
+                  const q = new URLSearchParams()
+                  q.set('curriculum', curriculumId)
+                  q.set('lesson', String(lessonNo))
+                  if (returnSlide) q.set('returnSlide', returnSlide)
+                  window.location.href = `/tro-choi?${q.toString()}`
+                }
+              : undefined
+          }
+          onOpenLessonReview={
+            curriculumId && !worksheetId
+              ? () => {
+                  const lessonNo = activeLessonNo && activeLessonNo >= 1 ? activeLessonNo : 1
+                  const returnSlide =
+                    typeof window !== 'undefined'
+                      ? `${window.location.pathname}${window.location.search}`
+                      : ''
+                  const q = new URLSearchParams()
+                  q.set('curriculum', curriculumId)
+                  q.set('lesson', String(lessonNo))
+                  if (returnSlide) q.set('returnSlide', returnSlide)
+                  window.location.href = `/giao-trinh/lo-trinh?${q.toString()}`
+                }
+              : undefined
+          }
           onShareStudentDisplay={() => {
             if (isHandheldLessonScreen()) requestStudentWindowOnTv()
             else void shareStudentWindowToDisplay()

@@ -17,12 +17,21 @@ export function generateMetadata() {
   })
 }
 
+function safeReturnSlideUrl(raw: string | undefined): string | null {
+  const v = String(raw ?? '').trim()
+  if (!v.startsWith('/') || v.startsWith('//')) return null
+  return v
+}
+
 export default async function TeacherLiveGameProjectorPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string; gameId: string }>
+  searchParams: Promise<{ returnSlide?: string }>
 }) {
   const { id: classId, gameId } = await params
+  const sp = await searchParams
   const user = await getUserOrBypass()
   if (!user) redirectToLogin()
 
@@ -32,11 +41,14 @@ export default async function TeacherLiveGameProjectorPage({
   ])
   if (!view || view.classId !== classId) notFound()
 
+  const returnSlide = safeReturnSlideUrl(sp?.returnSlide)
+
   return (
     <LiveGameProjectorClient
       initialView={view}
       className={className || 'Lớp học'}
       backHref={`/lop/${encodeURIComponent(classId)}`}
+      curriculumHref={returnSlide ?? '/giao-trinh'}
     />
   )
 }

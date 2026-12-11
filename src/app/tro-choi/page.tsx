@@ -19,10 +19,16 @@ export const metadata = buildMetadata({
   keywords: ['trò chơi trên lớp', 'đua nhanh', 'rung chuông vàng', 'đấu đội', 'ôn tập lớp học'],
 })
 
+function safeReturnSlideUrl(raw: string | undefined): string | null {
+  const v = String(raw ?? '').trim()
+  if (!v.startsWith('/') || v.startsWith('//')) return null
+  return v
+}
+
 export default async function TroChoiHubPage({
   searchParams,
 }: {
-  searchParams: Promise<{ curriculum?: string; lesson?: string }>
+  searchParams: Promise<{ curriculum?: string; lesson?: string; returnSlide?: string }>
 }) {
   const user = await getUserOrBypass()
   const { locale } = getServerDictionary()
@@ -33,6 +39,16 @@ export default async function TroChoiHubPage({
     requestedCurriculumId && Number.isFinite(requestedLessonNo) && requestedLessonNo >= 1
       ? `${requestedCurriculumId}:${requestedLessonNo}`
       : undefined
+  const returnSlide = safeReturnSlideUrl(sp?.returnSlide)
+  const returnCurriculumHref =
+    returnSlide ??
+    (requestedCurriculumId
+      ? `/giao-trinh?openCurriculum=${encodeURIComponent(requestedCurriculumId)}`
+      : '/giao-trinh')
+  const reviewSwitchHref =
+    requestedCurriculumId && Number.isFinite(requestedLessonNo) && requestedLessonNo >= 1
+      ? `/giao-trinh/lo-trinh?curriculum=${encodeURIComponent(requestedCurriculumId)}&lesson=${requestedLessonNo}${returnSlide ? `&returnSlide=${encodeURIComponent(returnSlide)}` : ''}`
+      : undefined
 
   if (!user) {
     return (
@@ -42,6 +58,7 @@ export default async function TroChoiHubPage({
             isSignedIn={false}
             teacherId={null}
             targets={[]}
+            returnCurriculumHref={returnCurriculumHref}
             recentGames={[]}
             studentActiveGames={[]}
           />
@@ -74,6 +91,9 @@ export default async function TroChoiHubPage({
           teacherId={user.id}
           targets={targets}
           initialLessonKey={requestedLessonKey}
+          returnSlide={returnSlide ?? undefined}
+          returnCurriculumHref={returnCurriculumHref}
+          reviewSwitchHref={reviewSwitchHref}
           recentGames={teacherHub.recentGames}
           studentActiveGames={studentActiveGames}
         />

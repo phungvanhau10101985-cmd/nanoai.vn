@@ -18,6 +18,12 @@ export function generateMetadata() {
   })
 }
 
+function safeReturnSlideUrl(raw: string | undefined): string | null {
+  const v = String(raw ?? '').trim()
+  if (!v.startsWith('/') || v.startsWith('//')) return null
+  return v
+}
+
 export default async function TeacherLearningPathPage({
   searchParams,
 }: {
@@ -27,6 +33,7 @@ export default async function TeacherLearningPathPage({
     classId?: string
     subject?: string
     teacher?: string
+    returnSlide?: string
   }>
 }) {
   const user = await getUserOrBypass()
@@ -49,12 +56,24 @@ export default async function TeacherLearningPathPage({
   const classId = String(sp.classId ?? '').trim()
   const subject = String(sp.subject ?? '').trim()
   const teacher = String(sp.teacher ?? '').trim() || user.id
+  const returnSlide = safeReturnSlideUrl(sp.returnSlide)
+
+  const curriculumHref =
+    returnSlide ?? `/giao-trinh?openCurriculum=${encodeURIComponent(curriculumId)}`
+  const gameQuery = new URLSearchParams()
+  gameQuery.set('curriculum', curriculumId)
+  gameQuery.set('lesson', String(lessonNo))
+  if (returnSlide) gameQuery.set('returnSlide', returnSlide)
+  const gameHref =
+    classId && subject
+      ? `/lop/${encodeURIComponent(classId)}/tro-choi?subject=${encodeURIComponent(subject)}&teacher=${encodeURIComponent(teacher)}&${gameQuery.toString()}`
+      : `/tro-choi?${gameQuery.toString()}`
 
   const backHref =
     classId && subject
       ? `/lop/${encodeURIComponent(classId)}/on-bai?subject=${encodeURIComponent(subject)}&teacher=${encodeURIComponent(teacher)}`
-      : `/giao-trinh?openCurriculum=${encodeURIComponent(curriculumId)}`
-  const backLabel = classId && subject ? 'Quay lại danh sách ôn bài của lớp' : 'Quay lại giáo trình'
+      : curriculumHref
+  const backLabel = classId && subject ? 'Quay lại danh sách ôn bài của lớp' : 'Quay về giáo trình'
 
   return (
     <div className="app-shell min-h-screen bg-background">
@@ -68,6 +87,8 @@ export default async function TeacherLearningPathPage({
         openReports={openReports}
         backHref={backHref}
         backLabel={backLabel}
+        curriculumHref={curriculumHref}
+        gameHref={gameHref}
       />
     </div>
   )

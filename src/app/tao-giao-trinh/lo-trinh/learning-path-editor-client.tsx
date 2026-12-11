@@ -6,10 +6,12 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  BookOpen,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Eye,
+  Gamepad2,
   Loader2,
   Pencil,
   Plus,
@@ -214,6 +216,8 @@ export function LearningPathEditorClient({
   openReports = [],
   backHref,
   backLabel,
+  curriculumHref,
+  gameHref,
 }: {
   curriculumId: string
   lessonNo: number
@@ -224,6 +228,8 @@ export function LearningPathEditorClient({
   openReports?: StepIssueReportRow[]
   backHref: string
   backLabel: string
+  curriculumHref?: string
+  gameHref?: string
 }) {
   const [storedRow, setStoredRow] = useState<StoredLearningPathRow | null>(initialPath)
   const [draft, setDraft] = useState<LearningPathJson | null>(initialPath?.pathJson ?? null)
@@ -458,13 +464,35 @@ export function LearningPathEditorClient({
       {/* Header gọn gàng */}
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <Link
-            href={backHref}
-            className="mb-2 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            {backLabel}
-          </Link>
+          <div className="mb-2.5 flex flex-wrap items-center gap-2">
+            {curriculumHref ? (
+              <Link
+                href={curriculumHref}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-violet-300 bg-violet-50 px-3 py-1.5 text-xs font-bold text-violet-950 transition hover:bg-violet-100 dark:border-violet-700/70 dark:bg-violet-950/50 dark:text-violet-100"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                ← Quay về giáo trình
+              </Link>
+            ) : null}
+            {gameHref ? (
+              <Link
+                href={gameHref}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-950 transition hover:bg-rose-100 dark:border-rose-700/70 dark:bg-rose-950/50 dark:text-rose-100"
+              >
+                <Gamepad2 className="h-3.5 w-3.5" />
+                Mở trò chơi
+              </Link>
+            ) : null}
+            {backHref !== curriculumHref ? (
+              <Link
+                href={backHref}
+                className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                {backLabel}
+              </Link>
+            ) : null}
+          </div>
           <h1 className="text-xl font-extrabold text-foreground sm:text-2xl">
             Duyệt bài ôn · Tiết {lessonNo}
           </h1>

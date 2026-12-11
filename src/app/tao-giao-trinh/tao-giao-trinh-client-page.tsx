@@ -1281,8 +1281,7 @@ export default function TaoGiaoTrinhClientPage({
       return
     }
     setStep('GENERATING')
-    const reserved = reserveTeachWindow()
-    setTeachLaunchPhase(reserved ? 'creating' : 'blocked')
+    setTeachLaunchPhase('creating')
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
     try {
       const fd = new FormData()
@@ -1527,8 +1526,7 @@ export default function TaoGiaoTrinhClientPage({
     if (!createMode || numLessons == null || !subjectId || !gradeLevelId) return
     if (createMode === 'topic') {
       setStep('GENERATING')
-      const reserved = reserveTeachWindow()
-      setTeachLaunchPhase(reserved ? 'creating' : 'blocked')
+      setTeachLaunchPhase('creating')
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
       const formData = new FormData()
       formData.append('createMode', 'topic')
@@ -1640,8 +1638,7 @@ export default function TaoGiaoTrinhClientPage({
       return
     }
     if (numLessons == null) return
-    const reserved = reserveTeachWindow()
-    setTeachLaunchPhase(reserved ? 'slides' : 'blocked')
+    setTeachLaunchPhase('slides')
     setOpenExistingLoading(true)
     try {
       let targetId = existingCurriculumId
@@ -1963,13 +1960,6 @@ export default function TaoGiaoTrinhClientPage({
     setWorksheetEditSaving(false)
   }
 
-  const reserveTeachWindow = () => {
-    if (teachWindowRef.current && !teachWindowRef.current.closed) return teachWindowRef.current
-    const popup = openDetachedTeacherSlideWindow(`/giao-trinh/giao-vien?t=${Date.now()}&vao-lop=1`)
-    teachWindowRef.current = popup
-    return popup
-  }
-
   const cancelTeachLaunch = () => {
     const opened = teachWindowRef.current
     teachWindowRef.current = null
@@ -2058,9 +2048,15 @@ export default function TaoGiaoTrinhClientPage({
             : mode === 'shared'
               ? (infographicShared ?? infographicOriginal ?? infographicPersonal)
               : infographicShared ?? infographicOriginal ?? infographicPersonal)
+      const gvParams = new URLSearchParams()
+      if (curriculumId) gvParams.set('curriculumId', curriculumId)
+      if (selectedLessonNoRef.current && selectedLessonNoRef.current >= 1) {
+        gvParams.set('lesson', String(selectedLessonNoRef.current))
+      }
+      gvParams.set('t', String(Date.now()))
       const w = existingWindow && !existingWindow.closed
         ? existingWindow
-        : openDetachedTeacherSlideWindow('/giao-trinh/giao-vien?t=' + Date.now())
+        : openDetachedTeacherSlideWindow(`/giao-trinh/giao-vien?${gvParams.toString()}`)
       teacherSlideWindowRef.current = w
       if (w) {
         const send = () => {
@@ -2108,60 +2104,36 @@ export default function TaoGiaoTrinhClientPage({
     selectedLessonNoRef.current = 1
     versionChooseArmedRef.current = true
     chooseSlideVersion('shared')
-    let popup = teachWindowRef.current
-    if (!popup || popup.closed) {
-      popup = reserveTeachWindow()
-    }
-    if (!popup) {
-      setTeachLaunchPhase('blocked')
-      return
-    }
-    const waitingSlides = [{
-      title: tr('Tiết 1', 'Lesson 1', '第 1 课时', '第1時', '1차시'),
-      blocks: [{
-        header: tr('Nội dung', 'Content', '内容', '内容', '내용'),
-        content: tr(
-          'Đang tạo slide tiết 1. Giữ cửa sổ này mở.',
-          'Creating lesson 1 slides. Keep this window open.',
-          '正在创建第 1 课时幻灯片。请保持此窗口打开。',
-          '第1時のスライドを作成中。このウィンドウは開いたままにしてください。',
-          '1차시 슬라이드를 만드는 중입니다. 이 창을 닫지 마세요.'
-        ),
-      }],
-      teacherNotes: PENDING_LESSON_SLIDES_NOTE,
-    }] as unknown as AISlideData[]
-    openGiaoVienWindow(waitingSlides, 'shared', undefined, null, undefined, popup)
     try {
-      await ensureCurriculumLessonSlidesPreparedAction(id, 1)
-      let mode: SlideVersionChoice = 'shared'
-      let res = await getCurriculumSlidesByLessonCachedAction(id, 'shared', 1)
-      if (!(res?.success && Array.isArray(res.slides) && res.slides.length > 0)) {
-        mode = 'original'
-        res = await getCurriculumSlidesByLessonCachedAction(id, 'original', 1)
-      }
-      if (!(res?.success && Array.isArray(res.slides) && res.slides.length > 0)) {
-        setTeachLaunchPhase('blocked')
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(LAST_OPENED_CURRICULUM_KEY, id)
+        } catch {
+          /* ignore */
+        }
+        const existingPopup = teachWindowRef.current
+        teachWindowRef.current = null
+        if (existingPopup && !existingPopup.closed) {
+          try { existingPopup.close() } catch { /* ignore */ }
+        }
         toast({
-          title: tr('Chưa mở được tiết 1', 'Could not open lesson 1', '未能打开第 1 课时', '第1時を開けません', '1차시를 열지 못했습니다'),
-          variant: 'destructive',
+          title: tr('Đang mở Slide Tiết 1…', 'Opening Lesson 1 slides…', '正在打开第 1 课时幻灯片…', '第1時のスライドを開いています…', '1차시 슬라이드를 여는 중…'),
+          description: tr(
+            'Đưa bạn thẳng vào giao diện trình chiếu trực quan có hình ảnh học liệu.',
+            'Taking you straight to the visual slide presentation.',
+            '正在直接进入图文课件界面。',
+            'ビジュアルスライド画面へ移動します。',
+            '시각 슬라이드 화면으로 바로 이동합니다.'
+          ),
+          duration: 3000,
         })
-        return
+        const nextParams = new URLSearchParams()
+        nextParams.set('curriculumId', id)
+        nextParams.set('lesson', '1')
+        const classIdFromUrl = new URLSearchParams(window.location.search).get('classId')?.trim()
+        if (classIdFromUrl) nextParams.set('classId', classIdFromUrl)
+        window.location.assign(`/giao-trinh/giao-vien?${nextParams.toString()}`)
       }
-      chooseSlideVersion(mode)
-      const lessonMarkdown = typeof (res as { lessonMarkdown?: unknown }).lessonMarkdown === 'string'
-        ? String((res as { lessonMarkdown?: string }).lessonMarkdown || '')
-        : ''
-      const curriculumInfographic =
-        typeof (res as { curriculumInfographic?: unknown }).curriculumInfographic === 'object'
-          ? ((res as { curriculumInfographic?: SlideInfographic }).curriculumInfographic ?? undefined)
-          : undefined
-      const lessonInfographic =
-        typeof (res as { lessonInfographic?: unknown }).lessonInfographic === 'object'
-          ? ((res as { lessonInfographic?: SlideInfographic }).lessonInfographic ?? undefined)
-          : undefined
-      openGiaoVienWindow(res.slides as AISlideData[], mode, curriculumInfographic, lessonMarkdown || null, lessonInfographic, popup)
-      try { popup.focus() } catch { /* ignore */ }
-      setTeachLaunchPhase('ready')
     } catch (error) {
       setTeachLaunchPhase('blocked')
       toast({
@@ -2170,7 +2142,7 @@ export default function TaoGiaoTrinhClientPage({
         variant: 'destructive',
       })
     }
-  }, [openGiaoVienWindow, toast, tr, chooseSlideVersion])
+  }, [toast, tr, chooseSlideVersion])
   launchFirstLessonRef.current = launchFirstLesson
 
   const beginTeachOpen = useCallback((open: () => void): number => {
@@ -3335,10 +3307,16 @@ export default function TaoGiaoTrinhClientPage({
     hasAutoRestoredCurriculumRef.current = true
     try {
       const params = new URLSearchParams(window.location.search)
+      const tabParam = params.get('tab')?.trim()
       const openId = params.get('openCurriculum')?.trim()
       const classId = params.get('classId')?.trim() ?? ''
       const subjectFromClass = params.get('subject')?.trim() ?? ''
       const gradeFromClass = params.get('grade')?.trim() ?? ''
+      if (tabParam === 'library') {
+        setFeatureSection('library')
+        setShowBrowse(true)
+        return
+      }
       if (openId) {
         skipNextResultScrollRef.current = true
         void handleLoadCurriculum(openId, { skipScroll: true }).then(() => {
@@ -5063,24 +5041,17 @@ export default function TaoGiaoTrinhClientPage({
               ? tr('Đang mở tiết 1', 'Opening lesson 1', '正在打开第 1 课时', '第1時を開いています', '1차시를 여는 중')
               : tr('AI đang tạo giáo trình', 'AI is creating curriculum', 'AI 正在创建课程', 'AIがカリキュラムを作成中', 'AI가 교육과정 생성 중')}
             description={teachLaunchPhase === 'slides'
-              ? tr('Cửa sổ tiết 1 đang mở. Giữ nó, đừng tắt. Slide sẽ hiện khi soạn xong.', 'The lesson 1 window is open. Keep it open. Slides appear when they are ready.', '第 1 课时窗口已打开。请保持打开。幻灯片准备好后会显示。', '第1時のウィンドウは開いています。閉じずに待ってください。', '1차시 창이 열려 있습니다. 닫지 마세요. 슬라이드가 준비되면 나타납니다.')
-              : teachLaunchPhase === 'blocked'
-                ? tr('Trình duyệt chưa cho mở cửa sổ. Bấm nút bên dưới, rồi giữ cửa sổ đó mở.', 'The browser has not allowed the window. Click the button below, then keep that window open.', '浏览器尚未允许打开窗口。请点击下面的按钮，并保持该窗口打开。', 'ブラウザがウィンドウを許可していません。下のボタンを押し、そのウィンドウは開いたままにしてください。', '브라우저가 창을 허용하지 않았습니다. 아래 버튼을 누른 뒤 그 창을 닫지 마세요.')
-                : tr('Đang soạn bài. Cửa sổ tiết 1 đã mở, giữ nó cho đến khi slide hiện.', 'Creating the lesson. The lesson 1 window is open. Keep it until the slides appear.', '正在备课。第 1 课时窗口已打开，请保持到幻灯片出现。', '授業を作成中です。第1時のウィンドウは開いたままにしてください。', '수업을 만드는 중입니다. 1차시 창을 슬라이드가 나올 때까지 유지하세요.')}
+              ? tr('Đã tạo giáo trình xong — đang mở thẳng Slide Tiết 1 kèm hình ảnh học liệu…', 'Curriculum created — opening Lesson 1 visual slides…', '课程已生成，正在直接打开第 1 课时图文幻灯片…', '教材作成完了 — 第1時のビジュアルスライドを開いています…', '교육과정 생성 완료 — 1차시 시각 슬라이드를 바로 여는 중…')
+              : tr('AI đang soạn giáo trình và sẽ đưa bạn vào thẳng Slide Tiết 1 ngay khi hoàn tất.', 'AI is creating your curriculum and will take you straight to Lesson 1 slides.', 'AI 正在生成课程，完成后将直接进入第 1 课时幻灯片。', 'AIが教材を作成中です。完了次第、第1時のスライドへ移動します。', 'AI가 교육과정을 생성 중이며 완료 즉시 1차시 슬라이드로 이동합니다.')}
           />
         )}
-        {step === 'GENERATING' && teachLaunchPhase === 'blocked' && (
+        {step === 'GENERATING' && teachLaunchPhase === 'blocked' && curriculumId && (
           <Button
             type="button"
             className="mt-4 h-12 w-full text-base font-semibold bg-violet-600 text-white hover:bg-violet-700"
-            onClick={() => {
-              const opened = reserveTeachWindow()
-              if (!opened) return
-              setTeachLaunchPhase(curriculumId ? 'slides' : 'creating')
-              if (curriculumId) void launchFirstLessonRef.current(curriculumId)
-            }}
+            onClick={() => void launchFirstLessonRef.current(curriculumId)}
           >
-            {tr('Mở cửa sổ tiết 1', 'Open the lesson 1 window', '打开第 1 课时窗口', '第1時のウィンドウを開く', '1차시 창 열기')}
+            {tr('Mở Slide Tiết 1', 'Open Lesson 1 slides', '打开第 1 课时幻灯片', '第1時のスライドを開く', '1차시 슬라이드 열기')}
           </Button>
         )}
 

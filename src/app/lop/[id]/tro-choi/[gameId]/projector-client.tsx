@@ -6,6 +6,7 @@ import QRCode from 'qrcode'
 import {
   ArrowLeft,
   Bell,
+  BookOpen,
   CheckCircle2,
   Eye,
   HeartHandshake,
@@ -35,10 +36,12 @@ export function LiveGameProjectorClient({
   initialView,
   className,
   backHref,
+  curriculumHref = '/giao-trinh',
 }: {
   initialView: TeacherLiveGameView
   className: string
   backHref: string
+  curriculumHref?: string
 }) {
   const [view, setView] = useState<TeacherLiveGameView>(initialView)
   const [busy, setBusy] = useState(false)
@@ -102,13 +105,20 @@ export function LiveGameProjectorClient({
       {/* Top projector bar */}
       <header className="border-b border-slate-800 bg-slate-900/90 px-4 py-3">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              href={curriculumHref}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-violet-400/50 bg-violet-600/80 px-3 py-1.5 text-xs font-bold text-white hover:bg-violet-500"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              Quay về giáo trình
+            </Link>
             <Link
               href={backHref}
               className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Thoát
+              Về lớp
             </Link>
             <div>
               <p className="text-sm font-extrabold">

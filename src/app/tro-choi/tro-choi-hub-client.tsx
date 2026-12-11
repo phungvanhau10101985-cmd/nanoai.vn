@@ -64,6 +64,9 @@ export function TroChoiHubClient({
   teacherId,
   targets,
   initialLessonKey,
+  returnSlide,
+  returnCurriculumHref = '/giao-trinh',
+  reviewSwitchHref,
   recentGames,
   studentActiveGames,
 }: {
@@ -71,6 +74,9 @@ export function TroChoiHubClient({
   teacherId: string | null
   targets: TeacherGameHubTarget[]
   initialLessonKey?: string
+  returnSlide?: string
+  returnCurriculumHref?: string
+  reviewSwitchHref?: string
   recentGames: TeacherGameHubRecentRow[]
   studentActiveGames: ActiveLiveGameBrief[]
 }) {
@@ -157,9 +163,8 @@ export function TroChoiHubClient({
         setLaunchError(data?.error || 'Không mở được phòng chơi.')
         return
       }
-      router.push(
-        `/lop/${encodeURIComponent(selectedTarget.classId)}/tro-choi/${encodeURIComponent(data.id)}`
-      )
+      const nextUrl = `/lop/${encodeURIComponent(selectedTarget.classId)}/tro-choi/${encodeURIComponent(data.id)}${returnSlide ? `?returnSlide=${encodeURIComponent(returnSlide)}` : ''}`
+      router.push(nextUrl)
     } catch {
       setLaunchError('Lỗi mạng khi tạo phòng chơi.')
     } finally {
@@ -180,6 +185,26 @@ export function TroChoiHubClient({
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-6 sm:py-8">
+      {/* Thanh chuyển nhanh về Giáo trình / Ôn tập */}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <Link
+          href={returnCurriculumHref}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-violet-300 bg-violet-50 px-3 py-1.5 text-xs font-bold text-violet-950 transition hover:bg-violet-100 dark:border-violet-700/70 dark:bg-violet-950/50 dark:text-violet-100"
+        >
+          <BookOpen className="h-3.5 w-3.5" />
+          ← Quay về giáo trình
+        </Link>
+        {reviewSwitchHref ? (
+          <Link
+            href={reviewSwitchHref}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-950 transition hover:bg-emerald-100 dark:border-emerald-700/70 dark:bg-emerald-950/50 dark:text-emerald-100"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Mở Ôn tập
+          </Link>
+        ) : null}
+      </div>
+
       {/* Header */}
       <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">

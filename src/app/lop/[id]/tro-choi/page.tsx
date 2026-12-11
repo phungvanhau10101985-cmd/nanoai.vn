@@ -28,12 +28,24 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   })
 }
 
+function safeReturnSlideUrl(raw: string | undefined): string | null {
+  const v = String(raw ?? '').trim()
+  if (!v.startsWith('/') || v.startsWith('//')) return null
+  return v
+}
+
 export default async function ClassLiveGameHubPage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ subject?: string; teacher?: string; curriculum?: string; lesson?: string }>
+  searchParams: Promise<{
+    subject?: string
+    teacher?: string
+    curriculum?: string
+    lesson?: string
+    returnSlide?: string
+  }>
 }) {
   const { id: classId } = await params
   const user = await getLopViewer(classId)
@@ -43,6 +55,7 @@ export default async function ClassLiveGameHubPage({
   if (!focus) redirect(`/lop/${classId}`)
   const requestedCurriculumId = String(sp.curriculum ?? '').trim()
   const requestedLessonNo = Number(sp.lesson ?? 0)
+  const returnSlide = safeReturnSlideUrl(sp.returnSlide)
 
   const access = await loadClassReviewAccess(classId, user.id, focus.subjectId, focus.teacherId)
   if (!access || !access.payload.isTeacher) notFound()
@@ -136,6 +149,7 @@ export default async function ClassLiveGameHubPage({
           backHref={backHref}
           reviewHref={reviewHref}
           curriculaHref={curriculaHref}
+          returnSlide={returnSlide ?? undefined}
         />
       </CreationToolPageShell>
     </div>

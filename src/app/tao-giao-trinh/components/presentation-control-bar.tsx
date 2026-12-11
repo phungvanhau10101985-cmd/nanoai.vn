@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { ChevronLeft, ChevronRight, X, Printer, BarChart2, Play, Pause, Settings2, Timer, RotateCcw, Presentation, Monitor, Link2, Smartphone, Tv } from 'lucide-react'
+import { ChevronLeft, ChevronRight, X, Printer, BarChart2, Play, Pause, Settings2, Timer, RotateCcw, Presentation, Monitor, Link2, Smartphone, Tv, Gamepad2, BookOpen } from 'lucide-react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 
@@ -108,6 +108,12 @@ export interface PresentationControlBarProps {
   phoneControlLeading?: boolean
   /** Chia sẻ đúng cửa sổ học sinh lên tivi hoặc máy chiếu. */
   onShareStudentDisplay?: () => void
+  /** Giáo viên: mở nhanh Trò chơi trên lớp cho tiết đang mở. */
+  onOpenClassroomGame?: () => void
+  /** Giáo viên: mở nhanh trang Ôn tập tương tác cho tiết đang mở. */
+  onOpenLessonReview?: () => void
+  /** Cụm nút đặt sát bên trái thanh điều khiển (VD: Giáo trình của tôi, Chuyển tiết). */
+  leftSlot?: React.ReactNode
 }
 
 export function PresentationControlBar({
@@ -161,6 +167,9 @@ export function PresentationControlBar({
   onPhoneControl,
   phoneControlLeading = false,
   onShareStudentDisplay,
+  onOpenClassroomGame,
+  onOpenLessonReview,
+  leftSlot,
 }: PresentationControlBarProps) {
   const isStudent = variant === 'student'
   const isTeacher = variant === 'teacher'
@@ -238,7 +247,8 @@ export function PresentationControlBar({
             : SHARED_LAYOUT.container,
         theme.text,
         // Keep right controls visible by pinning content to the right.
-        !phoneStudent && !phoneTeacher && prioritizeRightControls && 'justify-end flex-nowrap overflow-x-hidden',
+        !phoneStudent && !phoneTeacher && prioritizeRightControls && !leftSlot && 'justify-end flex-nowrap overflow-x-hidden',
+        !phoneStudent && !phoneTeacher && prioritizeRightControls && leftSlot && 'justify-between flex-nowrap overflow-x-hidden',
         appleMacBar && !phoneStudent && !phoneTeacher && '!flex-nowrap overflow-x-auto overflow-y-hidden [scrollbar-width:thin]',
         // Giao diện học sinh slide-interaction: toàn bộ control bar (visua, cài đặt...) phải click được.
         shareButtonClickableWhenParentDisabled && 'pointer-events-auto'
@@ -249,12 +259,51 @@ export function PresentationControlBar({
           {currentIndex + 1} / {totalSlides}
         </span>
       )}
+      {leftSlot ? (
+        <div className="flex items-center gap-1.5 shrink-0">{leftSlot}</div>
+      ) : null}
       {phoneStudent && (
         <span className="sticky left-0 z-10 shrink-0 rounded-md bg-black px-2 py-1 text-xs font-semibold tabular-nums text-white">
           {currentIndex + 1}/{totalSlides}
         </span>
       )}
       <div className={cn(SHARED_LAYOUT.rightGroup, phoneStudent ? 'min-w-0 flex-1 !flex-nowrap justify-start gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden' : phoneTeacher ? 'w-max shrink-0 !flex-nowrap justify-start gap-1.5' : prioritizeRightControls && 'ml-auto w-full md:w-max justify-end', appleMacBar && !phoneStudent && !phoneTeacher && 'ml-0 w-max max-w-none shrink-0 justify-start')}>
+        {onOpenClassroomGame ? (
+          <button
+            type="button"
+            data-control="mo-tro-choi"
+            onClick={onOpenClassroomGame}
+            className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-rose-400/50 bg-rose-600/90 px-2.5 text-xs font-semibold text-white whitespace-nowrap hover:bg-rose-500"
+            title={tr(
+              'Mở trò chơi trực tiếp trên lớp cho tiết học này',
+              'Open live classroom game for this lesson',
+              '为本课时开启课堂互动游戏',
+              'この授業のクラスゲームを開く',
+              '이 차시의 수업 게임 열기'
+            )}
+          >
+            <Gamepad2 className="h-4 w-4 shrink-0" />
+            {tr('Trò chơi', 'Game', '游戏', 'ゲーム', '게임')}
+          </button>
+        ) : null}
+        {onOpenLessonReview ? (
+          <button
+            type="button"
+            data-control="mo-on-tap"
+            onClick={onOpenLessonReview}
+            className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-emerald-600/90 px-2.5 text-xs font-semibold text-white whitespace-nowrap hover:bg-emerald-500"
+            title={tr(
+              'Mở bài ôn tập tương tác cho tiết học này',
+              'Open interactive review for this lesson',
+              '打开本课时互动复习',
+              'この授業の復習を開く',
+              '이 차시의 복습 열기'
+            )}
+          >
+            <BookOpen className="h-4 w-4 shrink-0" />
+            {tr('Ôn tập', 'Review', '复习', '復習', '복습')}
+          </button>
+        ) : null}
         {onShareStudentDisplay ? (
           <button
             type="button"
