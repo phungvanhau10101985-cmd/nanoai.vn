@@ -23,6 +23,8 @@ export const CURRICULUM_AI_CHARGE_TYPES = {
   worksheetQuestion: 'curriculum_worksheet_question',
   /** Tách phiếu từ ảnh SGK khi tạo lại hoặc vượt suất miễn phí trong ngày. */
   worksheetSgkExtract: 'curriculum_worksheet_sgk_extract',
+  /** Tạo / tạo lại lộ trình ôn tập tương tác cho tiết học. */
+  learningPathGenerate: 'curriculum_learning_path_generate',
 } as const
 
 /** Tắt trừ credit (local / debug): CURRICULUM_AI_CREDITS_DISABLED=1 */

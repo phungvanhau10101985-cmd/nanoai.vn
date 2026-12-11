@@ -659,6 +659,7 @@ export default function LopDetailClient({
   tuition = null,
   webLocale,
   answerCards = [],
+  learningOverviewSlot = null,
   t,
 }: {
   cls: {
@@ -697,6 +698,7 @@ export default function LopDetailClient({
   tuition?: ClassTuitionView | null
   webLocale: WebLocale
   answerCards?: AnswerCardStudent[]
+  learningOverviewSlot?: React.ReactNode
   t: Dictionary['classes']
 }) {
   const subjectNames = cls.subjectNames ?? []
@@ -1446,7 +1448,7 @@ export default function LopDetailClient({
   return (
     <>
       <Toaster />
-      {subjectScreenOpen && pageMode !== 'hub' ? null : (
+      {subjectScreenOpen && (pageMode !== 'hub' || isTeacher) ? null : (
       <header className={cn(pageMode === 'hub' ? 'mb-5' : 'mb-8')}>
         <div className={cn(pageHero, pageMode === 'hub' && 'p-3 sm:p-4')}>
           {subjectScreenOpen ? null : (
@@ -1625,47 +1627,19 @@ export default function LopDetailClient({
             (() => {
               const opened = openedClassSubject
               if (opened && isTeacher) {
-                const openedLabel = classSubjectRowLabel(opened, webLocale)
-                const openedTeacher = opened.teacherDisplayName?.trim() || t.memberRoleTeacher
-                return (
-                  <section className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-                        onClick={() => goToPreviousPage(`/lop/${cls.id}`)}
-                      >
-                        <ChevronRight className="h-4 w-4 rotate-180" aria-hidden />
-                        {t.classSubjectBack}
-                      </button>
-                      <ClassNameTag name={savedClassName} school={cls.schoolName} />
-                    </div>
-                    <h2 className="text-base font-semibold text-foreground">{openedLabel}</h2>
-                    <p className="text-sm text-muted-foreground">{openedTeacher}</p>
-                  </section>
-                )
+                // Banner không gian môn học đã hiển thị nổi bật phía trên
+                return null
               }
               if (opened) {
                 const scope = subjectScopeSearch(opened)
                 const openedLabel = classSubjectRowLabel(opened, webLocale)
-                const openedTeacher = opened.teacherDisplayName?.trim() || t.memberRoleTeacher
                 return (
-                  <section className="mt-3 space-y-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-                        onClick={() => goToPreviousPage(`/lop/${cls.id}`)}
-                      >
-                        <ChevronRight className="h-4 w-4 rotate-180" aria-hidden />
-                        {t.classSubjectBack}
-                      </button>
-                      <ClassNameTag name={savedClassName} school={cls.schoolName} />
-                    </div>
-                    <div className="rounded-xl border border-border/70 bg-background/50 p-3">
-                      <h2 className="text-base font-semibold text-foreground">{openedLabel}</h2>
-                      <p className="mt-0.5 text-sm text-muted-foreground">{openedTeacher}</p>
-                      <div className="mt-3 grid gap-2">
+                  <section className="mt-1 space-y-2">
+                    <div className="rounded-xl border border-border/70 bg-background/60 p-3">
+                      <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                        Hoạt động môn {openedLabel}
+                      </p>
+                      <div className="mt-2.5 grid gap-2">
                         <SubjectSectionLink
                           href={`/lop/${cls.id}/on-bai?${scope}`}
                           label={t.classReviewTitle}
@@ -2019,6 +1993,8 @@ export default function LopDetailClient({
           t={t}
         />
       ) : null}
+
+      {learningOverviewSlot}
 
       {pageMode === 'hub' && isTeacher && openedClassSubject ? (
         <section className="mb-8" aria-labelledby="class-hub-heading">

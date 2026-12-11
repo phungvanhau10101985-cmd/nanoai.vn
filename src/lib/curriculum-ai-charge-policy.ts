@@ -81,6 +81,13 @@ export function buildLessonSlidesArtifactKey(
   return `slides:${curriculumId}:${mode}:${lessonNo}`
 }
 
+export function buildLearningPathArtifactKey(
+  curriculumId: string,
+  lessonNo: number
+): string {
+  return `learning_path:${curriculumId}:${lessonNo}`
+}
+
 export function buildInfographicArtifactKey(
   curriculumId: string,
   scope: 'curriculum' | 'lesson' | 'slide',

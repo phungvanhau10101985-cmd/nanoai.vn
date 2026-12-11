@@ -8,6 +8,7 @@ export type CurriculumAiArtifactKind =
   | 'infographic_curriculum'
   | 'infographic_lesson'
   | 'infographic_slide'
+  | 'learning_path'
 
 function isMissingFirstUseTableError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err)

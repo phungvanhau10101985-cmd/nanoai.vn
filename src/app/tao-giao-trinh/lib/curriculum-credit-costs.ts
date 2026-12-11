@@ -43,6 +43,8 @@ export const CURRICULUM_UI_CREDITS = {
   lessonSlideGenerate: 0.5,
   /** Infographic giáo trình, mức mặc định GPT medium. High là 2. POST /api/curriculum-slide-infographic */
   slideInfographic2K: 1,
+  /** Tạo lại lộ trình ôn tập tương tác cho tiết học (lần đầu miễn phí). */
+  learningPathRegenerate: 0.5,
 } as const
 
 export function formatCurriculumCredits(n: number): string {
