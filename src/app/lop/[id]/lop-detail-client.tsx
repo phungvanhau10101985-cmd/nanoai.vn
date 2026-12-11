@@ -53,6 +53,7 @@ import {
   ChevronRight,
   FilePlus2,
   FileText,
+  Gamepad2,
   Images,
   Link2,
   Loader2,
@@ -660,6 +661,7 @@ export default function LopDetailClient({
   webLocale,
   answerCards = [],
   learningOverviewSlot = null,
+  activeLiveGame = null,
   t,
 }: {
   cls: {
@@ -699,6 +701,13 @@ export default function LopDetailClient({
   webLocale: WebLocale
   answerCards?: AnswerCardStudent[]
   learningOverviewSlot?: React.ReactNode
+  activeLiveGame?: {
+    id: string
+    joinCode: string
+    gameKind: 'speed_quiz' | 'golden_bell' | 'team_battle'
+    playerCount: number
+    pathTitle: string
+  } | null
   t: Dictionary['classes']
 }) {
   const subjectNames = cls.subjectNames ?? []
@@ -1639,6 +1648,23 @@ export default function LopDetailClient({
                       <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
                         Hoạt động môn {openedLabel}
                       </p>
+                      {activeLiveGame ? (
+                        <Link
+                          href={`/choi/${encodeURIComponent(activeLiveGame.joinCode)}`}
+                          className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-emerald-400 bg-emerald-50/90 px-3.5 py-2.5 text-sm shadow-2xs transition hover:bg-emerald-100/80 dark:border-emerald-700 dark:bg-emerald-950/40"
+                        >
+                          <span className="flex min-w-0 items-center gap-2 font-bold text-emerald-950 dark:text-emerald-100">
+                            <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-emerald-500" />
+                            <Gamepad2 className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" aria-hidden />
+                            <span className="truncate">
+                              Đang mở trò chơi trên lớp · Mã {activeLiveGame.joinCode}
+                            </span>
+                          </span>
+                          <span className="shrink-0 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white">
+                            Vào chơi ngay →
+                          </span>
+                        </Link>
+                      ) : null}
                       <div className="mt-2.5 grid gap-2">
                         <SubjectSectionLink
                           href={`/lop/${cls.id}/on-bai?${scope}`}
@@ -1647,6 +1673,20 @@ export default function LopDetailClient({
                           unreadLabel={t.subjectItemUnreadAria.replace('{n}', String(subjectUnread.review))}
                           tone="sky"
                         />
+                        <Link
+                          href={
+                            activeLiveGame
+                              ? `/choi/${encodeURIComponent(activeLiveGame.joinCode)}`
+                              : '/tro-choi'
+                          }
+                          className={cn(classTapRow, classTapTone.rose)}
+                        >
+                          <span className="inline-flex items-center gap-2 font-medium text-foreground">
+                            <Gamepad2 className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" aria-hidden />
+                            Trò chơi trên lớp
+                          </span>
+                          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                        </Link>
                         <SubjectSectionLink
                           href={`/lop/${cls.id}/bai-thi?${scope}`}
                           label={t.studentClassExamsTitle}
@@ -2125,6 +2165,29 @@ export default function LopDetailClient({
                   </div>
                   <p className="text-sm text-muted-foreground leading-snug">{t.classHubCardGradebookDesc}</p>
                 </Link>
+                {openedClassSubject ? (
+                  <Link
+                    href={`/lop/${cls.id}/tro-choi?${subjectScopeSearch(openedClassSubject)}`}
+                    className={classHubLink('rose')}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Gamepad2 className="h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400" aria-hidden />
+                        <span className={pageSectionTitle}>Trò chơi trên lớp</span>
+                        {activeLiveGame ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
+                            Đang mở · {activeLiveGame.joinCode}
+                          </span>
+                        ) : null}
+                      </div>
+                      <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+                    </div>
+                    <p className="text-sm text-muted-foreground leading-snug">
+                      Mở Đua nhanh, Rung chuông vàng hoặc Đấu đội ngay trên màn hình lớp học.
+                    </p>
+                  </Link>
+                ) : null}
               </>
             ) : null}
           </div>

@@ -19,7 +19,7 @@ import {
   Trash2,
   Wand2,
 } from 'lucide-react'
-import type { StoredLearningPathRow } from '@/lib/db/learning-path-pg'
+import type { StepIssueReportRow, StoredLearningPathRow } from '@/lib/db/learning-path-pg'
 import type {
   LearningConcept,
   LearningPathJson,
@@ -211,6 +211,7 @@ export function LearningPathEditorClient({
   lessonTitle,
   slideCount,
   initialPath,
+  openReports = [],
   backHref,
   backLabel,
 }: {
@@ -220,6 +221,7 @@ export function LearningPathEditorClient({
   lessonTitle: string
   slideCount: number
   initialPath: StoredLearningPathRow | null
+  openReports?: StepIssueReportRow[]
   backHref: string
   backLabel: string
 }) {
@@ -493,6 +495,30 @@ export function LearningPathEditorClient({
           </div>
         ) : null}
       </div>
+
+      {openReports.length > 0 ? (
+        <div className="mb-5 space-y-2 rounded-2xl border border-rose-300 bg-rose-50/80 p-4 dark:border-rose-800 dark:bg-rose-950/35">
+          <p className="text-xs font-extrabold text-rose-900 dark:text-rose-100">
+            Học sinh báo lỗi {openReports.length} câu — bấm để mở đúng bước và chỉnh sửa (lưu xong sẽ tự đóng báo lỗi):
+          </p>
+          <ul className="space-y-1.5">
+            {openReports.map((rep) => (
+              <li key={rep.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-background/80 px-3 py-2 text-xs">
+                <span className="text-foreground">
+                  <strong>Bước {rep.stepId}:</strong> {rep.note}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setExpandedStepIds((prev) => ({ ...prev, [rep.stepId]: true }))}
+                  className="shrink-0 font-semibold text-rose-700 underline dark:text-rose-300"
+                >
+                  Mở bước này
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       {statusMessage ? (
         <div

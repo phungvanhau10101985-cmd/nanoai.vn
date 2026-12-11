@@ -3,7 +3,7 @@ import { getUserOrBypass } from '@/lib/auth'
 import { redirectToLogin } from '@/lib/auth/login-redirect'
 import { buildMetadata } from '@/lib/seo'
 import { fetchReviewSlidesJsonPg } from '@/lib/db/class-taught-lessons-pg'
-import { fetchLearningPathForTeacherPg } from '@/lib/db/learning-path-pg'
+import { fetchLearningPathForTeacherPg, listOpenStepReportsForPathPg } from '@/lib/db/learning-path-pg'
 import { reviewSlidesFromStoredJson } from '@/lib/lop/review-lesson-slides'
 import { LearningPathEditorClient } from './learning-path-editor-client'
 
@@ -44,6 +44,7 @@ export default async function TeacherLearningPathPage({
     fetchLearningPathForTeacherPg(curriculumId, lessonNo, user.id),
   ])
   const slides = reviewSlidesFromStoredJson(storedSlides.slidesJson)
+  const openReports = found.active ? await listOpenStepReportsForPathPg(found.active.id) : []
 
   const classId = String(sp.classId ?? '').trim()
   const subject = String(sp.subject ?? '').trim()
@@ -64,6 +65,7 @@ export default async function TeacherLearningPathPage({
         lessonTitle={storedSlides.lessonTitle}
         slideCount={slides.length}
         initialPath={found.active}
+        openReports={openReports}
         backHref={backHref}
         backLabel={backLabel}
       />

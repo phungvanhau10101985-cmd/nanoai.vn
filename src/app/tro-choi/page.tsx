@@ -1,0 +1,71 @@
+import { getUserOrBypass } from '@/lib/auth'
+import { buildMetadata } from '@/lib/seo'
+import { getServerDictionary } from '@/lib/i18n/server'
+import { CreationToolPageShell } from '@/components/layout/creation-tool-page-shell'
+import { SUBJECTS } from '@/app/tao-giao-trinh/lib/curriculum-subjects'
+import {
+  listStudentActiveLiveGamesPg,
+  listTeacherGameHubSummaryPg,
+} from '@/lib/db/live-game-pg'
+import { TroChoiHubClient } from './tro-choi-hub-client'
+
+export const dynamic = 'force-dynamic'
+
+export const metadata = buildMetadata({
+  title: 'Trò chơi trên lớp',
+  description:
+    'Tổ chức Đua nhanh, Rung chuông vàng và Đấu đội trực tiếp trên lớp từ giáo trình của bạn, hoặc nhập mã tham gia phòng chơi.',
+  path: '/tro-choi',
+  keywords: ['trò chơi trên lớp', 'đua nhanh', 'rung chuông vàng', 'đấu đội', 'ôn tập lớp học'],
+})
+
+export default async function TroChoiHubPage() {
+  const user = await getUserOrBypass()
+  const { locale } = getServerDictionary()
+
+  if (!user) {
+    return (
+      <div className="app-shell min-h-screen">
+        <CreationToolPageShell currentHref="/tro-choi">
+          <TroChoiHubClient
+            isSignedIn={false}
+            teacherId={null}
+            targets={[]}
+            recentGames={[]}
+            studentActiveGames={[]}
+          />
+        </CreationToolPageShell>
+      </div>
+    )
+  }
+
+  const [teacherHub, studentActiveGames] = await Promise.all([
+    listTeacherGameHubSummaryPg(user.id),
+    listStudentActiveLiveGamesPg(user.id),
+  ])
+
+  const targets = teacherHub.targets.map((item) => {
+    if (item.subjectLabel) return item
+    const meta = SUBJECTS.find((s) => s.id === item.subjectId)
+    const fallbackLabel = meta
+      ? locale === 'vi'
+        ? meta.labelVi
+        : meta.labelEn
+      : item.subjectId
+    return { ...item, subjectLabel: fallbackLabel }
+  })
+
+  return (
+    <div className="app-shell min-h-screen">
+      <CreationToolPageShell currentHref="/tro-choi">
+        <TroChoiHubClient
+          isSignedIn={true}
+          teacherId={user.id}
+          targets={targets}
+          recentGames={teacherHub.recentGames}
+          studentActiveGames={studentActiveGames}
+        />
+      </CreationToolPageShell>
+    </div>
+  )
+}

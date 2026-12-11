@@ -6,6 +6,7 @@ import { isPgConfigured } from '@/lib/db/pool'
 import { fetchReviewSlidesJsonPg } from '@/lib/db/class-taught-lessons-pg'
 import {
   fetchLearningPathForTeacherPg,
+  fetchPublishedSharedPathBySourceHashPg,
   upsertPersonalLearningPathPg,
   upsertSharedLearningPathPg,
 } from '@/lib/db/learning-path-pg'
@@ -21,6 +22,7 @@ import {
 } from '@/lib/curriculum-ai-charge-policy'
 import { buildGenerateLearningPathPrompt } from '@/lib/learning/generate-path-prompt'
 import { parseAndNormalizeLearningPath } from '@/lib/learning/path-schema'
+import { verifyAndFixLearningPathAnswers } from '@/lib/learning/verify-path-answers'
 
 export const maxDuration = 120
 
@@ -68,6 +70,28 @@ export async function POST(req: NextRequest) {
       .filter((s) => typeof s.imageUrl === 'string' && s.imageUrl.trim().length > 0)
       .map((s) => ({ slideTitle: s.title || 'Minh họa', imageUrl: String(s.imageUrl).trim() }))
     const sourceHash = createHash('sha256').update(slideMarkdown, 'utf8').digest('hex').slice(0, 24)
+
+    // Nếu không bấm "Tạo lại" và slide trùng khớp 100% một bài ôn đã có trên hệ thống → dùng lại cache (0 credit, 0 AI)
+    if (!regenerate) {
+      const hashHit = await fetchPublishedSharedPathBySourceHashPg(sourceHash)
+      if (hashHit) {
+        const cloned = await upsertSharedLearningPathPg({
+          curriculumId,
+          lessonNo,
+          pathJson: hashHit.pathJson,
+          sourceHash,
+          createdBy: userId,
+          status: 'published',
+        })
+        if (cloned) {
+          return NextResponse.json({
+            path: cloned,
+            fromCache: true,
+            creditsCharged: false,
+          })
+        }
+      }
+    }
 
     const apiKey = process.env.GOOGLE_API_KEY
     if (!apiKey) {
@@ -154,6 +178,13 @@ export async function POST(req: NextRequest) {
       )
     }
 
+    const verifiedPath = await verifyAndFixLearningPathAnswers({
+      path: parsed,
+      slideMarkdown,
+      apiKey,
+      userId,
+    })
+
     // Ghi nhận lần đầu miễn phí hoặc trừ credit tạo lại
     const chargeResult = await applyCurriculumAiCharge({
       userId,
@@ -182,7 +213,7 @@ export async function POST(req: NextRequest) {
       ? await upsertSharedLearningPathPg({
           curriculumId,
           lessonNo,
-          pathJson: parsed,
+          pathJson: verifiedPath,
           sourceHash,
           createdBy: userId,
           status: 'published',
@@ -191,7 +222,7 @@ export async function POST(req: NextRequest) {
           curriculumId,
           lessonNo,
           userId,
-          pathJson: parsed,
+          pathJson: verifiedPath,
           sourceHash,
           status: 'published',
         })

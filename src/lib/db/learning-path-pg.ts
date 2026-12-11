@@ -67,6 +67,89 @@ export async function fetchLearningPathByIdPg(pathId: string): Promise<StoredLea
   return mapPathRow(row)
 }
 
+/** Tra cứu cache dùng chung theo `source_hash` để tái sử dụng chéo giữa các giáo trình có slide giống hệt nhau. */
+export async function fetchPublishedSharedPathBySourceHashPg(
+  sourceHash: string
+): Promise<StoredLearningPathRow | null> {
+  const hash = sourceHash.trim()
+  if (!isPgConfigured() || hash.length < 12) return null
+  const row = await pgQueryOne<RawPathRow>(
+    `select id::text, curriculum_id::text, lesson_no, mode, user_id::text, status,
+            path_json, source_hash, version, created_by::text, created_at::text, updated_at::text
+     from public.lesson_learning_paths
+     where mode = 'shared'
+       and user_id is null
+       and status = 'published'
+       and source_hash = $1
+     order by updated_at desc
+     limit 1`,
+    [hash]
+  )
+  return mapPathRow(row)
+}
+
+export type StepIssueReportRow = {
+  id: string
+  stepId: string
+  note: string
+  status: 'open' | 'resolved'
+  createdAt: string
+}
+
+export async function listOpenStepReportsForPathPg(pathId: string): Promise<StepIssueReportRow[]> {
+  if (!isPgConfigured() || !UUID_RE.test(pathId)) return []
+  const rows = await pgQuery<{
+    id: string
+    step_id: string
+    note: string
+    status: string
+    created_at: string
+  }>(
+    `select id::text, step_id, note, status, created_at::text
+     from public.learning_step_reports
+     where path_id = $1::uuid and status = 'open'
+     order by created_at desc
+     limit 30`,
+    [pathId]
+  )
+  return rows.map((r) => ({
+    id: r.id,
+    stepId: r.step_id,
+    note: String(r.note ?? ''),
+    status: r.status === 'resolved' ? 'resolved' : 'open',
+    createdAt: String(r.created_at ?? ''),
+  }))
+}
+
+export async function insertLearningStepReportPg(input: {
+  classId?: string | null
+  pathId: string
+  stepId: string
+  reporterUserId: string
+  note: string
+}): Promise<{ ok: boolean }> {
+  if (!isPgConfigured() || !UUID_RE.test(input.pathId) || !UUID_RE.test(input.reporterUserId)) {
+    return { ok: false }
+  }
+  const classId = input.classId && UUID_RE.test(input.classId) ? input.classId : null
+  await pgQuery(
+    `insert into public.learning_step_reports (class_id, path_id, step_id, reporter_user_id, note)
+     values ($1::uuid, $2::uuid, $3, $4::uuid, $5)`,
+    [classId, input.pathId, input.stepId.trim().slice(0, 80), input.reporterUserId, input.note.trim().slice(0, 500)]
+  )
+  return { ok: true }
+}
+
+export async function resolveOpenReportsForPathPg(pathId: string): Promise<void> {
+  if (!isPgConfigured() || !UUID_RE.test(pathId)) return
+  await pgQuery(
+    `update public.learning_step_reports
+     set status = 'resolved', resolved_at = timezone('utc'::text, now())
+     where path_id = $1::uuid and status = 'open'`,
+    [pathId]
+  )
+}
+
 export async function fetchLearningPathForTeacherPg(
   curriculumId: string,
   lessonNo: number,

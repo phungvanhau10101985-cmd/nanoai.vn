@@ -14,6 +14,10 @@ import {
   syncTeacherSubjectCurriculaIntoClass,
   type ClassSavedCurriculumRow,
 } from '@/lib/db/class-teacher-curricula-pg'
+import {
+  listCurriculumTaughtProgressForClassPg,
+  type CurriculumTaughtProgress,
+} from '@/lib/db/learning-review-tools-pg'
 import { loadClassDetailPayload } from '@/lib/lop/load-class-detail-payload'
 import { SUBJECTS, gradeLevelLabel } from '@/app/tao-giao-trinh/lib/curriculum-subjects'
 import { createFromClassHref } from '@/lib/lop/create-from-class-href'
@@ -65,6 +69,7 @@ function CurriculumList({
   openLabel,
   locale,
   lessonLabel,
+  progressByCurriculum,
 }: {
   rows: ClassSavedCurriculumRow[]
   classId: string
@@ -72,32 +77,74 @@ function CurriculumList({
   openLabel: string
   locale: string
   lessonLabel: string
+  progressByCurriculum: Record<string, CurriculumTaughtProgress>
 }) {
   return (
     <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card shadow-2xs">
-      {rows.map((row) => (
-        <li
-          key={row.id}
-          className="flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-muted/30"
-        >
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300">
-            <BookOpen className="h-4 w-4" aria-hidden />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-foreground">{row.topic}</p>
-            <p className="mt-0.5 truncate text-xs text-muted-foreground">
-              {curriculumMeta(row, locale, lessonLabel)}
-            </p>
-          </div>
-          <Link
-            href={openHref(classId, subjectId, row.id)}
-            className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-violet-300 bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-950 transition hover:bg-violet-100 dark:border-violet-500/45 dark:bg-violet-950/50 dark:text-violet-100 dark:hover:bg-violet-950/80"
+      {rows.map((row) => {
+        const prog = progressByCurriculum[row.id]
+        const taughtCount = prog?.taughtLessonNos.length ?? 0
+        const totalLessons = prog?.totalLessons ?? 0
+        const allTaught = totalLessons > 0 && taughtCount >= totalLessons
+
+        return (
+          <li
+            key={row.id}
+            className="flex flex-wrap items-center gap-3 px-4 py-3.5 transition-colors hover:bg-muted/30"
           >
-            {openLabel}
-            <ChevronRight className="h-3.5 w-3.5" aria-hidden />
-          </Link>
-        </li>
-      ))}
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300">
+              <BookOpen className="h-4 w-4" aria-hidden />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="truncate text-sm font-semibold text-foreground">{row.topic}</p>
+                {totalLessons > 0 ? (
+                  <span
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      allTaught
+                        ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200'
+                        : taughtCount > 0
+                          ? 'bg-sky-100 text-sky-900 dark:bg-sky-950/60 dark:text-sky-200'
+                          : 'bg-muted text-muted-foreground'
+                    }`}
+                  >
+                    Đã dạy {taughtCount}/{totalLessons} tiết
+                  </span>
+                ) : null}
+              </div>
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                {curriculumMeta(row, locale, lessonLabel)}
+              </p>
+              {totalLessons > 1 && totalLessons <= 8 ? (
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {Array.from({ length: totalLessons }, (_, i) => i + 1).map((n) => {
+                    const done = prog?.taughtLessonNos.includes(n) ?? false
+                    return (
+                      <span
+                        key={n}
+                        className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                          done
+                            ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200'
+                            : 'border border-dashed border-border text-muted-foreground'
+                        }`}
+                      >
+                        Tiết {n} {done ? '✓' : ''}
+                      </span>
+                    )
+                  })}
+                </div>
+              ) : null}
+            </div>
+            <Link
+              href={openHref(classId, subjectId, row.id)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-violet-300 bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-950 transition hover:bg-violet-100 dark:border-violet-500/45 dark:bg-violet-950/50 dark:text-violet-100 dark:hover:bg-violet-950/80"
+            >
+              {openLabel}
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+            </Link>
+          </li>
+        )
+      })}
     </ul>
   )
 }
@@ -166,7 +213,14 @@ export default async function ClassCurriculaPage({
     subjectId,
     gradeLevelId: payload.cls.grade_level_id,
   })
-  const activeCount = saved.length > 0 ? saved.length : others.length
+  const activeRows = saved.length > 0 ? saved : others
+  const progressByCurriculum = await listCurriculumTaughtProgressForClassPg({
+    classId,
+    teacherId: user.id,
+    subjectId,
+    curriculumIds: activeRows.map((r) => r.id),
+  })
+  const activeCount = activeRows.length
 
   return (
     <div className="app-shell min-h-screen">
@@ -222,6 +276,7 @@ export default async function ClassCurriculaPage({
               openLabel={t.classes.classCurriculaOpen}
               locale={locale}
               lessonLabel={t.classes.classCurriculaLesson}
+              progressByCurriculum={progressByCurriculum}
             />
           ) : others.length > 0 ? (
             <div className="space-y-3">
@@ -233,6 +288,7 @@ export default async function ClassCurriculaPage({
                 openLabel={t.classes.classCurriculaOpen}
                 locale={locale}
                 lessonLabel={t.classes.classCurriculaLesson}
+                progressByCurriculum={progressByCurriculum}
               />
             </div>
           ) : (

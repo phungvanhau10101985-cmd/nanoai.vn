@@ -176,6 +176,13 @@ export default async function ClassLessonReviewReportPage({
     <div className="app-shell min-h-screen">
       <CreationToolPageShell currentHref={`/lop/${classId}/on-bai`} relatedLinks={GAN_PHIEU_RELATED}>
         <LessonReportClient
+          classId={classId}
+          subjectId={focus.subjectId}
+          curriculumId={curriculumId}
+          lessonNo={lessonNo}
+          pathId={published.id}
+          assignmentId={assignment.id}
+          initialDueAt={assignment.dueAt}
           className={access.payload.cls.name}
           subjectLabel={subjectLabel}
           subjectBadgeClass={subjectBadgeClass}

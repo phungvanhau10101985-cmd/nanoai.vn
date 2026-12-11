@@ -90,6 +90,12 @@ export default async function LopPage() {
               >
                 {t.classes.mobileCreateHomework}
               </Link>
+              <Link
+                href="/tro-choi"
+                className="flex w-full touch-manipulation items-center justify-center rounded-lg border border-rose-300 bg-rose-100 px-4 py-3 text-center text-sm font-semibold text-rose-950 shadow-sm transition-colors hover:bg-rose-200 sm:col-span-2 dark:border-rose-400/45 dark:bg-rose-950/50 dark:text-rose-50 dark:hover:bg-rose-950/70"
+              >
+                {t.tool.classroom_game}
+              </Link>
             </div>
           ) : null}
 

@@ -131,6 +131,7 @@ export default async function ClassInteractiveReviewPage({
         teacherId={focus.teacherId}
         curriculumId={curriculumId}
         lessonNo={lessonNo}
+        pathId={published.id}
         initialSession={session}
         initialProgress={progress}
         backHref={backHref}

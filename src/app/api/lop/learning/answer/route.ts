@@ -8,6 +8,7 @@ import {
   fetchPublishedLearningPathPg,
 } from '@/lib/db/learning-path-pg'
 import { recordStepAttemptAndProgressPg } from '@/lib/db/learning-progress-pg'
+import { recordStudentStudyStreakPg } from '@/lib/db/learning-review-tools-pg'
 import { selectSessionSteps, type StudentSessionMode } from '@/lib/learning/build-session'
 import { gradeLearningStep, type StudentAnswerPayload } from '@/lib/learning/grade-step'
 
@@ -100,10 +101,16 @@ export async function POST(req: NextRequest) {
       ms,
     })
 
+    const streak = await recordStudentStudyStreakPg(
+      user.id,
+      Boolean(saved.progress?.completedAt && advanceStep && stepIndex + 1 >= sessionSteps.length)
+    ).catch(() => null)
+
     return NextResponse.json({
       result,
       progress: saved.progress,
       conceptMastery: saved.conceptMastery,
+      streak,
     })
   } catch (e) {
     console.error('[lop/learning/answer] POST', e)

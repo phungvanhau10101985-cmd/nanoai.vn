@@ -30,6 +30,7 @@ export type TaughtLessonTodoInput = {
   needsSupportCount: number
   completedCount: number
   totalStudents: number
+  dueAt?: string | null
 }
 
 export function buildStudentClassTodoItems(input: {
@@ -111,6 +112,13 @@ export function buildStudentClassTodoItems(input: {
     const title = `Tiết ${lesson.lessonNo}${lessonName ? ` · ${lessonName}` : ''}`
     const inProgress = lesson.studentCurrentStep > 0 && lesson.stepCount > 0
     const href = `/lop/${classId}/on-bai/hoc?subject=${encodeURIComponent(lesson.subjectId)}&teacher=${encodeURIComponent(lesson.teacherId)}&curriculum=${encodeURIComponent(lesson.curriculumId)}&lesson=${lesson.lessonNo}`
+    let dueSuffix = ''
+    if (lesson.dueAt) {
+      const d = new Date(lesson.dueAt)
+      if (!Number.isNaN(d.getTime())) {
+        dueSuffix = ` · Hạn ${d.toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`
+      }
+    }
 
     items.push({
       id: `rev:${lesson.curriculumId}:${lesson.lessonNo}`,
@@ -118,9 +126,11 @@ export function buildStudentClassTodoItems(input: {
       subjectId: lesson.subjectId,
       subjectLabel,
       title,
-      subtitle: inProgress
-        ? `Đang ôn dở ${Math.min(lesson.studentCurrentStep, lesson.stepCount)}/${lesson.stepCount} bước`
-        : 'Bài ôn mới cần hoàn thành',
+      subtitle: `${
+        inProgress
+          ? `Đang ôn dở ${Math.min(lesson.studentCurrentStep, lesson.stepCount)}/${lesson.stepCount} bước`
+          : 'Bài ôn mới cần hoàn thành'
+      }${dueSuffix}`,
       ctaLabel: inProgress ? 'Ôn tiếp' : 'Ôn ngay',
       href,
       priority: 3,

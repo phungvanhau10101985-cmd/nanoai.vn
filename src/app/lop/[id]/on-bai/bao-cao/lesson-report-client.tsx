@@ -5,12 +5,16 @@ import Link from 'next/link'
 import {
   AlertTriangle,
   ArrowLeft,
+  CalendarClock,
   CheckCircle2,
   Clock,
   Copy,
+  Download,
   Eye,
+  MessageSquareShare,
   Pencil,
   Search,
+  Send,
   Star,
   Users,
   X,
@@ -22,6 +26,10 @@ import type {
   StudentMasteryStatus,
   StudentReportRow,
 } from '@/lib/learning/report-metrics'
+import {
+  buildParentZaloReportText,
+  downloadParentReportCardPng,
+} from '@/components/learning/parent-report-share'
 
 const STATUS_META: Record<
   StudentMasteryStatus,
@@ -96,7 +104,22 @@ function masteryBarColor(score: number | null): string {
   return 'bg-rose-500'
 }
 
+function toLocalDatetimeInputValue(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
 export function LessonReportClient({
+  classId,
+  subjectId,
+  curriculumId,
+  lessonNo,
+  pathId,
+  assignmentId,
+  initialDueAt,
   className,
   subjectLabel,
   subjectBadgeClass,
@@ -107,6 +130,13 @@ export function LessonReportClient({
   editHref,
   previewHref,
 }: {
+  classId: string
+  subjectId: string
+  curriculumId: string
+  lessonNo: number
+  pathId: string
+  assignmentId: string
+  initialDueAt?: string | null
   className: string
   subjectLabel?: string
   subjectBadgeClass?: string
@@ -122,6 +152,12 @@ export function LessonReportClient({
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null)
   const [journeyOnlyWrong, setJourneyOnlyWrong] = useState(false)
   const [copiedNotStarted, setCopiedNotStarted] = useState(false)
+  const [dueInput, setDueInput] = useState(() => toLocalDatetimeInputValue(initialDueAt))
+  const [savingDue, setSavingDue] = useState(false)
+  const [dueMsg, setDueMsg] = useState<string | null>(null)
+  const [sendingRemedial, setSendingRemedial] = useState(false)
+  const [remedialMsg, setRemedialMsg] = useState<string | null>(null)
+  const [copiedParent, setCopiedParent] = useState(false)
 
   const filteredStudents = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -157,6 +193,89 @@ export function LessonReportClient({
       window.setTimeout(() => setCopiedNotStarted(false), 2500)
     } catch {
       // ignore clipboard errors
+    }
+  }
+
+  const handleSaveDueDate = async (clear = false) => {
+    setSavingDue(true)
+    setDueMsg(null)
+    try {
+      const nextVal = clear ? '' : dueInput
+      const res = await fetch('/api/lop/learning/due-date', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          assignmentId,
+          dueAt: nextVal ? new Date(nextVal).toISOString() : '',
+        }),
+      })
+      if (res.ok) {
+        if (clear) setDueInput('')
+        setDueMsg(clear ? 'Đã bỏ hạn hoàn thành.' : 'Đã lưu hạn ôn bài cho lớp!')
+      } else {
+        setDueMsg('Không lưu được hạn hoàn thành.')
+      }
+    } finally {
+      setSavingDue(false)
+    }
+  }
+
+  const weakStudents = useMemo(
+    () =>
+      report.students.filter(
+        (s) =>
+          s.status === 'needs_support' &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s.userId)
+      ),
+    [report.students]
+  )
+
+  const handleAssignRemedial = async () => {
+    if (weakStudents.length === 0 || sendingRemedial) return
+    setSendingRemedial(true)
+    setRemedialMsg(null)
+    try {
+      const stepIds = report.hardestQuestions.slice(0, 6).map((q) => q.stepId)
+      const res = await fetch('/api/lop/learning/remedial', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          classId,
+          subjectId,
+          curriculumId,
+          lessonNo,
+          pathId,
+          title: `Luyện bổ trợ · ${lessonLabel}`,
+          stepIds,
+          targetUserIds: weakStudents.map((s) => s.userId),
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok) {
+        setRemedialMsg(
+          `Đã gửi bài luyện bổ trợ + thông báo riêng cho ${data.targetCount ?? weakStudents.length} HS chưa vững!`
+        )
+      } else {
+        setRemedialMsg(data?.error || 'Không giao được bài luyện bổ trợ.')
+      }
+    } finally {
+      setSendingRemedial(false)
+    }
+  }
+
+  const handleCopyParentMsg = async (student: StudentReportRow) => {
+    const msg = buildParentZaloReportText({
+      className,
+      subjectLabel: subjectLabel ?? '',
+      lessonLabel,
+      student,
+    })
+    try {
+      await navigator.clipboard.writeText(msg)
+      setCopiedParent(true)
+      window.setTimeout(() => setCopiedParent(false), 2500)
+    } catch {
+      // ignore
     }
   }
 
@@ -211,6 +330,60 @@ export function LessonReportClient({
 
       {/* TẦNG 1: Tổng quan & 4 thẻ lọc */}
       <section className="mb-6 space-y-3">
+        {/* Công cụ nhanh của giáo viên: Đặt hạn ôn + Giao luyện riêng HS chưa vững */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-3.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+              <CalendarClock className="h-4 w-4 text-sky-600" />
+              Hạn ôn bài:
+            </span>
+            <input
+              type="datetime-local"
+              value={dueInput}
+              onChange={(e) => setDueInput(e.target.value)}
+              className="rounded-lg border border-border bg-background px-2.5 py-1 text-xs text-foreground"
+            />
+            <button
+              type="button"
+              disabled={savingDue || !dueInput}
+              onClick={() => handleSaveDueDate(false)}
+              className="rounded-lg bg-sky-600 px-3 py-1 font-semibold text-white hover:bg-sky-700 disabled:opacity-40"
+            >
+              Lưu hạn
+            </button>
+            {dueInput ? (
+              <button
+                type="button"
+                disabled={savingDue}
+                onClick={() => handleSaveDueDate(true)}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                Bỏ hạn
+              </button>
+            ) : null}
+            {dueMsg ? <span className="font-medium text-emerald-700 dark:text-emerald-300">{dueMsg}</span> : null}
+          </div>
+
+          {weakStudents.length > 0 ? (
+            <button
+              type="button"
+              disabled={sendingRemedial}
+              onClick={handleAssignRemedial}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-1.5 font-semibold text-white shadow-sm transition hover:bg-rose-700 disabled:opacity-50"
+            >
+              <Send className="h-3.5 w-3.5" />
+              {sendingRemedial
+                ? 'Đang gửi...'
+                : `Giao luyện riêng cho ${weakStudents.length} HS chưa vững`}
+            </button>
+          ) : null}
+        </div>
+        {remedialMsg ? (
+          <p className="rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
+            {remedialMsg}
+          </p>
+        ) : null}
+
         <div className="rounded-2xl border border-border bg-card p-4">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
             <span className="inline-flex items-center gap-2 font-semibold text-foreground">
@@ -545,6 +718,33 @@ export function LessonReportClient({
 
             {/* Drawer body */}
             <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
+              {/* Gửi báo cáo nhanh cho Phụ huynh (Zalo text + ảnh PNG) */}
+              <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-sky-200/80 bg-sky-50/70 p-3 dark:border-sky-800/60 dark:bg-sky-950/30">
+                <button
+                  type="button"
+                  onClick={() => handleCopyParentMsg(selectedStudent)}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-3 py-2 text-xs font-semibold text-white shadow-2xs hover:bg-sky-700"
+                >
+                  <MessageSquareShare className="h-3.5 w-3.5" />
+                  {copiedParent ? 'Đã chép tin nhắn Zalo!' : 'Chép gửi Phụ huynh (Zalo)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadParentReportCardPng({
+                      className,
+                      subjectLabel: subjectLabel ?? '',
+                      lessonLabel,
+                      student: selectedStudent,
+                    })
+                  }
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-sky-300 bg-background px-3 py-2 text-xs font-semibold text-sky-900 hover:bg-sky-100/60 dark:border-sky-700 dark:text-sky-100"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Tải ảnh báo cáo PNG
+                </button>
+              </div>
+
               {selectedStudent.rushedFlag ? (
                 <div className="flex items-start gap-2.5 rounded-2xl border border-orange-300 bg-orange-50/80 p-3.5 text-xs text-orange-950 dark:border-orange-800 dark:bg-orange-950/35 dark:text-orange-100">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-orange-600" />

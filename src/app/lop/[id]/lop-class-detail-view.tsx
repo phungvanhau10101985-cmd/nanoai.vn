@@ -14,6 +14,8 @@ import {
   fetchClassTaughtLessonsForTodoPg,
   listClassLessonReportSummaryMapPg,
 } from '@/lib/db/learning-report-pg'
+import { fetchStudentSubjectReviewToolsSummaryPg } from '@/lib/db/learning-review-tools-pg'
+import { fetchActiveLiveGameForClassPg, type ActiveLiveGameBrief } from '@/lib/db/live-game-pg'
 import {
   buildStudentClassTodoItems,
   buildTeacherClassTodoItems,
@@ -213,18 +215,31 @@ export async function LopClassDetailView({
     }
   }
 
+  let activeLiveGame: ActiveLiveGameBrief | null = null
   let todoCardNode: ReactNode = null
   // Việc cần làm của môn nào chỉ hiển thị KHI ĐÃ VÀO ĐÚNG MÔN ĐÓ (ngoài lớp chỉ xem tổng quan chung)
   if (pageMode === 'hub' && focusSubject) {
-    const todoLessons = await fetchClassTaughtLessonsForTodoPg({
-      classId: cls.id,
-      viewerUserId,
-      isTeacher,
-      studentUserIds: classStudents.map((s) => s.userId),
-      totalStudents: classStudents.length,
-      focusSubject,
-    })
-    const todoItems = isTeacher
+    const [todoLessons, studentRemTools, liveGame] = await Promise.all([
+      fetchClassTaughtLessonsForTodoPg({
+        classId: cls.id,
+        viewerUserId,
+        isTeacher,
+        studentUserIds: classStudents.map((s) => s.userId),
+        totalStudents: classStudents.length,
+        focusSubject,
+      }),
+      !isTeacher
+        ? fetchStudentSubjectReviewToolsSummaryPg({
+            classId: cls.id,
+            teacherId: focusSubject.teacherId,
+            subjectId: focusSubject.subjectId,
+            userId: viewerUserId,
+          })
+        : Promise.resolve(null),
+      fetchActiveLiveGameForClassPg(cls.id, focusSubject.teacherId),
+    ])
+    activeLiveGame = liveGame
+    const baseTodoItems = isTeacher
       ? buildTeacherClassTodoItems({
           classId: cls.id,
           teacherId: viewerUserId,
@@ -243,6 +258,23 @@ export async function LopClassDetailView({
           taughtLessons: todoLessons,
           subjectLabelByKey,
         })
+    const remedialTodoItems =
+      !isTeacher && studentRemTools
+        ? studentRemTools.remedialItems.map((rem) => ({
+            id: `rem:${rem.id}`,
+            kind: 'review' as const,
+            subjectId: focusSubject.subjectId,
+            subjectLabel:
+              subjectLabelByKey[`${focusSubject.subjectId}:${focusSubject.teacherId}`] ??
+              focusSubject.subjectId,
+            title: rem.title,
+            subtitle: `Bài luyện bổ trợ riêng thầy cô gửi (${rem.stepCount} câu)`,
+            ctaLabel: 'Luyện ngay',
+            href: `/lop/${cls.id}/on-bai/luyen-them/${encodeURIComponent(rem.id)}?subject=${encodeURIComponent(focusSubject.subjectId)}&teacher=${encodeURIComponent(focusSubject.teacherId)}`,
+            priority: 0,
+          }))
+        : []
+    const todoItems = [...remedialTodoItems, ...baseTodoItems]
     if (todoItems.length > 0) {
       const scopeLabel =
         subjectLabelByKey[`${focusSubject.subjectId}:${focusSubject.teacherId}`] ?? null
@@ -488,6 +520,7 @@ export async function LopClassDetailView({
             tuition={tuition}
             answerCards={answerCards}
             learningOverviewSlot={learningOverviewSlot}
+            activeLiveGame={activeLiveGame}
             t={t.classes}
           />
         </div>

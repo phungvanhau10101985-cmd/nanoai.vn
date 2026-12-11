@@ -4,17 +4,29 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
   ArrowLeft,
+  Bot,
   CheckCircle2,
+  Flag,
   Flame,
   Lightbulb,
   RotateCcw,
   Star,
   Trophy,
+  Volume2,
+  VolumeX,
   XCircle,
 } from 'lucide-react'
 import type { BuiltStudentSession } from '@/lib/learning/build-session'
 import type { GradeStepResult, StudentAnswerPayload } from '@/lib/learning/grade-step'
+import type { StudentLearningStep } from '@/lib/learning/path-schema'
 import { computeStars } from '@/lib/learning/leitner'
+import {
+  playCompleteFanfare,
+  playCorrectChime,
+  playWrongHintTone,
+  speakLearningText,
+  stopLearningSpeech,
+} from './learning-audio'
 import { MathText } from './math-text'
 import { LearningStepView } from './step-renderers'
 
@@ -36,6 +48,28 @@ const STAGE_LABEL: Record<string, string> = {
   recap: 'Chốt bài',
 }
 
+function stepReadableSpeechText(step: StudentLearningStep | null): string {
+  if (!step) return ''
+  switch (step.type) {
+    case 'hook':
+      return step.prompt
+    case 'concept_card':
+      return `${step.heading}. ${step.body}`
+    case 'mcq':
+      return `${step.question}. ${step.options.map((o, i) => `${String.fromCharCode(65 + i)}: ${o}`).join('. ')}`
+    case 'true_false':
+      return `Đúng hay sai: ${step.statement}`
+    case 'fill_blank':
+      return `${step.prompt}. ${step.sentence}`
+    case 'match_pairs':
+    case 'order_steps':
+    case 'categorize':
+      return step.prompt
+    case 'recap':
+      return `${step.heading}. ${step.takeaways.join('. ')}`
+  }
+}
+
 export function LearningPlayer({
   session,
   initialProgress,
@@ -43,6 +77,9 @@ export function LearningPlayer({
   backLabel = 'Quay lại danh sách bài ôn',
   slideHref,
   previewBadge,
+  classId,
+  pathId,
+  reportPathByStepId,
   onSubmitAnswer,
   onReplay,
 }: {
@@ -52,6 +89,9 @@ export function LearningPlayer({
   backLabel?: string
   slideHref?: string
   previewBadge?: string
+  classId?: string
+  pathId?: string
+  reportPathByStepId?: Record<string, { pathId: string; stepId: string }>
   onSubmitAnswer: (input: {
     stepId: string
     payload: StudentAnswerPayload
@@ -72,6 +112,10 @@ export function LearningPlayer({
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [result, setResult] = useState<GradeStepResult | null>(null)
   const [streak, setStreak] = useState(0)
+  const [soundOn, setSoundOn] = useState(true)
+  const [reportOpen, setReportOpen] = useState(false)
+  const [reportNote, setReportNote] = useState('')
+  const [reportStatus, setReportStatus] = useState<'idle' | 'sending' | 'sent' | 'err'>('idle')
   const [progress, setProgress] = useState<PlayerProgressSnapshot>({
     currentStep: initialProgress?.currentStep ?? 0,
     firstTryCorrect: initialProgress?.firstTryCorrect ?? 0,
@@ -84,8 +128,22 @@ export function LearningPlayer({
   const stepStartRef = useRef<number>(Date.now())
   const didMountScrollRef = useRef(false)
 
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem('nanoai_learning_sound')
+      if (saved === '0') setSoundOn(false)
+    } catch {
+      // ignore storage errors
+    }
+    return () => stopLearningSpeech()
+  }, [])
+
   // Mỗi lần chuyển sang bước mới (hoặc màn tổng kết), cuộn mượt lên đầu để đọc ngay câu hỏi / kiến thức
   useEffect(() => {
+    stopLearningSpeech()
+    setReportOpen(false)
+    setReportNote('')
+    setReportStatus('idle')
     if (!didMountScrollRef.current) {
       didMountScrollRef.current = true
       return
@@ -93,7 +151,22 @@ export function LearningPlayer({
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' })
     }
-  }, [stepIdx])
+    if (stepIdx >= totalSteps && soundOn) {
+      playCompleteFanfare()
+    }
+  }, [stepIdx, totalSteps, soundOn])
+
+  const toggleSound = () => {
+    setSoundOn((prev) => {
+      const next = !prev
+      try {
+        window.localStorage.setItem('nanoai_learning_sound', next ? '1' : '0')
+      } catch {
+        // ignore
+      }
+      return next
+    })
+  }
 
   const conceptMap = useMemo(() => {
     const m = new Map<string, string>()
@@ -127,12 +200,19 @@ export function LearningPlayer({
         setProgress(res.progress)
       }
       if (payload.kind === 'ack') {
+        if (soundOn) playCorrectChime()
         advanceToNext()
         return
       }
       setResult(res.result)
       if (res.result.isGraded) {
         setStreak((s) => (res.result.correct ? s + 1 : 0))
+        if (soundOn) {
+          if (res.result.correct) playCorrectChime()
+          else playWrongHintTone()
+        }
+      } else if (soundOn) {
+        playCorrectChime()
       }
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : 'Chưa gửi được câu trả lời. Thử lại nhé.')
@@ -160,6 +240,36 @@ export function LearningPlayer({
       stepStartRef.current = Date.now()
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  const reportTarget = currentStep
+    ? reportPathByStepId?.[currentStep.id] ??
+      (pathId ? { pathId, stepId: currentStep.id } : null)
+    : null
+
+  const handleSendReport = async () => {
+    if (!reportTarget || !reportNote.trim() || reportStatus === 'sending') return
+    setReportStatus('sending')
+    try {
+      const res = await fetch('/api/lop/learning/report-issue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          classId,
+          pathId: reportTarget.pathId,
+          stepId: reportTarget.stepId,
+          note: reportNote.trim(),
+        }),
+      })
+      if (res.ok) {
+        setReportStatus('sent')
+        setReportNote('')
+      } else {
+        setReportStatus('err')
+      }
+    } catch {
+      setReportStatus('err')
     }
   }
 
@@ -239,11 +349,16 @@ export function LearningPlayer({
   const stageText = currentStep?.stage ? STAGE_LABEL[currentStep.stage] : 'Ôn tập'
   const conceptTitle = currentStep ? conceptMap.get(currentStep.conceptKey) : ''
   const canContinue = Boolean(result && (!result.isGraded || result.correct))
+  const tutorQuery = currentStep
+    ? encodeURIComponent(
+        `Giải thích dễ hiểu giúp em kiến thức "${conceptTitle || session.title}": ${stepReadableSpeechText(currentStep).slice(0, 260)}`
+      )
+    : ''
 
   return (
     <div className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-2xl flex-col px-4 py-5">
       {/* Top HUD */}
-      <div className="mb-4 flex items-center gap-3">
+      <div className="mb-4 flex items-center gap-2.5">
         {backHref ? (
           <Link
             href={backHref}
@@ -273,6 +388,23 @@ export function LearningPlayer({
             {streak}
           </span>
         ) : null}
+        <button
+          type="button"
+          onClick={() => speakLearningText(stepReadableSpeechText(currentStep))}
+          title="Đọc to nội dung bước này"
+          className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl border border-border bg-card px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+        >
+          <Volume2 className="h-4 w-4" />
+          <span className="hidden sm:inline">Nghe</span>
+        </button>
+        <button
+          type="button"
+          onClick={toggleSound}
+          title={soundOn ? 'Tắt hiệu ứng âm thanh' : 'Bật hiệu ứng âm thanh'}
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground hover:text-foreground"
+        >
+          {soundOn ? <Volume2 className="h-4 w-4 text-emerald-600" /> : <VolumeX className="h-4 w-4" />}
+        </button>
       </div>
 
       {/* Meta strip */}
@@ -345,7 +477,9 @@ export function LearningPlayer({
                 ) : null}
 
                 {canContinue && result.explanation ? (
-                  <p className="leading-relaxed text-foreground/90"><MathText text={result.explanation} /></p>
+                  <p className="leading-relaxed text-foreground/90">
+                    <MathText text={result.explanation} />
+                  </p>
                 ) : null}
 
                 {!canContinue && result.altExplanation ? (
@@ -360,9 +494,25 @@ export function LearningPlayer({
 
                 {!canContinue && result.conceptHint ? (
                   <div className="rounded-xl border border-sky-200/80 bg-sky-50/70 p-2.5 text-xs text-sky-950 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-100">
-                    <p className="font-semibold">Nhắc nhanh: <MathText text={result.conceptHint.heading} /></p>
-                    <p className="mt-0.5 leading-relaxed"><MathText text={result.conceptHint.body} /></p>
+                    <p className="font-semibold">
+                      Nhắc nhanh: <MathText text={result.conceptHint.heading} />
+                    </p>
+                    <p className="mt-0.5 leading-relaxed">
+                      <MathText text={result.conceptHint.body} />
+                    </p>
                   </div>
+                ) : null}
+
+                {!canContinue && tutorQuery ? (
+                  <Link
+                    href={`/gia-su-ai?q=${tutorQuery}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 pt-1 text-xs font-semibold text-violet-700 hover:underline dark:text-violet-300"
+                  >
+                    <Bot className="h-3.5 w-3.5" />
+                    Hỏi Gia sư AI giải thích kỹ hơn ý này →
+                  </Link>
                 ) : null}
               </div>
             </div>
@@ -376,6 +526,57 @@ export function LearningPlayer({
                 {stepIdx + 1 >= totalSteps ? 'Xem kết quả →' : 'Tiếp tục →'}
               </button>
             ) : null}
+          </div>
+        ) : null}
+
+        {/* Nút báo lỗi câu (khi có pathId) */}
+        {reportTarget ? (
+          <div className="mt-5 border-t border-border/60 pt-3">
+            {reportStatus === 'sent' ? (
+              <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                Đã gửi báo lỗi tới giáo viên để kiểm tra và chỉnh sửa. Cảm ơn bạn!
+              </p>
+            ) : !reportOpen ? (
+              <button
+                type="button"
+                onClick={() => setReportOpen(true)}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-rose-600"
+              >
+                <Flag className="h-3 w-3" />
+                Nghi ngờ câu này có lỗi? Báo giáo viên
+              </button>
+            ) : (
+              <div className="space-y-2 rounded-xl border border-border bg-muted/25 p-3">
+                <p className="text-xs font-semibold text-foreground">Báo lỗi câu này cho giáo viên</p>
+                <input
+                  type="text"
+                  value={reportNote}
+                  onChange={(e) => setReportNote(e.target.value)}
+                  placeholder="Ví dụ: Đáp án B mới đúng theo công thức..."
+                  className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
+                />
+                {reportStatus === 'err' ? (
+                  <p className="text-[11px] text-rose-600">Chưa gửi được, thử lại nhé.</p>
+                ) : null}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={reportStatus === 'sending' || !reportNote.trim()}
+                    onClick={handleSendReport}
+                    className="rounded-lg bg-rose-600 px-3 py-1 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-40"
+                  >
+                    {reportStatus === 'sending' ? 'Đang gửi...' : 'Gửi báo lỗi'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReportOpen(false)}
+                    className="text-xs text-muted-foreground hover:text-foreground"
+                  >
+                    Hủy
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         ) : null}
       </div>

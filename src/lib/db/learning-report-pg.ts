@@ -567,6 +567,7 @@ export async function fetchClassTaughtLessonsForTodoPg(input: {
     needsSupportCount: number
     completedCount: number
     totalStudents: number
+    dueAt: string | null
   }>
 > {
   if (!isPgConfigured() || !UUID_RE.test(input.classId)) return []
@@ -640,8 +641,9 @@ export async function fetchClassTaughtLessonsForTodoPg(input: {
       teacher_id: string
       curriculum_id: string
       lesson_no: number
+      due_at: string | null
     }>(
-      `select id::text, subject_id, teacher_id::text, curriculum_id::text, lesson_no
+      `select id::text, subject_id, teacher_id::text, curriculum_id::text, lesson_no, due_at::text
        from public.class_learning_assignments
        where class_id = $1::uuid
          and kind = 'review'
@@ -653,6 +655,12 @@ export async function fetchClassTaughtLessonsForTodoPg(input: {
   const assignIds = assignRows.map((a) => a.id)
   const assignIdByKey = new Map(
     assignRows.map((a) => [`${a.subject_id}:${a.teacher_id}:${a.curriculum_id}:${a.lesson_no}`, a.id])
+  )
+  const dueAtByKey = new Map(
+    assignRows.map((a) => [
+      `${a.subject_id}:${a.teacher_id}:${a.curriculum_id}:${a.lesson_no}`,
+      a.due_at ? String(a.due_at) : null,
+    ])
   )
 
   type TodoProgRow = {
@@ -777,6 +785,7 @@ export async function fetchClassTaughtLessonsForTodoPg(input: {
       needsSupportCount,
       completedCount,
       totalStudents,
+      dueAt: dueAtByKey.get(`${row.subject_id}:${row.teacher_id}:${row.curriculum_id}:${lessonNo}`) ?? null,
     }
   })
 }

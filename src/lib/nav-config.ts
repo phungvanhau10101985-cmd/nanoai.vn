@@ -5,6 +5,7 @@ import type { ComponentType } from 'react'
 import {
   Monitor,
   BookOpen,
+  Gamepad2,
   GraduationCap,
   NotebookPen,
   Users,
@@ -76,6 +77,7 @@ export const AI_TOOLS = [
   { href: '/giao-trinh', labelKey: 'my_curricula' as ToolKey, icon: MyCurriculaIcon },
   { href: '/tao-bai-thi', labelKey: 'online_exam' as ToolKey, icon: Monitor },
   { href: '/tao-bai-tap-ve-nha', labelKey: 'homework_online' as ToolKey, icon: NotebookPen },
+  { href: '/tro-choi', labelKey: 'classroom_game' as ToolKey, icon: Gamepad2 },
   { href: '/ho-tro-lam-bai', labelKey: 'homework_help' as ToolKey, icon: BookOpen },
   { href: '/gia-su-ai', labelKey: 'ai_tutor' as ToolKey, icon: GraduationCap },
   { href: '/lop', labelKey: 'classes' as ToolKey, icon: Users },
@@ -151,6 +153,12 @@ export const NAV_GROUPS: readonly NavGroupConfig[] = [
         href: '/tao-bai-tap-ve-nha',
         labelKey: 'homework_online' as ToolKey,
         icon: NotebookPen,
+        showOnHomepage: false,
+      },
+      {
+        href: '/tro-choi',
+        labelKey: 'classroom_game' as ToolKey,
+        icon: Gamepad2,
         showOnHomepage: false,
       },
       {

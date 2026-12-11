@@ -5,6 +5,7 @@ import { fetchClassNameByIdPg } from '@/lib/db/classes-pg'
 import {
   ensureReviewAssignmentForTaughtLessonPg,
   fetchPublishedLearningPathPg,
+  fetchPublishedSharedPathBySourceHashPg,
   upsertSharedLearningPathPg,
   type StoredLearningPathRow,
 } from '@/lib/db/learning-path-pg'
@@ -17,6 +18,7 @@ import { deliverUserNotificationPg } from '@/lib/notifications/deliver-user-noti
 import { bindCurriculumApiCost, trackFromUsageMetadata } from '@/lib/track-ai-usage'
 import { buildGenerateLearningPathPrompt } from './generate-path-prompt'
 import { parseAndNormalizeLearningPath } from './path-schema'
+import { verifyAndFixLearningPathAnswers } from './verify-path-answers'
 
 export type EnsureSharedPathResult =
   | { ok: true; path: StoredLearningPathRow; generatedNow: boolean }
@@ -55,6 +57,21 @@ async function runEnsureSharedLearningPath(input: {
     .filter((s) => typeof s.imageUrl === 'string' && s.imageUrl.trim().length > 0)
     .map((s) => ({ slideTitle: s.title || 'Minh họa', imageUrl: String(s.imageUrl).trim() }))
   const sourceHash = createHash('sha256').update(slideMarkdown, 'utf8').digest('hex').slice(0, 24)
+
+  // Tái sử dụng cache chéo theo `source_hash` nếu slide giống hệt một tiết đã xuất bản
+  const hashHit = await fetchPublishedSharedPathBySourceHashPg(sourceHash)
+  if (hashHit) {
+    const cloned = await upsertSharedLearningPathPg({
+      curriculumId: input.curriculumId,
+      lessonNo,
+      pathJson: hashHit.pathJson,
+      sourceHash,
+      createdBy: input.actorUserId,
+      status: 'published',
+    })
+    if (cloned) return { ok: true, path: cloned, generatedNow: false }
+  }
+
   const fallbackTitle =
     storedSlides.lessonTitle || storedSlides.topic || `Ôn tập Tiết ${lessonNo}`
 
@@ -109,10 +126,17 @@ async function runEnsureSharedLearningPath(input: {
 
   if (!parsed) return { ok: false, reason: 'ai_failed' }
 
+  const verifiedPath = await verifyAndFixLearningPathAnswers({
+    path: parsed,
+    slideMarkdown,
+    apiKey,
+    userId: input.actorUserId,
+  })
+
   const saved = await upsertSharedLearningPathPg({
     curriculumId: input.curriculumId,
     lessonNo,
-    pathJson: parsed,
+    pathJson: verifiedPath,
     sourceHash,
     createdBy: input.actorUserId,
     status: 'published',

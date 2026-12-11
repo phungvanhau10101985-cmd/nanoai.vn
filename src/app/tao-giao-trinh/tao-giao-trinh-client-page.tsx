@@ -13,7 +13,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/hooks/use-toast'
 import { Toaster } from '@/components/ui/toaster'
-import { Sparkles, Copy, FileDown, RefreshCw, FileSpreadsheet, FolderOpen, BookOpen, FileText, Presentation, Trash2, Upload, Camera, ImageIcon, FileQuestion, ListChecks, ChevronDown, Users, NotebookPen, Link2, CircleHelp, Plus } from 'lucide-react'
+import { Sparkles, Copy, FileDown, RefreshCw, FileSpreadsheet, FolderOpen, BookOpen, FileText, Presentation, Trash2, Upload, Camera, ImageIcon, FileQuestion, ListChecks, ChevronDown, Users, NotebookPen, Link2, CircleHelp, Plus, Gamepad2 } from 'lucide-react'
 import Link from 'next/link'
 import QRCode from 'qrcode'
 import { phoneOpenableUrl } from '@/app/tao-giao-trinh/lib/phone-remote-client'
@@ -4196,6 +4196,12 @@ export default function TaoGiaoTrinhClientPage({
             >
               <NotebookPen className="h-4 w-4" />
               {tr('Tạo bài tập về nhà', 'Create homework', '创建家庭作业', '宿題を作成', '숙제 만들기')}
+            </Button>
+            <Button variant="outline" size="sm" className="gap-1.5 border-rose-300/80 bg-rose-50/70 text-rose-900 hover:bg-rose-100/80 dark:border-rose-700/60 dark:bg-rose-950/35 dark:text-rose-100 dark:hover:bg-rose-950/60" asChild>
+              <Link href="/tro-choi">
+                <Gamepad2 className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+                {tr('Trò chơi trên lớp', 'Classroom games', '课堂游戏', '授業ゲーム', '수업 게임')}
+              </Link>
             </Button>
           </div>
         </div>

@@ -61,6 +61,7 @@ export type ToolKey =
   | 'student_study_package'
   | 'online_exam'
   | 'homework_online'
+  | 'classroom_game'
   | 'homework_help'
   | 'ai_tutor'
   | 'classes'
@@ -8003,6 +8004,7 @@ export const VI_DICTIONARY: Dictionary = {
     student_study_package: 'Gói học sinh',
     online_exam: 'Tạo bài thi trực tuyến',
     homework_online: 'Tạo bài tập về nhà',
+    classroom_game: 'Trò chơi trên lớp',
     homework_help: 'Hỗ trợ làm bài',
     ai_tutor: 'Gia sư AI',
     classes: 'Lớp học',

@@ -1,5 +1,6 @@
+import Link from 'next/link'
 import { BrowserBackTextButton } from '@/components/navigation/browser-back-control'
-import { ChevronRight, Star } from 'lucide-react'
+import { BookMarked, CalendarClock, ChevronRight, Flame, Gamepad2, Layers, Sparkles, Star } from 'lucide-react'
 import { notFound, redirect } from 'next/navigation'
 import { redirectToLogin } from '@/lib/auth/login-redirect'
 import { getLopViewer } from '@/lib/lop/lop-viewer'
@@ -11,6 +12,7 @@ import { ReviewLessonRow } from '@/components/lop/review-lesson-open-link'
 import { listTaughtLessonsPg } from '@/lib/db/class-taught-lessons-pg'
 import { listClassReviewPathStatusPg } from '@/lib/db/learning-path-pg'
 import { listClassLessonReportSummaryMapPg, type ClassLessonTeacherSummary } from '@/lib/db/learning-report-pg'
+import { fetchStudentSubjectReviewToolsSummaryPg } from '@/lib/db/learning-review-tools-pg'
 import { listSubjectItemOpenedAt } from '@/lib/lop/class-subject-item-opens'
 import { loadClassReviewAccess } from '@/lib/lop/class-review-access'
 import { isSubjectItemUnopened, reviewLessonItemId, subjectItemKey } from '@/lib/lop/subject-item-open'
@@ -62,7 +64,7 @@ export default async function ClassReviewLessonsPage({
     (m) => m.kind === 'student' && !teacherIds.has(m.userId)
   )
   const lessonKeys = lessons.map((l) => ({ curriculumId: l.curriculumId, lessonNo: l.lessonNo }))
-  const [openedAtByKey, pathStatusByLesson, teacherSummaryByLesson] = await Promise.all([
+  const [openedAtByKey, pathStatusByLesson, teacherSummaryByLesson, studentTools] = await Promise.all([
     access.payload.isTeacher ? Promise.resolve({} as Record<string, string>) : listSubjectItemOpenedAt(user.id, classId),
     listClassReviewPathStatusPg({
       classId,
@@ -81,6 +83,14 @@ export default async function ClassReviewLessonsPage({
           lessons: lessonKeys,
         })
       : Promise.resolve({} as Record<string, ClassLessonTeacherSummary>),
+    !access.payload.isTeacher
+      ? fetchStudentSubjectReviewToolsSummaryPg({
+          classId,
+          teacherId: focus.teacherId,
+          subjectId: focus.subjectId,
+          userId: user.id,
+        })
+      : Promise.resolve(null),
   ])
   const { t, locale } = getServerDictionary()
   const matchedSubj = access.payload.classSubjects.find(
@@ -126,9 +136,20 @@ export default async function ClassReviewLessonsPage({
             </span>
           </div>
 
-          <div className="mb-5">
-            <h1 className="text-xl font-extrabold text-foreground">{t.classes.classReviewTitle}</h1>
-            <p className="mt-1 text-sm text-muted-foreground">{t.classes.classReviewLead}</p>
+          <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h1 className="text-xl font-extrabold text-foreground">{t.classes.classReviewTitle}</h1>
+              <p className="mt-1 text-sm text-muted-foreground">{t.classes.classReviewLead}</p>
+            </div>
+            {access.payload.isTeacher && teacherPublishedCount > 0 ? (
+              <Link
+                href={`/lop/${classId}/tro-choi?subject=${encodeURIComponent(focus.subjectId)}&teacher=${encodeURIComponent(focus.teacherId)}`}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-amber-600"
+              >
+                <Gamepad2 className="h-4 w-4" aria-hidden />
+                Chơi trên lớp
+              </Link>
+            ) : null}
           </div>
 
           {/* Thanh tóm tắt nhanh tiến độ của môn */}
@@ -151,24 +172,113 @@ export default async function ClassReviewLessonsPage({
                 </div>
               </div>
             ) : (
-              <div className="mb-5 rounded-2xl border border-emerald-200/80 bg-card p-3.5 dark:border-emerald-800/60">
-                <div className="mb-2 flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-foreground">
-                    Tiến độ ôn bài: {studentCompletedCount}/{lessons.length} tiết ({studentPct}%)
-                  </span>
-                  {studentTotalStars > 0 ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 font-bold text-amber-900 dark:bg-amber-950/60 dark:text-amber-200">
-                      <Star className="h-3 w-3 fill-amber-400 text-amber-500" />
-                      {studentTotalStars} sao
+              <div className="mb-5 space-y-3">
+                <div className="rounded-2xl border border-emerald-200/80 bg-card p-3.5 dark:border-emerald-800/60">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-foreground">
+                      Tiến độ ôn bài: {studentCompletedCount}/{lessons.length} tiết ({studentPct}%)
                     </span>
-                  ) : null}
+                    <div className="flex items-center gap-1.5">
+                      {studentTools && studentTools.streak.currentStreak > 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-orange-100 px-2 py-0.5 font-bold text-orange-900 dark:bg-orange-950/60 dark:text-orange-200">
+                          <Flame className="h-3 w-3 fill-orange-500 text-orange-500" />
+                          {studentTools.streak.currentStreak} ngày liên tiếp
+                        </span>
+                      ) : null}
+                      {studentTotalStars > 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 font-bold text-amber-900 dark:bg-amber-950/60 dark:text-amber-200">
+                          <Star className="h-3 w-3 fill-amber-400 text-amber-500" />
+                          {studentTotalStars} sao
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-sky-500 transition-all"
+                      style={{ width: `${studentPct}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-sky-500 transition-all"
-                    style={{ width: `${studentPct}%` }}
-                  />
+
+                {/* Bộ công cụ ôn thông minh cho học sinh: Sổ lỗi sai, Ôn nhanh đến hạn, Ôn tổng hợp */}
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <Link
+                    href={`/lop/${classId}/on-bai/so-loi-sai?subject=${encodeURIComponent(focus.subjectId)}&teacher=${encodeURIComponent(focus.teacherId)}`}
+                    className="flex items-center justify-between gap-2 rounded-2xl border border-rose-200 bg-rose-50/70 px-3.5 py-2.5 transition hover:bg-rose-100/70 dark:border-rose-800/60 dark:bg-rose-950/30"
+                  >
+                    <div className="min-w-0">
+                      <p className="flex items-center gap-1.5 text-xs font-bold text-rose-950 dark:text-rose-100">
+                        <BookMarked className="h-3.5 w-3.5 text-rose-600" />
+                        Sổ lỗi sai
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-rose-800/80 dark:text-rose-200/80">
+                        {studentTools && studentTools.mistakesCount > 0
+                          ? `${studentTools.mistakesCount} câu cần gỡ`
+                          : 'Chưa có câu sai'}
+                      </p>
+                    </div>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-rose-600/70" />
+                  </Link>
+
+                  <Link
+                    href={`/lop/${classId}/on-bai/on-nhanh?subject=${encodeURIComponent(focus.subjectId)}&teacher=${encodeURIComponent(focus.teacherId)}`}
+                    className="flex items-center justify-between gap-2 rounded-2xl border border-sky-200 bg-sky-50/70 px-3.5 py-2.5 transition hover:bg-sky-100/70 dark:border-sky-800/60 dark:bg-sky-950/30"
+                  >
+                    <div className="min-w-0">
+                      <p className="flex items-center gap-1.5 text-xs font-bold text-sky-950 dark:text-sky-100">
+                        <CalendarClock className="h-3.5 w-3.5 text-sky-600" />
+                        Ôn nhanh 5 phút
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-sky-800/80 dark:text-sky-200/80">
+                        {studentTools && studentTools.dueConceptsCount > 0
+                          ? `${studentTools.dueConceptsCount} khái niệm đến hạn`
+                          : 'Theo lịch nhắc nhớ'}
+                      </p>
+                    </div>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-sky-600/70" />
+                  </Link>
+
+                  <Link
+                    href={`/lop/${classId}/on-bai/on-tong-hop?subject=${encodeURIComponent(focus.subjectId)}&teacher=${encodeURIComponent(focus.teacherId)}`}
+                    className="flex items-center justify-between gap-2 rounded-2xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5 transition hover:bg-indigo-100/70 dark:border-indigo-800/60 dark:bg-indigo-950/30"
+                  >
+                    <div className="min-w-0">
+                      <p className="flex items-center gap-1.5 text-xs font-bold text-indigo-950 dark:text-indigo-100">
+                        <Layers className="h-3.5 w-3.5 text-indigo-600" />
+                        Ôn tổng hợp
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-indigo-800/80 dark:text-indigo-200/80">
+                        Trộn nhiều tiết trước thi
+                      </p>
+                    </div>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-indigo-600/70" />
+                  </Link>
                 </div>
+
+                {/* Bài luyện bổ trợ riêng (nếu giáo viên giao cho nhóm chưa vững) */}
+                {studentTools && studentTools.remedialItems.length > 0 ? (
+                  <div className="space-y-1.5 rounded-2xl border border-amber-300/80 bg-amber-50/80 p-3 dark:border-amber-700/70 dark:bg-amber-950/30">
+                    <p className="text-xs font-bold text-amber-950 dark:text-amber-100">
+                      Bài luyện bổ trợ thầy cô giao riêng ({studentTools.remedialItems.length})
+                    </p>
+                    {studentTools.remedialItems.map((rem) => (
+                      <Link
+                        key={rem.id}
+                        href={`/lop/${classId}/on-bai/luyen-them/${rem.id}?subject=${encodeURIComponent(focus.subjectId)}&teacher=${encodeURIComponent(focus.teacherId)}`}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted/40 dark:border-amber-800/60"
+                      >
+                        <span className="truncate">
+                          {rem.title} ({rem.stepCount} câu)
+                        </span>
+                        <span className="inline-flex shrink-0 items-center gap-1 text-amber-700 dark:text-amber-300">
+                          <Sparkles className="h-3.5 w-3.5" />
+                          Luyện ngay
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                ) : null}
               </div>
             )
           ) : null}
@@ -183,6 +293,7 @@ export default async function ClassReviewLessonsPage({
                 const href = `/lop/${classId}/on-bai/xem?subject=${encodeURIComponent(focus.subjectId)}&teacher=${encodeURIComponent(focus.teacherId)}&curriculum=${encodeURIComponent(lesson.curriculumId)}&lesson=${lesson.lessonNo}`
                 const interactiveHref = `/lop/${classId}/on-bai/hoc?subject=${encodeURIComponent(focus.subjectId)}&teacher=${encodeURIComponent(focus.teacherId)}&curriculum=${encodeURIComponent(lesson.curriculumId)}&lesson=${lesson.lessonNo}`
                 const teacherReportHref = `/lop/${classId}/on-bai/bao-cao?subject=${encodeURIComponent(focus.subjectId)}&teacher=${encodeURIComponent(focus.teacherId)}&curriculum=${encodeURIComponent(lesson.curriculumId)}&lesson=${lesson.lessonNo}`
+                const teacherGameHref = `/lop/${classId}/tro-choi?subject=${encodeURIComponent(focus.subjectId)}&teacher=${encodeURIComponent(focus.teacherId)}&curriculum=${encodeURIComponent(lesson.curriculumId)}&lesson=${lesson.lessonNo}`
                 const teacherEditHref = `/giao-trinh/lo-trinh?curriculum=${encodeURIComponent(lesson.curriculumId)}&lesson=${lesson.lessonNo}&classId=${encodeURIComponent(classId)}&subject=${encodeURIComponent(focus.subjectId)}&teacher=${encodeURIComponent(focus.teacherId)}`
                 const name = lesson.title || lesson.topic
                 const itemId = reviewLessonItemId(lesson.curriculumId, lesson.lessonNo)
@@ -233,6 +344,9 @@ export default async function ClassReviewLessonsPage({
                     }
                     teacherReportHref={
                       access.payload.isTeacher && pathInfo?.hasPublishedPath ? teacherReportHref : null
+                    }
+                    teacherGameHref={
+                      access.payload.isTeacher && pathInfo?.hasPublishedPath ? teacherGameHref : null
                     }
                     teacherSummary={teacherSummary}
                     stars={!access.payload.isTeacher ? pathInfo?.studentBestStars ?? 0 : 0}

@@ -11,6 +11,7 @@ export function StudentLearningClient({
   teacherId,
   curriculumId,
   lessonNo,
+  pathId,
   initialSession,
   initialProgress,
   backHref,
@@ -21,6 +22,7 @@ export function StudentLearningClient({
   teacherId: string
   curriculumId: string
   lessonNo: number
+  pathId: string
   initialSession: BuiltStudentSession
   initialProgress: PlayerProgressSnapshot | null
   backHref: string
@@ -104,6 +106,8 @@ export function StudentLearningClient({
       initialProgress={progress}
       backHref={backHref}
       slideHref={slideHref}
+      classId={classId}
+      pathId={pathId}
       onSubmitAnswer={handleSubmitAnswer}
       onReplay={handleReplay}
     />

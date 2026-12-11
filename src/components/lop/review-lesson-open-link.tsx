@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { BarChart3, BookOpen, Pencil, Sparkles, Star } from 'lucide-react'
+import { BarChart3, BookOpen, Gamepad2, Pencil, Sparkles, Star } from 'lucide-react'
 import { SubjectNewTag, subjectUnreadRowClass } from '@/components/lop/subject-item-unread'
 import { markSubjectItemOpened, type SubjectItemOpenBody } from '@/lib/lop/subject-item-open'
 
@@ -25,6 +25,7 @@ export function ReviewLessonRow({
   teacherEditHref,
   teacherEditLabel,
   teacherReportHref,
+  teacherGameHref,
   teacherSummary,
   stars = 0,
   stepProgressText,
@@ -40,6 +41,7 @@ export function ReviewLessonRow({
   teacherEditHref?: string | null
   teacherEditLabel?: string
   teacherReportHref?: string | null
+  teacherGameHref?: string | null
   teacherSummary?: TeacherLessonSummaryBadge | null
   stars?: number
   stepProgressText?: string | null
@@ -129,6 +131,17 @@ export function ReviewLessonRow({
             >
               <BarChart3 className="h-3.5 w-3.5" />
               Báo cáo
+            </Link>
+          ) : null}
+
+          {teacherGameHref ? (
+            <Link
+              href={teacherGameHref}
+              title="Mở trò chơi trên lớp với bộ câu hỏi của tiết này"
+              className="inline-flex items-center gap-1 rounded-xl bg-amber-500 px-2.5 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-amber-600"
+            >
+              <Gamepad2 className="h-3.5 w-3.5" />
+              Chơi lớp
             </Link>
           ) : null}
 

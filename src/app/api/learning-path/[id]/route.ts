@@ -3,6 +3,7 @@ import { getUserForAction } from '@/lib/auth'
 import { isPgConfigured } from '@/lib/db/pool'
 import {
   fetchLearningPathByIdPg,
+  resolveOpenReportsForPathPg,
   upsertPersonalLearningPathPg,
 } from '@/lib/db/learning-path-pg'
 import { parseAndNormalizeLearningPath } from '@/lib/learning/path-schema'
@@ -76,6 +77,12 @@ export async function PUT(
 
     if (!saved) {
       return NextResponse.json({ error: 'Không lưu được thay đổi.' }, { status: 500 })
+    }
+
+    // Đánh dấu các báo cáo lỗi câu của bài ôn này đã được giáo viên xử lý
+    await resolveOpenReportsForPathPg(existing.id).catch(() => {})
+    if (saved.id !== existing.id) {
+      await resolveOpenReportsForPathPg(saved.id).catch(() => {})
     }
 
     return NextResponse.json({ path: saved })

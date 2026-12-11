@@ -14,6 +14,7 @@ const CURRICULUM_RELATED: Record<string, CreationRelatedItem[]> = {
     { href: '/giao-trinh', labelKey: 'my_curricula' },
     CURRICULUM_PLAN_LINK,
     { href: '/tao-bai-tap-ve-nha', labelKey: 'homework_online' },
+    { href: '/tro-choi', labelKey: 'classroom_game' },
     { href: '/ho-tro-lam-bai', labelKey: 'homework_help' },
     { href: '/gia-su-ai', labelKey: 'ai_tutor' },
     { href: '/lop', labelKey: 'classes' },
@@ -22,6 +23,7 @@ const CURRICULUM_RELATED: Record<string, CreationRelatedItem[]> = {
     { href: '/giao-trinh', labelKey: 'my_curricula' },
     CURRICULUM_PLAN_LINK,
     { href: '/tao-bai-thi', labelKey: 'online_exam' },
+    { href: '/tro-choi', labelKey: 'classroom_game' },
     { href: '/ho-tro-lam-bai', labelKey: 'homework_help' },
     { href: '/gia-su-ai', labelKey: 'ai_tutor' },
     { href: '/lop', labelKey: 'classes' },
@@ -31,6 +33,7 @@ const CURRICULUM_RELATED: Record<string, CreationRelatedItem[]> = {
     CURRICULUM_PLAN_LINK,
     { href: '/tao-bai-thi', labelKey: 'online_exam' },
     { href: '/tao-bai-tap-ve-nha', labelKey: 'homework_online' },
+    { href: '/tro-choi', labelKey: 'classroom_game' },
     { href: '/lop', labelKey: 'classes' },
   ],
   '/giao-trinh': [
@@ -38,7 +41,15 @@ const CURRICULUM_RELATED: Record<string, CreationRelatedItem[]> = {
     CURRICULUM_PLAN_LINK,
     { href: '/tao-bai-thi', labelKey: 'online_exam' },
     { href: '/tao-bai-tap-ve-nha', labelKey: 'homework_online' },
+    { href: '/tro-choi', labelKey: 'classroom_game' },
     { href: '/lop', labelKey: 'classes' },
+  ],
+  '/tro-choi': [
+    { href: '/lop', labelKey: 'classes' },
+    { href: '/giao-trinh', labelKey: 'my_curricula' },
+    CURRICULUM_PLAN_LINK,
+    { href: '/tao-bai-thi', labelKey: 'online_exam' },
+    { href: '/tao-bai-tap-ve-nha', labelKey: 'homework_online' },
   ],
   '/lop/tao': [
     { href: '/lop', labelKey: 'classes' },
@@ -46,12 +57,14 @@ const CURRICULUM_RELATED: Record<string, CreationRelatedItem[]> = {
     CURRICULUM_PLAN_LINK,
     { href: '/tao-bai-thi', labelKey: 'online_exam' },
     { href: '/tao-bai-tap-ve-nha', labelKey: 'homework_online' },
+    { href: '/tro-choi', labelKey: 'classroom_game' },
   ],
   '/lop': [
     { href: '/giao-trinh', labelKey: 'my_curricula' },
     CURRICULUM_PLAN_LINK,
     { href: '/tao-bai-thi', labelKey: 'online_exam' },
     { href: '/tao-bai-tap-ve-nha', labelKey: 'homework_online' },
+    { href: '/tro-choi', labelKey: 'classroom_game' },
   ],
   '/ho-tro-lam-bai': [
     STUDENT_PLAN_LINK,
@@ -71,6 +84,7 @@ export const GAN_PHIEU_RELATED: CreationRelatedItem[] = [
   CURRICULUM_PLAN_LINK,
   { href: '/tao-bai-thi', labelKey: 'online_exam' },
   { href: '/tao-bai-tap-ve-nha', labelKey: 'homework_online' },
+  { href: '/tro-choi', labelKey: 'classroom_game' },
   { href: '/lop', labelKey: 'classes' },
 ]
 
