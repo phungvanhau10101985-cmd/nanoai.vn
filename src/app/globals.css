@@ -5,6 +5,11 @@
 @import 'katex/dist/katex.min.css';
 
 @layer utilities {
+  html[data-teaching-studio='1'] [data-nanoai-chrome],
+  html[data-teaching-studio='1'] [data-nanoai-widget-root],
+  html[data-teaching-studio='1'] footer {
+    display: none !important;
+  }
   .text-balance {
     text-wrap: balance;
   }

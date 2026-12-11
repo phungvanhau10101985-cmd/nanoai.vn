@@ -103,7 +103,7 @@ import { useToast } from '@/hooks/use-toast'
 import { Toaster } from '@/components/ui/toaster'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { ensureCurriculumLessonSlidesPreparedAction, getCurriculumSlidesByLessonCachedAction, lessonHasOpenSlideEditAction, markTeacherReviewedLessonAction, saveCurriculumLessonInfographicAction, saveReviewedLessonMarkdownAction, teacherHasReviewedLessonAction } from '../lesson-actions'
+import { ensureCurriculumLessonSlidesPreparedAction, getCurriculumSlidesByLessonCachedAction, getSampleCurriculumLessonSlidesAction, lessonHasOpenSlideEditAction, markTeacherReviewedLessonAction, saveCurriculumLessonInfographicAction, saveReviewedLessonMarkdownAction, teacherHasReviewedLessonAction } from '../lesson-actions'
 import { TeachClassDialog } from '@/components/lop/teach-class-dialog'
 import { attachLessonToClass, listClassesForTeaching } from '@/app/lop/class-lesson-actions'
 import type { TeachClassOption } from '@/lib/db/class-taught-lessons-pg'
@@ -1143,8 +1143,46 @@ function pausedKeysOnSlide(paused: Record<string, boolean>, slideIndex: number):
   return false
 }
 
-/** Giáo trình — mở từ Tạo giáo trình (`?t=`). Phiếu bài tập: `giao-vien-worksheet-page.tsx`. */
-export default function CurriculumViewPage() {
+export type TeacherSlideStudioProps = {
+  /** Thanh chọn Lớp / Giáo trình / Tiết + nút mở lớp phủ ở trên cùng Slide Studio. */
+  topChrome?: React.ReactNode
+  /** ID giáo trình đang được Slide Studio chọn. */
+  curriculumId: string | null
+  /** Tiết học đang được Slide Studio chọn (1..N). */
+  lessonNo: number
+  /** true khi giáo viên mới chưa có giáo trình nào và đang xem giáo trình mẫu (chỉ đọc). */
+  isSampleMode?: boolean
+  /** true khi lớp phủ Overlay đang mở -> tạm khóa phím tắt slide. */
+  keyboardPaused?: boolean
+  /** Mở Trò chơi trên lớp dạng lớp phủ trên nền Slide. */
+  onOpenGame?: () => void
+  /** Mở Ôn tập tương tác dạng lớp phủ trên nền Slide. */
+  onOpenReview?: () => void
+  /** Đồng bộ ngược số tiết & metadata sau khi load giáo trình. */
+  onSyncCurriculumMeta?: (meta: {
+    curriculumId: string
+    lessonNo: number
+    numLessons: number
+    topic: string
+    subjectId: string
+    gradeLevelId: string
+  }) => void
+  /** Nội dung CTA khi chưa có giáo trình riêng lẫn giáo trình mẫu trong DB. */
+  emptyFallback?: React.ReactNode
+}
+
+/** Giáo trình — mở từ Tạo giáo trình (`?t=`) hoặc chạy làm lõi trình chiếu của Slide Studio (`/giao-trinh`). Phiếu bài tập: `giao-vien-worksheet-page.tsx`. */
+export default function CurriculumViewPage({ studioProps }: { studioProps?: TeacherSlideStudioProps } = {}) {
+  const studioPropsRef = useRef<TeacherSlideStudioProps | undefined>(studioProps)
+  studioPropsRef.current = studioProps
+  const isStudioMode = Boolean(studioProps)
+  const studioSampleMode = Boolean(studioProps?.isSampleMode)
+  const studioSampleModeRef = useRef(studioSampleMode)
+  studioSampleModeRef.current = studioSampleMode
+  const studioKeyboardPausedRef = useRef(Boolean(studioProps?.keyboardPaused))
+  studioKeyboardPausedRef.current = Boolean(studioProps?.keyboardPaused)
+  const studioTargetCurriculumId = (studioProps?.curriculumId || '').trim()
+  const studioTargetLessonNo = Math.max(1, Math.floor(Number(studioProps?.lessonNo ?? 1) || 1))
   const searchParams = useSearchParams()
   const worksheetId = searchParams?.get('worksheetId')
   const enterClass = searchParams?.get('vao-lop') === '1'
@@ -1217,7 +1255,7 @@ export default function CurriculumViewPage() {
       return
     }
     let cancelled = false
-    void getCurriculumById(curriculumId).then((res) => {
+    void getCurriculumById(curriculumId, { skipBind: studioSampleMode }).then((res) => {
       if (cancelled || !res || !('curriculum' in res) || !res.curriculum) return
       const row = res.curriculum as {
         lesson_number?: number | string | null
@@ -1248,7 +1286,7 @@ export default function CurriculumViewPage() {
     return () => {
       cancelled = true
     }
-  }, [curriculumId])
+  }, [curriculumId, studioSampleMode])
   const [quizGenLoading, setQuizGenLoading] = useState<number | null>(null)
   const [quizDifficultyPopoverSlide, setQuizDifficultyPopoverSlide] = useState<number | null>(null)
   const [quizReportLoading, setQuizReportLoading] = useState<string | null>(null)
@@ -4649,6 +4687,7 @@ export default function CurriculumViewPage() {
           setSlides(withSaved)
         }
       }
+      if (studioSampleModeRef.current) return
       const paintSlide = async (index: number, reveal: boolean) => {
         for (let attempt = 0; attempt < 3; attempt += 1) {
           if (String(slidesRef.current[index]?.assistantImage?.imageUrl ?? '')) return
@@ -7721,6 +7760,7 @@ export default function CurriculumViewPage() {
   useEffect(() => {
     if (!visualFullscreenOpen && !infographicFullscreenOpen) return
     const onKey = (e: KeyboardEvent) => {
+      if (studioKeyboardPausedRef.current) return
       const el = e.target as HTMLElement | null
       const tag = (el?.tagName || '').toLowerCase()
       if (tag === 'input' || tag === 'textarea' || el?.isContentEditable) return
@@ -9480,14 +9520,16 @@ export default function CurriculumViewPage() {
     async (
       targetCurriculumId: string,
       targetLessonNo: number,
-      preferredMode?: 'shared' | 'original' | 'personal' | null
+      preferredMode?: 'shared' | 'original' | 'personal' | null,
+      opts?: { samplePreview?: boolean }
     ) => {
       if (!targetCurriculumId || targetLessonNo < 1) return
+      const samplePreview = Boolean(opts?.samplePreview)
       const isInitialEmpty = slidesRef.current.length === 0
       if (isInitialEmpty) setDirectLessonLoading(true)
       setSwitchingLessonNo(targetLessonNo)
       try {
-        const metaRes = await getCurriculumById(targetCurriculumId)
+        const metaRes = await getCurriculumById(targetCurriculumId, { skipBind: samplePreview })
         let fullMd = ''
         let metaTopic = ''
         let metaSubj = ''
@@ -9513,21 +9555,29 @@ export default function CurriculumViewPage() {
           isTopicMode = row.textbook_set_id === 'khac' || row.lesson_number == null || row.lesson_number === ''
         }
 
-        await ensureCurriculumLessonSlidesPreparedAction(targetCurriculumId, targetLessonNo)
-        const modeCandidates: Array<'shared' | 'original' | 'personal'> =
-          preferredMode === 'personal'
-            ? ['personal', 'shared', 'original']
-            : preferredMode === 'original'
-              ? ['original', 'shared']
-              : ['shared', 'original']
         let chosenMode: 'shared' | 'original' | 'personal' = 'shared'
         let res: Awaited<ReturnType<typeof getCurriculumSlidesByLessonCachedAction>> | null = null
-        for (const m of modeCandidates) {
-          const attempt = await getCurriculumSlidesByLessonCachedAction(targetCurriculumId, m, targetLessonNo)
-          if (attempt?.success && Array.isArray(attempt.slides) && attempt.slides.length > 0) {
-            chosenMode = m
-            res = attempt
-            break
+        if (samplePreview) {
+          const sampleRes = await getSampleCurriculumLessonSlidesAction(targetCurriculumId, targetLessonNo)
+          if (sampleRes && 'success' in sampleRes && sampleRes.success && Array.isArray(sampleRes.slides) && sampleRes.slides.length > 0) {
+            chosenMode = 'shared'
+            res = sampleRes
+          }
+        } else {
+          await ensureCurriculumLessonSlidesPreparedAction(targetCurriculumId, targetLessonNo)
+          const modeCandidates: Array<'shared' | 'original' | 'personal'> =
+            preferredMode === 'personal'
+              ? ['personal', 'shared', 'original']
+              : preferredMode === 'original'
+                ? ['original', 'shared']
+                : ['shared', 'original']
+          for (const m of modeCandidates) {
+            const attempt = await getCurriculumSlidesByLessonCachedAction(targetCurriculumId, m, targetLessonNo)
+            if (attempt?.success && Array.isArray(attempt.slides) && attempt.slides.length > 0) {
+              chosenMode = m
+              res = attempt
+              break
+            }
           }
         }
         if (!res || !res.success || !Array.isArray(res.slides) || res.slides.length === 0) {
@@ -9577,7 +9627,16 @@ export default function CurriculumViewPage() {
         setLessonInfographic(nextLessonInfographic)
         hasHydratedFromCurriculumRef.current = true
 
-        if (typeof window !== 'undefined') {
+        studioPropsRef.current?.onSyncCurriculumMeta?.({
+          curriculumId: targetCurriculumId,
+          lessonNo: targetLessonNo,
+          numLessons: metaNumLessons,
+          topic: metaTopic,
+          subjectId: metaSubj,
+          gradeLevelId: metaGrade,
+        })
+
+        if (typeof window !== 'undefined' && !studioPropsRef.current) {
           const nextParams = new URLSearchParams(window.location.search)
           nextParams.set('curriculumId', targetCurriculumId)
           nextParams.set('lesson', String(targetLessonNo))
@@ -9600,7 +9659,21 @@ export default function CurriculumViewPage() {
   )
 
   useEffect(() => {
-    if (worksheetId || phoneFollowerId || deskLinkId) return
+    if (!isStudioMode || worksheetId || phoneFollowerId || deskLinkId) return
+    if (!studioTargetCurriculumId) return
+    const key = `studio:${studioTargetCurriculumId}:${studioTargetLessonNo}:${studioSampleMode ? 'sample' : 'own'}`
+    if (directHydratedKeyRef.current === key) return
+    directHydratedKeyRef.current = key
+    void loadCurriculumLessonInPlace(
+      studioTargetCurriculumId,
+      studioTargetLessonNo,
+      studioSampleMode ? 'shared' : slideMode,
+      { samplePreview: studioSampleMode }
+    )
+  }, [isStudioMode, studioTargetCurriculumId, studioTargetLessonNo, studioSampleMode, worksheetId, phoneFollowerId, deskLinkId, slideMode, loadCurriculumLessonInPlace])
+
+  useEffect(() => {
+    if (isStudioMode || worksheetId || phoneFollowerId || deskLinkId) return
     const urlCurrId = (searchParams?.get('curriculumId') || '').trim()
     if (!urlCurrId) return
     const rawLesson = Number(searchParams?.get('lesson') || '1')
@@ -9613,7 +9686,7 @@ export default function CurriculumViewPage() {
     }
     directHydratedKeyRef.current = key
     void loadCurriculumLessonInPlace(urlCurrId, urlLessonNo, slideMode)
-  }, [worksheetId, phoneFollowerId, deskLinkId, searchParams, curriculumId, activeLessonNo, slides.length, slideMode, loadCurriculumLessonInPlace])
+  }, [isStudioMode, worksheetId, phoneFollowerId, deskLinkId, searchParams, curriculumId, activeLessonNo, slides.length, slideMode, loadCurriculumLessonInPlace])
 
   const openAttachClassFromSlide = useCallback(() => {
     if (!curriculumId || !lessonSubjectId || !lessonGradeLevelId) {
@@ -9668,6 +9741,12 @@ export default function CurriculumViewPage() {
 
   return (
     <div key={apple.ios ? 'apple-ios' : apple.mac ? 'apple-mac' : 'win'} {...apple.shellProps} className={cn('fixed inset-0 z-50 flex w-screen flex-col items-stretch overflow-x-hidden bg-slate-950 text-white', narrowTeacherLayout ? '!bottom-auto !h-dvh !max-h-dvh overflow-hidden' : 'h-screen', !narrowTeacherLayout && (apple.mac ? 'overflow-hidden' : 'overflow-y-auto'))}>
+      {studioProps?.topChrome ?? null}
+      {studioProps?.emptyFallback && !studioTargetCurriculumId && slides.length === 0 && !directLessonLoading ? (
+        <div className="absolute inset-x-0 bottom-0 top-11 z-[75] flex flex-col bg-slate-950">
+          {studioProps.emptyFallback}
+        </div>
+      ) : null}
       {directLessonLoading && slides.length === 0 ? (
         <div className="absolute inset-0 z-[80] flex items-center justify-center bg-slate-950/95 px-6 text-center">
           <div className="flex max-w-md flex-col items-center gap-3">
@@ -9863,7 +9942,7 @@ export default function CurriculumViewPage() {
           variant="teacher"
           tr={tr}
           leftSlot={
-            !worksheetId ? (
+            !worksheetId && !isStudioMode ? (
               <>
                 <a
                   href="/giao-trinh?tab=library"
@@ -9960,36 +10039,40 @@ export default function CurriculumViewPage() {
           onOpenStudentView={!phoneFollowerId && slides.length > 0 ? openStudentView : undefined}
           onPhoneControl={!phoneFollowerId && studentViewerReady ? () => setPhoneRemoteOpen(true) : undefined}
           onOpenClassroomGame={
-            curriculumId && !worksheetId
-              ? () => {
-                  const lessonNo = activeLessonNo && activeLessonNo >= 1 ? activeLessonNo : 1
-                  const returnSlide =
-                    typeof window !== 'undefined'
-                      ? `${window.location.pathname}${window.location.search}`
-                      : ''
-                  const q = new URLSearchParams()
-                  q.set('curriculum', curriculumId)
-                  q.set('lesson', String(lessonNo))
-                  if (returnSlide) q.set('returnSlide', returnSlide)
-                  window.location.href = `/tro-choi?${q.toString()}`
-                }
-              : undefined
+            studioProps?.onOpenGame
+              ? studioProps.onOpenGame
+              : curriculumId && !worksheetId
+                ? () => {
+                    const lessonNo = activeLessonNo && activeLessonNo >= 1 ? activeLessonNo : 1
+                    const returnSlide =
+                      typeof window !== 'undefined'
+                        ? `${window.location.pathname}${window.location.search}`
+                        : ''
+                    const q = new URLSearchParams()
+                    q.set('curriculum', curriculumId)
+                    q.set('lesson', String(lessonNo))
+                    if (returnSlide) q.set('returnSlide', returnSlide)
+                    window.location.href = `/tro-choi?${q.toString()}`
+                  }
+                : undefined
           }
           onOpenLessonReview={
-            curriculumId && !worksheetId
-              ? () => {
-                  const lessonNo = activeLessonNo && activeLessonNo >= 1 ? activeLessonNo : 1
-                  const returnSlide =
-                    typeof window !== 'undefined'
-                      ? `${window.location.pathname}${window.location.search}`
-                      : ''
-                  const q = new URLSearchParams()
-                  q.set('curriculum', curriculumId)
-                  q.set('lesson', String(lessonNo))
-                  if (returnSlide) q.set('returnSlide', returnSlide)
-                  window.location.href = `/giao-trinh/lo-trinh?${q.toString()}`
-                }
-              : undefined
+            studioProps?.onOpenReview
+              ? studioProps.onOpenReview
+              : curriculumId && !worksheetId
+                ? () => {
+                    const lessonNo = activeLessonNo && activeLessonNo >= 1 ? activeLessonNo : 1
+                    const returnSlide =
+                      typeof window !== 'undefined'
+                        ? `${window.location.pathname}${window.location.search}`
+                        : ''
+                    const q = new URLSearchParams()
+                    q.set('curriculum', curriculumId)
+                    q.set('lesson', String(lessonNo))
+                    if (returnSlide) q.set('returnSlide', returnSlide)
+                    window.location.href = `/giao-trinh/lo-trinh?${q.toString()}`
+                  }
+                : undefined
           }
           onShareStudentDisplay={() => {
             if (isHandheldLessonScreen()) requestStudentWindowOnTv()

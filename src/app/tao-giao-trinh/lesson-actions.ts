@@ -15,6 +15,7 @@ import {
   getCurriculumLessonMeta as getCurriculumLessonMetaCore,
   getCurriculumSlidesByLessonCached as getCurriculumSlidesByLessonCachedCore,
   getCurriculumSlidesByLesson as getCurriculumSlidesByLessonCore,
+  getSampleCurriculumLessonSlides as getSampleCurriculumLessonSlidesCore,
   saveCurriculumLessonInfographic as saveCurriculumLessonInfographicCore,
 } from './actions'
 
@@ -48,6 +49,13 @@ export async function getCurriculumSlidesByLessonCachedAction(
   lessonNo: number
 ) {
   return getCurriculumSlidesByLessonCachedCore(curriculumId, mode, lessonNo)
+}
+
+export async function getSampleCurriculumLessonSlidesAction(
+  curriculumId: string,
+  lessonNo: number
+) {
+  return getSampleCurriculumLessonSlidesCore(curriculumId, lessonNo)
 }
 
 export async function getSlideReviewStatsAction(input: {

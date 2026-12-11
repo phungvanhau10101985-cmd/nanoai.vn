@@ -1,5 +1,7 @@
 import Link from 'next/link'
+import { headers } from 'next/headers'
 import { getServerDictionary } from '@/lib/i18n/server'
+import { isStudioEmbedFromPathWithQuery, readLoginNextFromHeaders } from '@/lib/auth/app-request-headers'
 import { cn } from '@/lib/utils'
 import {
   CreationToolBackOverrideProvider,
@@ -31,6 +33,11 @@ export function CreationToolPageShell({
   hideAside = false,
 }: Props) {
   const { t } = getServerDictionary()
+  const headerStore = headers()
+  const isStudioEmbed = isStudioEmbedFromPathWithQuery(
+    readLoginNextFromHeaders((name) => headerStore.get(name))
+  )
+  const effectiveHideAside = hideAside || isStudioEmbed
   const path = currentHref.replace(/\/$/, '') || '/'
   const relatedLinks =
     relatedOverride === undefined ? getCreationRelatedLinks(path) : (relatedOverride ?? [])
@@ -40,19 +47,21 @@ export function CreationToolPageShell({
       <div
         className={cn(
           'mx-auto flex w-full flex-col gap-6',
-          hideAside ? '' : 'lg:flex-row lg:items-start lg:gap-6 xl:gap-8',
+          effectiveHideAside ? '' : 'lg:flex-row lg:items-start lg:gap-6 xl:gap-8',
           wide
             ? 'max-w-[100rem] px-0 sm:px-1 lg:px-2'
-            : 'max-w-7xl px-3 sm:px-6 lg:gap-8 lg:px-8 xl:gap-10',
+            : isStudioEmbed
+              ? 'max-w-6xl px-3 sm:px-5 py-2'
+              : 'max-w-7xl px-3 sm:px-6 lg:gap-8 lg:px-8 xl:gap-10',
         )}
       >
-        <CreationToolShellBackButton label={t.creationSidebar.back} />
+        {isStudioEmbed ? null : <CreationToolShellBackButton label={t.creationSidebar.back} />}
         {/* DOM: nội dung trước — mobile hiển thị công cụ trước menu; lg:order-2 để desktop vẫn sidebar trái */}
-        <div className={cn('min-w-0 flex-1', hideAside ? '' : 'lg:order-2 lg:min-h-0 lg:pl-0.5 xl:pl-1')}>
+        <div className={cn('min-w-0 flex-1', effectiveHideAside ? '' : 'lg:order-2 lg:min-h-0 lg:pl-0.5 xl:pl-1')}>
           {children}
         </div>
 
-        {hideAside ? null : <aside
+        {effectiveHideAside ? null : <aside
           data-creation-sidebar=""
           className={cn(
             /* Mobile: menu dưới nội dung; desktop: cột trái */

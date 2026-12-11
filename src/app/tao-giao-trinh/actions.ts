@@ -1675,7 +1675,7 @@ export async function clearCurriculumDerivedData(curriculumId: string) {
 }
 
 /** Lấy chi tiết giáo trình theo id – cho phép load bất kỳ (kể cả khi match từ giáo viên khác) */
-export async function getCurriculumById(id: string) {
+export async function getCurriculumById(id: string, opts?: { skipBind?: boolean }) {
   const authResult = await getUserForCreditAction()
   if ('error' in authResult) return { error: authResult.error }
 
@@ -1684,7 +1684,7 @@ export async function getCurriculumById(id: string) {
   }
   const row = await fetchWorksheetCurriculumRowByIdPg(id)
   if (!row) return { error: 'Không tìm thấy giáo trình.' }
-  if (authResult.user?.id) {
+  if (authResult.user?.id && !opts?.skipBind) {
     await bindCurriculumToTeacher(authResult.user.id, id)
   }
   return {
@@ -3164,6 +3164,39 @@ export async function getCurriculumSlidesByLessonCached(curriculumId: string, mo
     generated: false,
     source: 'cache',
   }
+}
+
+/**
+ * Đọc slide tiết mẫu (chỉ đọc): KHÔNG gắn `user_opened_curricula`, KHÔNG bắt đầu trial,
+ * KHÔNG tạo bản sao `personal` — dùng cho giáo viên mới chưa có giáo trình nào xem trước Slide Studio.
+ */
+export async function getSampleCurriculumLessonSlides(curriculumId: string, lessonNo: number) {
+  const authResult = await getUserForCreditAction()
+  if ('error' in authResult) return { error: authResult.error }
+  if (!isPgConfigured()) {
+    return { error: 'Thiếu DATABASE_URL — không thể tải giáo trình mẫu.' }
+  }
+  const { user } = authResult
+  const safeLessonNo = Math.max(1, Math.floor(Number(lessonNo) || 1))
+  const lessonRows = await loadCurriculumLessonRows(curriculumId)
+  const lesson = lessonRows.find((row) => row.lesson_no === safeLessonNo) ?? null
+  for (const mode of ['shared', 'original'] as const) {
+    const cache = await loadLessonSlidesCacheByMode(user.id, curriculumId, mode, safeLessonNo)
+    if (cache.slides.length > 0) {
+      return {
+        success: true,
+        slides: cache.slides,
+        lessonNo: safeLessonNo,
+        lessonMarkdown: lesson ? buildLessonMarkdownForDisplay(lesson) : '',
+        lessonTitle: lesson?.lesson_title ?? '',
+        curriculumInfographic: cache.curriculumInfographic,
+        lessonInfographic: cache.lessonInfographic,
+        generated: false,
+        source: 'sample-cache',
+      }
+    }
+  }
+  return { error: 'Giáo trình mẫu chưa có sẵn slide.' }
 }
 
 export async function saveCurriculumLessonInfographic(opts: {

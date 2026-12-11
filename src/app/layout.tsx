@@ -21,10 +21,12 @@ import { getBunnyPublicBase } from "@/lib/bunny-cdn-url";
 import { JsonLd } from "@/components/seo-json-ld";
 import {
   readLoginNextFromHeaders,
+  isStudioEmbedFromPathWithQuery,
   readPartnerCustomDomainFromHeaders,
   readPartnerSiteSlugFromHeaders,
   partnerSiteSlugFromPathname,
 } from '@/lib/auth/app-request-headers'
+import { StudioEmbedLinkBridge } from '@/components/layout/studio-embed-link-bridge'
 import { getCurrentWebLocale, getServerDictionary } from '@/lib/i18n/server'
 import { clientDictionaryScriptSrc } from '@/lib/i18n/client-dictionary-script'
 import { FloatingChatWidget } from '@/components/messaging/floating-chat-widget'
@@ -367,6 +369,7 @@ export default async function RootLayout({
     currentPathname.startsWith("/thiep-moi-cuoi/") || currentPathname.startsWith("/thiep-mau/");
   const isPartnerWebsitePage =
     currentPathname.startsWith("/site/") || Boolean(partnerCustomDomain);
+  const isStudioEmbed = isStudioEmbedFromPathWithQuery(currentPathWithQuery);
   const isTeacherExamPaperPage =
     currentPathname.startsWith("/giao-trinh/giao-vien/mo-de") ||
     currentPathname.startsWith("/tao-giao-trinh/giao-vien/mo-de");
@@ -755,6 +758,11 @@ export default async function RootLayout({
         */}
         {useMinimalEmbedLayout ? (
           <main>{children}</main>
+        ) : isStudioEmbed ? (
+          <DepositCreditProvider>
+            <main data-studio-embed="1" className="min-h-screen">{children}</main>
+            <StudioEmbedLinkBridge />
+          </DepositCreditProvider>
         ) : (
           <>
             <PlatformServiceWorkerRegistration />

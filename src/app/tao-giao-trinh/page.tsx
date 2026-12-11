@@ -6,6 +6,8 @@ import { CurriculumMobileLeadLanding } from '@/components/curriculum/curriculum-
 import { isCurriculumPhoneLeadUserAgent } from '@/lib/curriculum/curriculum-phone-lead-ua'
 import { CURRICULUM_DAILY_FREE_BODIES } from '@/lib/curriculum-ai-charge-policy'
 import TaoGiaoTrinhClientPage from './tao-giao-trinh-client-page'
+import { TeachingStudioShell } from './components/teaching-studio-shell'
+import { loadTeacherStudioBootstrapPg } from '@/lib/db/teaching-studio-pg'
 import { buildMetadata, buildJsonLdService, SITE_URL } from '@/lib/seo'
 import { rewriteLegacyBunnyCdnUrl } from '@/lib/bunny-cdn-url'
 import { CREDIT_UNIT_PRICE_VND } from '@/lib/credit-unit-price'
@@ -29,7 +31,16 @@ export const metadata = buildMetadata({
   ogImage: CATALOG_IMAGE,
 })
 
-export default async function TaoGiaoTrinhPage() {
+function firstQueryValue(v: string | string[] | undefined): string {
+  if (Array.isArray(v)) return String(v[0] ?? '').trim()
+  return String(v ?? '').trim()
+}
+
+export default async function TaoGiaoTrinhPage({
+  searchParams,
+}: {
+  searchParams?: Record<string, string | string[] | undefined>
+}) {
   const sessionUser = await getEmailSessionUser()
   const { locale, t } = getServerDictionary()
   const jsonLd = buildJsonLdService(seo.serviceName, seo.serviceDescription, `${SITE_URL}${seo.path}`)
@@ -74,14 +85,47 @@ export default async function TaoGiaoTrinhPage() {
     )
   }
 
+  const sp = (await Promise.resolve(searchParams)) ?? {}
+  const embed = firstQueryValue(sp.embed) === '1'
+  const view = firstQueryValue(sp.view)
+
+  // Khi mở bên trong lớp phủ Overlay (`?embed=1`) hoặc chế độ cổ điển (`?view=classic`):
+  // giữ nguyên form tạo giáo trình / xem bản chữ & phiếu bài tập gốc.
+  if (embed || view === 'classic') {
+    return (
+      <div className={embed ? 'min-h-screen bg-background' : 'app-shell'}>
+        <JsonLd data={jsonLd} />
+        <JsonLd data={faqJsonLd} />
+        <JsonLd data={productJsonLd} />
+        <CreationToolPageShell currentHref={seo.path} hideAside={embed}>
+          <TaoGiaoTrinhClientPage initialWebLocale={locale} />
+        </CreationToolPageShell>
+      </div>
+    )
+  }
+
+  // Mặc định cho giáo viên đã đăng nhập: vào thẳng Slide Studio (màn hình giảng dạy luôn mở).
+  const bootstrap = await loadTeacherStudioBootstrapPg(sessionUser!.id)
+  const rawLesson = Number(firstQueryValue(sp.lesson) || '1')
+  const initialLesson = Number.isFinite(rawLesson) && rawLesson >= 1 ? Math.floor(rawLesson) : 1
+
   return (
-    <div className="app-shell">
+    <div className="min-h-screen bg-slate-950">
       <JsonLd data={jsonLd} />
       <JsonLd data={faqJsonLd} />
       <JsonLd data={productJsonLd} />
-      <CreationToolPageShell currentHref={seo.path}>
-        <TaoGiaoTrinhClientPage initialWebLocale={locale} />
-      </CreationToolPageShell>
+      <TeachingStudioShell
+        initialBootstrap={bootstrap}
+        initialQuery={{
+          openCurriculum: firstQueryValue(sp.openCurriculum) || undefined,
+          lesson: initialLesson,
+          classId: firstQueryValue(sp.classId) || undefined,
+          subject: firstQueryValue(sp.subject) || undefined,
+          grade: firstQueryValue(sp.grade) || undefined,
+          tab: firstQueryValue(sp.tab) || undefined,
+        }}
+        locale={locale}
+      />
     </div>
   )
 }

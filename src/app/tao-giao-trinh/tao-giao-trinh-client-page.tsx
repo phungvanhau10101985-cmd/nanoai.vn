@@ -2127,12 +2127,28 @@ export default function TaoGiaoTrinhClientPage({
           ),
           duration: 3000,
         })
+        const urlParams = new URLSearchParams(window.location.search)
+        const classIdFromUrl = urlParams.get('classId')?.trim() || ''
+        const subjectFromUrl = urlParams.get('subject')?.trim() || ''
+        if (window.self !== window.top) {
+          window.parent.postMessage(
+            {
+              type: 'studio-open-curriculum',
+              curriculumId: id,
+              lessonNo: 1,
+              classId: classIdFromUrl || undefined,
+              subject: subjectFromUrl || undefined,
+            },
+            window.location.origin
+          )
+          return
+        }
         const nextParams = new URLSearchParams()
-        nextParams.set('curriculumId', id)
+        nextParams.set('openCurriculum', id)
         nextParams.set('lesson', '1')
-        const classIdFromUrl = new URLSearchParams(window.location.search).get('classId')?.trim()
         if (classIdFromUrl) nextParams.set('classId', classIdFromUrl)
-        window.location.assign(`/giao-trinh/giao-vien?${nextParams.toString()}`)
+        if (subjectFromUrl) nextParams.set('subject', subjectFromUrl)
+        window.location.assign(`/giao-trinh?${nextParams.toString()}`)
       }
     } catch (error) {
       setTeachLaunchPhase('blocked')
@@ -3317,6 +3333,16 @@ export default function TaoGiaoTrinhClientPage({
         setShowBrowse(true)
         return
       }
+      if (tabParam === 'create') {
+        setFeatureSection('create')
+        if (subjectFromClass && subjectFromClass !== 'khac' && subjectFromClass.length <= 80) {
+          setSubjectId(subjectFromClass)
+        }
+        if (gradeFromClass && isStoredGradeLevelId(gradeFromClass)) {
+          setGradeLevelId(gradeFromClass)
+        }
+        return
+      }
       if (openId) {
         skipNextResultScrollRef.current = true
         void handleLoadCurriculum(openId, { skipScroll: true }).then(() => {
@@ -4320,6 +4346,19 @@ export default function TaoGiaoTrinhClientPage({
                               )}
                             </span>
                           </div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 shrink-0 gap-1 border-violet-300 px-2 text-[11px] font-semibold text-violet-700 hover:bg-violet-600 hover:text-white dark:border-violet-700 dark:text-violet-300"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              void launchFirstLessonRef.current(c.id)
+                            }}
+                            title={tr('Mở thẳng Slide Tiết 1', 'Open Lesson 1 slides', '直接打开第 1 课时幻灯片', '第1時のスライドを開く', '1차시 슬라이드 열기')}
+                          >
+                            {tr('Slide', 'Slides', '幻灯片', 'スライド', '슬라이드')}
+                          </Button>
                           <Button
                             type="button"
                             variant="ghost"

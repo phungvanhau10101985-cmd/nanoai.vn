@@ -22,6 +22,17 @@ export function readLoginNextFromHeaders(get: (name: string) => string | null): 
   return v || ''
 }
 
+/** True khi trang được mở bên trong lớp phủ Slide Studio (`?embed=1`). */
+export function isStudioEmbedFromPathWithQuery(pathWithQuery: string): boolean {
+  const qIndex = pathWithQuery.indexOf('?')
+  if (qIndex < 0) return false
+  try {
+    return new URLSearchParams(pathWithQuery.slice(qIndex + 1)).get('embed') === '1'
+  } catch {
+    return false
+  }
+}
+
 export function readPartnerCustomDomainFromHeaders(get: (name: string) => string | null): string {
   return get(PARTNER_CUSTOM_DOMAIN_HEADER)?.trim().toLowerCase() || ''
 }
