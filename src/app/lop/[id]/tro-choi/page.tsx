@@ -6,7 +6,10 @@ import { getServerDictionary } from '@/lib/i18n/server'
 import { CreationToolPageShell } from '@/components/layout/creation-tool-page-shell'
 import { GAN_PHIEU_RELATED } from '@/lib/creation-tool-sidebar-config'
 import { SUBJECTS } from '@/app/tao-giao-trinh/lib/curriculum-subjects'
-import { listTaughtLessonsPg } from '@/lib/db/class-taught-lessons-pg'
+import {
+  listClassSubjectAvailableLessonsPg,
+  listTeachClassesForSubjectPg,
+} from '@/lib/db/class-taught-lessons-pg'
 import { fetchPublishedLearningPathPg } from '@/lib/db/learning-path-pg'
 import { listRecentLiveGamesForClassPg } from '@/lib/db/live-game-pg'
 import { loadClassReviewAccess } from '@/lib/lop/class-review-access'
@@ -53,57 +56,86 @@ export default async function ClassLiveGameHubPage({
     matchedSubj?.subjectLabel?.trim() ||
     (subjMeta ? (locale === 'vi' ? subjMeta.labelVi : subjMeta.labelEn) : focus.subjectId)
 
-  const [taught, recentGames] = await Promise.all([
-    listTaughtLessonsPg({
+  const [availableLessons, recentGames, sameGradeClasses] = await Promise.all([
+    listClassSubjectAvailableLessonsPg({
       classId,
       teacherId: focus.teacherId,
       subjectId: focus.subjectId,
+      gradeLevelId: access.payload.cls.grade_level_id,
     }),
     listRecentLiveGamesForClassPg(classId, user.id),
+    access.payload.cls.grade_level_id
+      ? listTeachClassesForSubjectPg(user.id, focus.subjectId, access.payload.cls.grade_level_id).catch(
+          () => []
+        )
+      : Promise.resolve([]),
   ])
 
+  const classOptionsMap = new Map<string, { classId: string; className: string; schoolName: string }>()
+  classOptionsMap.set(classId, {
+    classId,
+    className: access.payload.cls.name,
+    schoolName: access.payload.schoolName,
+  })
+  for (const c of sameGradeClasses) {
+    if (!classOptionsMap.has(c.classId)) {
+      classOptionsMap.set(c.classId, {
+        classId: c.classId,
+        className: c.className,
+        schoolName: c.schoolName,
+      })
+    }
+  }
+  const classOptions = Array.from(classOptionsMap.values())
+
   const lessons: LaunchableLessonOption[] = []
-  let initialPathId: string | undefined
-  for (const l of taught) {
+  let initialLessonKey: string | undefined
+  for (const l of availableLessons) {
     const pub = await fetchPublishedLearningPathPg(l.curriculumId, l.lessonNo, focus.teacherId)
-    if (!pub) continue
-    const qCount = pub.pathJson.steps.filter(
-      (s) => s.type === 'mcq' || s.type === 'true_false'
-    ).length
-    if (qCount === 0) continue
+    const qCount = pub
+      ? pub.pathJson.steps.filter((s) => s.type === 'mcq' || s.type === 'true_false').length
+      : 0
     const name = l.title || l.topic
+    const key = `${l.curriculumId}:${l.lessonNo}`
     lessons.push({
-      pathId: pub.id,
+      key,
+      curriculumId: l.curriculumId,
       lessonNo: l.lessonNo,
+      pathId: pub && qCount > 0 ? pub.id : null,
       label: `${t.classes.classReviewLesson.replace('{n}', String(l.lessonNo))}${name ? ` · ${name}` : ''}`,
       questionCount: qCount,
+      isTaught: l.isTaught,
     })
     if (
-      !initialPathId &&
+      !initialLessonKey &&
       requestedCurriculumId &&
       l.curriculumId === requestedCurriculumId &&
       l.lessonNo === requestedLessonNo
     ) {
-      initialPathId = pub.id
+      initialLessonKey = key
     }
   }
 
   const scopeQuery = `subject=${encodeURIComponent(focus.subjectId)}&teacher=${encodeURIComponent(focus.teacherId)}`
   const backHref = `/lop/${classId}?${scopeQuery}`
   const reviewHref = `/lop/${classId}/on-bai?${scopeQuery}`
+  const curriculaHref = `/lop/${classId}/giao-trinh?${scopeQuery}`
 
   return (
     <div className="app-shell min-h-screen">
       <CreationToolPageShell currentHref={`/lop/${classId}/tro-choi`} relatedLinks={GAN_PHIEU_RELATED}>
         <LiveGameLauncherClient
           classId={classId}
+          subjectId={focus.subjectId}
           className={access.payload.cls.name}
           subjectLabel={subjectLabel}
+          classOptions={classOptions}
           lessons={lessons}
-          initialPathId={initialPathId}
+          initialLessonKey={initialLessonKey}
           recentGames={recentGames}
           backHref={backHref}
           reviewHref={reviewHref}
+          curriculaHref={curriculaHref}
         />
       </CreationToolPageShell>
     </div>

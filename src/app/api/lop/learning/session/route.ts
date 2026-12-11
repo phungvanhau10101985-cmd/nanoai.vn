@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getLopViewer } from '@/lib/lop/lop-viewer'
 import { isPgConfigured } from '@/lib/db/pool'
 import { loadClassReviewAccess } from '@/lib/lop/class-review-access'
-import { lessonIsTaughtInClassPg } from '@/lib/db/class-taught-lessons-pg'
+import { lessonIsAvailableInClassPg } from '@/lib/db/class-taught-lessons-pg'
 import {
   ensureReviewAssignmentForTaughtLessonPg,
   fetchPublishedLearningPathPg,
@@ -35,14 +35,15 @@ export async function GET(req: NextRequest) {
     const access = await loadClassReviewAccess(classId, user.id, subjectId, teacherId)
     if (!access) return NextResponse.json({ error: 'Không có quyền truy cập lớp.' }, { status: 403 })
 
-    const taught = await lessonIsTaughtInClassPg({
+    const available = await lessonIsAvailableInClassPg({
       classId,
       teacherId,
       subjectId,
       curriculumId,
       lessonNo,
+      gradeLevelId: access.payload.cls.grade_level_id,
     })
-    if (!taught) return NextResponse.json({ error: 'Tiết chưa được gắn vào lớp.' }, { status: 404 })
+    if (!available) return NextResponse.json({ error: 'Tiết học không thuộc môn của lớp.' }, { status: 404 })
 
     const published = await fetchPublishedLearningPathPg(curriculumId, lessonNo, teacherId)
     if (!published) {

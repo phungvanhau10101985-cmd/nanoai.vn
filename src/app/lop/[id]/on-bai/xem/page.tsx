@@ -4,7 +4,7 @@ import { redirectToLogin } from '@/lib/auth/login-redirect'
 import { getLopViewer } from '@/lib/lop/lop-viewer'
 import { buildMetadata } from '@/lib/seo'
 import { getServerDictionary } from '@/lib/i18n/server'
-import { fetchReviewSlidesJsonPg, lessonIsTaughtInClassPg } from '@/lib/db/class-taught-lessons-pg'
+import { fetchReviewSlidesJsonPg, lessonIsAvailableInClassPg } from '@/lib/db/class-taught-lessons-pg'
 import { loadClassReviewAccess } from '@/lib/lop/class-review-access'
 import { reviewMarkdownFromSlides, reviewSlidesFromStoredJson } from '@/lib/lop/review-lesson-slides'
 import { markSubjectItemOpenedForUser } from '@/lib/lop/class-subject-item-opens'
@@ -44,14 +44,15 @@ export default async function ClassReviewSlidePage({
   if (!focus || !curriculumId || lessonNo < 1) redirect(`/lop/${classId}`)
   const access = await loadClassReviewAccess(classId, user.id, focus.subjectId, focus.teacherId)
   if (!access) notFound()
-  const taught = await lessonIsTaughtInClassPg({
+  const available = await lessonIsAvailableInClassPg({
     classId,
     teacherId: focus.teacherId,
     subjectId: focus.subjectId,
     curriculumId,
     lessonNo,
+    gradeLevelId: access.payload.cls.grade_level_id,
   })
-  if (!taught) notFound()
+  if (!available) notFound()
   if (!access.payload.isTeacher) {
     await markSubjectItemOpenedForUser(user.id, {
       classId,

@@ -1,5 +1,6 @@
 'use client'
 
+import { Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { gradeLevelLabel } from '@/app/tao-giao-trinh/lib/curriculum-subjects'
@@ -21,6 +22,7 @@ export function TeachClassDialog({
   labels: {
     title: string
     lead: string
+    autoReviewNote?: string
     loading: string
     skip: string
   }
@@ -34,6 +36,12 @@ export function TeachClassDialog({
           <DialogTitle>{labels.title}</DialogTitle>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">{labels.lead}</p>
+        {labels.autoReviewNote ? (
+          <div className="flex items-start gap-2 rounded-xl border border-emerald-300/80 bg-emerald-50/85 px-3 py-2.5 text-xs leading-relaxed text-emerald-950 dark:border-emerald-700/70 dark:bg-emerald-950/40 dark:text-emerald-100">
+            <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+            <span>{labels.autoReviewNote}</span>
+          </div>
+        ) : null}
         {loading ? <p className="text-sm text-muted-foreground">{labels.loading}</p> : null}
         <div className="max-h-[50vh] space-y-2 overflow-y-auto">
           {classes.map((row) => (

@@ -9,7 +9,7 @@ import { getServerDictionary } from '@/lib/i18n/server'
 import { CreationToolPageShell } from '@/components/layout/creation-tool-page-shell'
 import { GAN_PHIEU_RELATED } from '@/lib/creation-tool-sidebar-config'
 import { ReviewLessonRow } from '@/components/lop/review-lesson-open-link'
-import { listTaughtLessonsPg } from '@/lib/db/class-taught-lessons-pg'
+import { listClassSubjectAvailableLessonsPg } from '@/lib/db/class-taught-lessons-pg'
 import { listClassReviewPathStatusPg } from '@/lib/db/learning-path-pg'
 import { listClassLessonReportSummaryMapPg, type ClassLessonTeacherSummary } from '@/lib/db/learning-report-pg'
 import { fetchStudentSubjectReviewToolsSummaryPg } from '@/lib/db/learning-review-tools-pg'
@@ -51,10 +51,11 @@ export default async function ClassReviewLessonsPage({
   const access = await loadClassReviewAccess(classId, user.id, focus.subjectId, focus.teacherId)
   if (!access) notFound()
 
-  const lessons = await listTaughtLessonsPg({
+  const lessons = await listClassSubjectAvailableLessonsPg({
     classId,
     teacherId: focus.teacherId,
     subjectId: focus.subjectId,
+    gradeLevelId: access.payload.cls.grade_level_id,
   })
   const teacherIds = new Set<string>([
     focus.teacherId,
@@ -141,7 +142,7 @@ export default async function ClassReviewLessonsPage({
               <h1 className="text-xl font-extrabold text-foreground">{t.classes.classReviewTitle}</h1>
               <p className="mt-1 text-sm text-muted-foreground">{t.classes.classReviewLead}</p>
             </div>
-            {access.payload.isTeacher && teacherPublishedCount > 0 ? (
+            {access.payload.isTeacher && lessons.length > 0 ? (
               <Link
                 href={`/lop/${classId}/tro-choi?subject=${encodeURIComponent(focus.subjectId)}&teacher=${encodeURIComponent(focus.teacherId)}`}
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-amber-600"
@@ -305,6 +306,7 @@ export default async function ClassReviewLessonsPage({
                     : null
                 const unopened =
                   !access.payload.isTeacher &&
+                  lesson.isTaught &&
                   isSubjectItemUnopened(openedAtByKey[subjectItemKey('review', itemId)], lesson.taughtAt)
 
                 let stepProgressText: string | null = null
@@ -345,10 +347,13 @@ export default async function ClassReviewLessonsPage({
                     teacherReportHref={
                       access.payload.isTeacher && pathInfo?.hasPublishedPath ? teacherReportHref : null
                     }
-                    teacherGameHref={
-                      access.payload.isTeacher && pathInfo?.hasPublishedPath ? teacherGameHref : null
-                    }
+                    teacherGameHref={access.payload.isTeacher ? teacherGameHref : null}
                     teacherSummary={teacherSummary}
+                    statusBadge={
+                      lesson.isTaught
+                        ? { label: 'Đã lên lớp', tone: 'taught' }
+                        : { label: 'Từ giáo trình lớp', tone: 'curriculum' }
+                    }
                     stars={!access.payload.isTeacher ? pathInfo?.studentBestStars ?? 0 : 0}
                     stepProgressText={stepProgressText}
                     title={`${t.classes.classReviewLesson.replace('{n}', String(lesson.lessonNo))}${name ? ` · ${name}` : ''}`}

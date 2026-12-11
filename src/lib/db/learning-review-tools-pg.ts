@@ -1,7 +1,7 @@
 import { pgQuery, pgQueryOne } from '@/lib/db/pg-query'
 import { isPgConfigured } from '@/lib/db/pool'
 import { fetchLearningPathByIdPg, fetchPublishedLearningPathPg, type StoredLearningPathRow } from '@/lib/db/learning-path-pg'
-import { listTaughtLessonsPg } from '@/lib/db/class-taught-lessons-pg'
+import { listClassSubjectAvailableLessonsPg } from '@/lib/db/class-taught-lessons-pg'
 import { getVietnamDateYmd } from '@/lib/curriculum-vietnam-date'
 import { computeNextLeitnerState } from '@/lib/learning/leitner'
 import {
@@ -137,7 +137,7 @@ export async function fetchStudentSubjectReviewToolsSummaryPg(input: {
     return { mistakesCount: 0, dueConceptsCount: 0, streak, remedialItems: [] }
   }
 
-  const taught = await listTaughtLessonsPg({
+  const taught = await listClassSubjectAvailableLessonsPg({
     classId: input.classId,
     teacherId: input.teacherId,
     subjectId: input.subjectId,
@@ -269,7 +269,7 @@ export async function buildMistakesPracticeDeckPg(input: {
   userId: string
 }): Promise<BuiltPracticeDeck | null> {
   if (!isPgConfigured() || !UUID_RE.test(input.classId) || !UUID_RE.test(input.userId)) return null
-  const taught = await listTaughtLessonsPg({
+  const taught = await listClassSubjectAvailableLessonsPg({
     classId: input.classId,
     teacherId: input.teacherId,
     subjectId: input.subjectId,
@@ -392,7 +392,7 @@ export async function buildDueLeitnerPracticeDeckPg(input: {
   userId: string
 }): Promise<BuiltPracticeDeck | null> {
   if (!isPgConfigured() || !UUID_RE.test(input.classId) || !UUID_RE.test(input.userId)) return null
-  const taught = await listTaughtLessonsPg({
+  const taught = await listClassSubjectAvailableLessonsPg({
     classId: input.classId,
     teacherId: input.teacherId,
     subjectId: input.subjectId,
@@ -489,7 +489,7 @@ export async function buildMultiLessonPracticeDeckPg(input: {
   selectedLessons: Array<{ curriculumId: string; lessonNo: number }>
 }): Promise<BuiltPracticeDeck | null> {
   if (!isPgConfigured() || input.selectedLessons.length === 0) return null
-  const taught = await listTaughtLessonsPg({
+  const taught = await listClassSubjectAvailableLessonsPg({
     classId: input.classId,
     teacherId: input.teacherId,
     subjectId: input.subjectId,

@@ -3,7 +3,7 @@ import { redirectToLogin } from '@/lib/auth/login-redirect'
 import { getLopViewer } from '@/lib/lop/lop-viewer'
 import { buildMetadata } from '@/lib/seo'
 import { getServerDictionary } from '@/lib/i18n/server'
-import { listTaughtLessonsPg } from '@/lib/db/class-taught-lessons-pg'
+import { listClassSubjectAvailableLessonsPg } from '@/lib/db/class-taught-lessons-pg'
 import { listClassReviewPathStatusPg } from '@/lib/db/learning-path-pg'
 import { buildMultiLessonPracticeDeckPg } from '@/lib/db/learning-review-tools-pg'
 import { loadClassReviewAccess } from '@/lib/lop/class-review-access'
@@ -79,10 +79,11 @@ export default async function ClassMultiLessonReviewPage({
     }
   }
 
-  const taught = await listTaughtLessonsPg({
+  const taught = await listClassSubjectAvailableLessonsPg({
     classId,
     teacherId: focus.teacherId,
     subjectId: focus.subjectId,
+    gradeLevelId: access.payload.cls.grade_level_id,
   })
   const pathMap = await listClassReviewPathStatusPg({
     classId,

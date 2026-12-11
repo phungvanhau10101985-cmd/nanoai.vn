@@ -4054,6 +4054,13 @@ export default function TaoGiaoTrinhClientPage({
             '이 교육과정과 같은 학년의 학급만 표시합니다. 차시는 고른 학급의 담당 과목에 붙습니다. 학생은 복습할 수 있습니다. 다른 학급은 그대로입니다.'
           ),
           loading: tr('Đang tải lớp…', 'Loading classes…', '正在加载班级…', 'クラスを読み込み中…', '학급 불러오는 중…'),
+          autoReviewNote: tr(
+            'Ghi chú: Chọn lớp sẽ tự động gắn bài ôn tập tương tác của tiết này vào mục Việc cần làm và gửi thông báo cho tất cả học sinh lớp đó.',
+            'Note: Selecting a class automatically assigns this lesson’s interactive review as a to-do item and notifies all students in that class.',
+            '提示：选择班级后，系统会自动将该课时的互动复习加入待办事项并通知该班全体学生。',
+            'メモ：クラスを選ぶと、この時間のインタラクティブ復習が自動的に課題として追加され、クラスの生徒全員に通知されます。',
+            '안내: 학급을 선택하면 이 차시의 인터랙티브 복습이 할 일로 자동 배정되고 해당 학급 모든 학생에게 알림이 전송됩니다.'
+          ),
           skip: tr('Chỉ mở slide', 'Open slides only', '只打开幻灯片', 'スライドだけ開く', '슬라이드만 열기'),
         }}
         onPick={(classId) => finishTeachOpen(classId)}
@@ -4064,6 +4071,18 @@ export default function TaoGiaoTrinhClientPage({
           <DialogHeader>
             <DialogTitle>{tr('Chọn tiết để mở', 'Choose lesson to open', '选择要打开的课时', '開く授業を選択', '열 과차시 선택')}</DialogTitle>
           </DialogHeader>
+          <div className="flex items-start gap-2 rounded-xl border border-emerald-300/80 bg-emerald-50/85 px-3 py-2 text-xs leading-relaxed text-emerald-950 dark:border-emerald-700/70 dark:bg-emerald-950/40 dark:text-emerald-100">
+            <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+            <span>
+              {tr(
+                'Ghi chú: Khi mở tiết và chọn lớp đang dạy, hệ thống sẽ tự động gắn bài ôn tập tương tác của tiết này cho tất cả học sinh lớp đó.',
+                'Note: When you open a lesson and select a class, the interactive review for this lesson is automatically assigned to all students in that class.',
+                '提示：打开课时并选择上课班级后，系统会自动将该课时的互动复习布置给该班全体学生。',
+                'メモ：授業を開いてクラスを選ぶと、この時間のインタラクティブ復習がそのクラスの生徒全員に自動で割り当てられます。',
+                '안내: 차시를 열고 학급을 선택하면 이 차시의 인터랙티브 복습이 해당 학급 모든 학생에게 자동으로 배정됩니다.'
+              )}
+            </span>
+          </div>
           {lessonPreparingGroupId && (
             <div className="flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-700/80 dark:bg-amber-950/30 dark:text-amber-200">
               <RefreshCw className="h-4 w-4 animate-spin" />
@@ -4120,13 +4139,23 @@ export default function TaoGiaoTrinhClientPage({
                   </div>
                 </Button>
                 {curriculumId ? (
-                  <a
-                    href={`/giao-trinh/lo-trinh?curriculum=${encodeURIComponent(curriculumId)}&lesson=${group.lessonNo}`}
-                    className="inline-flex shrink-0 items-center rounded-md border border-emerald-400/80 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-100 dark:hover:bg-emerald-950"
-                    title={tr('Lộ trình ôn tập tương tác cho tiết này', 'Interactive review path for this lesson', '本课时互动复习路径', 'この時間のインタラクティブ復習', '이 차시의 인터랙티브 복습')}
-                  >
-                    {tr('Ôn tương tác', 'Review', '互动复习', '復習', '복습')}
-                  </a>
+                  <>
+                    <a
+                      href={`/giao-trinh/lo-trinh?curriculum=${encodeURIComponent(curriculumId)}&lesson=${group.lessonNo}`}
+                      className="inline-flex shrink-0 items-center rounded-md border border-emerald-400/80 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-100 dark:hover:bg-emerald-950"
+                      title={tr('Lộ trình ôn tập tương tác cho tiết này', 'Interactive review path for this lesson', '本课时互动复习路径', 'この時間のインタラクティブ復習', '이 차시의 인터랙티브 복습')}
+                    >
+                      {tr('Ôn tương tác', 'Review', '互动复习', '復習', '복습')}
+                    </a>
+                    <a
+                      href={`/tro-choi?curriculum=${encodeURIComponent(curriculumId)}&lesson=${group.lessonNo}`}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-rose-400/80 bg-rose-50 px-2.5 text-xs font-semibold text-rose-900 hover:bg-rose-100 dark:border-rose-700 dark:bg-rose-950/60 dark:text-rose-100 dark:hover:bg-rose-950"
+                      title={tr('Mở trò chơi trên lớp cho tiết này (chọn lớp để gắn)', 'Launch classroom game for this lesson (select a class)', '为本课时开启课堂游戏（需选择班级）', 'この時間の授業ゲームを開始（クラス選択）', '이 차시의 수업 게임 시작 (학급 선택)')}
+                    >
+                      <Gamepad2 className="h-3.5 w-3.5" aria-hidden />
+                      {tr('Trò chơi', 'Game', '游戏', 'ゲーム', '게임')}
+                    </a>
+                  </>
                 ) : null}
               </div>
             ))}

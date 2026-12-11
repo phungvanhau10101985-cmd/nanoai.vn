@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation'
-import { fetchClassSubjectsPg } from '@/lib/db/classes-pg'
+import { fetchClassSubjectsPg, fillClassGradeLevelIfEmptyPg } from '@/lib/db/classes-pg'
 import { dissolveLapsedTutoringClasses, readTutoringPackage, tutoringTeacherGrace } from '@/lib/db/tutoring-package-pg'
 import { tutoringPackagePhase } from '@/lib/lop/tutoring-package'
 import { loadClassTuitionViewPg } from '@/lib/db/class-tuition-pg'
@@ -8,7 +8,7 @@ import { ensureClassEntryTokenPg, listRosterLoginCodesPg, provisionRosterLoginsP
 import { fetchTeacherIdentity, fetchTeacherPublicNames, saveTeacherIdentity } from '@/lib/db/teacher-identity-pg'
 import { getCurrentWebLocale } from '@/lib/i18n/server'
 import { fetchSubjectNameExtrasPg } from '@/lib/db/name-edit-votes'
-import { SUBJECTS } from '@/app/tao-giao-trinh/lib/curriculum-subjects'
+import { SUBJECTS, inferGradeLevelIdFromClassName } from '@/app/tao-giao-trinh/lib/curriculum-subjects'
 import { isPgConfigured } from '@/lib/db/pool'
 import { pgQuery, pgQueryOne } from '@/lib/db/pg-query'
 import { parseExamGradingMeta } from '@/lib/exam-feedback'
@@ -132,6 +132,13 @@ export async function loadClassDetailPayload(
       [classId]
     )
     if (!cls) return null
+    if (!String(cls.grade_level_id ?? '').trim()) {
+      const inferredGrade = inferGradeLevelIdFromClassName(cls.name)
+      if (inferredGrade) {
+        cls.grade_level_id = inferredGrade
+        void fillClassGradeLevelIfEmptyPg(cls.id, inferredGrade).catch(() => {})
+      }
+    }
 
     const subjectRows = await fetchClassSubjectsPg(classId)
     const classSubjects = subjectRows ?? []

@@ -2,6 +2,7 @@ import { randomBytes } from 'crypto'
 import { pgQuery, pgQueryOne } from '@/lib/db/pg-query'
 import { isPgConfigured } from '@/lib/db/pool'
 import { fetchLearningPathByIdPg } from '@/lib/db/learning-path-pg'
+import { listClassSubjectAvailableLessonsPg } from '@/lib/db/class-taught-lessons-pg'
 import { computeNextLeitnerState } from '@/lib/learning/leitner'
 import type { LearningStep } from '@/lib/learning/path-schema'
 
@@ -736,14 +737,27 @@ export type ActiveLiveGameBrief = {
   createdAt: string
 }
 
+export type TeacherGameHubLessonItem = {
+  key: string
+  curriculumId: string
+  lessonNo: number
+  label: string
+  pathId: string | null
+  questionCount: number
+  isTaught: boolean
+}
+
 export type TeacherGameHubTarget = {
   classId: string
   className: string
   schoolName: string
   subjectId: string
   subjectLabel: string
+  /** Tổng số tiết tự động có từ giáo trình đúng khối/môn + tiết đã gắn dạy */
+  availableLessonCount: number
   taughtLessonCount: number
   readyPathCount: number
+  lessons: TeacherGameHubLessonItem[]
   activeGame: {
     id: string
     joinCode: string
@@ -838,45 +852,23 @@ export async function listTeacherGameHubSummaryPg(teacherId: string): Promise<{
     pgQuery<{
       class_id: string
       class_name: string | null
+      grade_level_id: string | null
       school_name: string | null
       subject_id: string
       subject_label: string | null
-      taught_count: number
-      ready_count: number
     }>(
       `select cs.class_id::text as class_id,
               c.name as class_name,
+              c.grade_level_id,
               sch.name as school_name,
               cs.subject_id,
-              cs.subject_label,
-              (
-                select count(*)::int
-                from public.class_taught_lessons t
-                where t.class_id = cs.class_id
-                  and t.teacher_id = cs.teacher_id
-                  and t.subject_id = cs.subject_id
-              ) as taught_count,
-              (
-                select count(*)::int
-                from public.class_taught_lessons t
-                where t.class_id = cs.class_id
-                  and t.teacher_id = cs.teacher_id
-                  and t.subject_id = cs.subject_id
-                  and exists (
-                    select 1
-                    from public.lesson_learning_paths lp
-                    where lp.curriculum_id = t.curriculum_id
-                      and lp.lesson_no = t.lesson_no
-                      and lp.status = 'published'
-                      and (lp.owner_user_id is null or lp.owner_user_id = cs.teacher_id)
-                  )
-              ) as ready_count
+              cs.subject_label
        from public.class_subjects cs
        join public.classes c on c.id = cs.class_id
        left join public.schools sch on sch.id = c.school_id
        where cs.teacher_id = $1::uuid
          and c.dissolved_at is null
-       order by ready_count desc, taught_count desc, c.name asc, cs.subject_label asc
+       order by c.name asc, cs.subject_label asc
        limit 60`,
       [teacherId]
     ).catch(() => []),
@@ -941,16 +933,91 @@ export async function listTeacherGameHubSummaryPg(teacherId: string): Promise<{
     }
   }
 
-  const targets: TeacherGameHubTarget[] = subjectRows.map((r) => ({
-    classId: r.class_id,
-    className: String(r.class_name ?? '').trim() || 'Lớp học',
-    schoolName: String(r.school_name ?? '').trim(),
-    subjectId: r.subject_id,
-    subjectLabel: String(r.subject_label ?? '').trim(),
-    taughtLessonCount: Number(r.taught_count ?? 0),
-    readyPathCount: Number(r.ready_count ?? 0),
-    activeGame: activeByClassId.get(r.class_id) ?? null,
-  }))
+  // Tự đồng bộ giáo trình đúng khối/môn cho từng lớp và đếm số tiết sẵn sàng chơi
+  const perSubjectLessons = await Promise.all(
+    subjectRows.map((r) =>
+      listClassSubjectAvailableLessonsPg({
+        classId: r.class_id,
+        teacherId,
+        subjectId: r.subject_id,
+        gradeLevelId: r.grade_level_id,
+      }).catch(() => [])
+    )
+  )
+
+  const allCurriculumIds = Array.from(
+    new Set(perSubjectLessons.flatMap((list) => list.map((l) => l.curriculumId)))
+  ).filter((id) => UUID_RE.test(id))
+
+  const publishedByKey = new Map<string, { pathId: string; qCount: number }>()
+  if (allCurriculumIds.length > 0) {
+    const pubRows = await pgQuery<{
+      id: string
+      curriculum_id: string
+      lesson_no: number
+      q_count: number
+    }>(
+      `select id::text as id,
+              curriculum_id::text as curriculum_id,
+              lesson_no,
+              (
+                select count(*)::int
+                from jsonb_array_elements(coalesce(path_json->'steps', '[]'::jsonb)) as st
+                where st->>'type' in ('mcq', 'true_false')
+              ) as q_count
+       from public.lesson_learning_paths
+       where curriculum_id = any($1::uuid[])
+         and status = 'published'
+         and (user_id is null or user_id = $2::uuid)
+       order by case when user_id is not null then 0 else 1 end, updated_at desc`,
+      [allCurriculumIds, teacherId]
+    ).catch(() => [])
+    for (const pr of pubRows) {
+      const k = `${pr.curriculum_id}:${pr.lesson_no}`
+      if (!publishedByKey.has(k)) {
+        publishedByKey.set(k, { pathId: pr.id, qCount: Number(pr.q_count ?? 0) })
+      }
+    }
+  }
+
+  const targets: TeacherGameHubTarget[] = subjectRows
+    .map((r, idx) => {
+      const list = perSubjectLessons[idx] ?? []
+      const taughtCount = list.filter((l) => l.isTaught).length
+      const lessons: TeacherGameHubLessonItem[] = list.map((l) => {
+        const k = `${l.curriculumId}:${l.lessonNo}`
+        const pub = publishedByKey.get(k)
+        const name = l.title || l.topic
+        return {
+          key: k,
+          curriculumId: l.curriculumId,
+          lessonNo: l.lessonNo,
+          label: `Tiết ${l.lessonNo}${name ? ` · ${name}` : ''}`,
+          pathId: pub && pub.qCount > 0 ? pub.pathId : null,
+          questionCount: pub?.qCount ?? 0,
+          isTaught: l.isTaught,
+        }
+      })
+      const readyCount = lessons.filter((l) => Boolean(l.pathId)).length
+      return {
+        classId: r.class_id,
+        className: String(r.class_name ?? '').trim() || 'Lớp học',
+        schoolName: String(r.school_name ?? '').trim(),
+        subjectId: r.subject_id,
+        subjectLabel: String(r.subject_label ?? '').trim(),
+        availableLessonCount: lessons.length,
+        taughtLessonCount: taughtCount,
+        readyPathCount: readyCount,
+        lessons,
+        activeGame: activeByClassId.get(r.class_id) ?? null,
+      }
+    })
+    .sort(
+      (a, b) =>
+        b.availableLessonCount - a.availableLessonCount ||
+        b.readyPathCount - a.readyPathCount ||
+        a.className.localeCompare(b.className, 'vi')
+    )
 
   return { targets, recentGames }
 }

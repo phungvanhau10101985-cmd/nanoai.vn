@@ -7,7 +7,7 @@ import { buildMetadata } from '@/lib/seo'
 import { getServerDictionary } from '@/lib/i18n/server'
 import { CreationToolPageShell } from '@/components/layout/creation-tool-page-shell'
 import { GAN_PHIEU_RELATED } from '@/lib/creation-tool-sidebar-config'
-import { fetchReviewSlidesJsonPg, lessonIsTaughtInClassPg } from '@/lib/db/class-taught-lessons-pg'
+import { fetchReviewSlidesJsonPg, lessonIsAvailableInClassPg } from '@/lib/db/class-taught-lessons-pg'
 import { loadClassReviewAccess } from '@/lib/lop/class-review-access'
 import {
   ensureReviewAssignmentForTaughtLessonPg,
@@ -67,14 +67,15 @@ export default async function ClassLessonReviewReportPage({
     redirect(`/lop/${classId}/on-bai?subject=${encodeURIComponent(focus.subjectId)}&teacher=${encodeURIComponent(focus.teacherId)}`)
   }
 
-  const taught = await lessonIsTaughtInClassPg({
+  const available = await lessonIsAvailableInClassPg({
     classId,
     teacherId: focus.teacherId,
     subjectId: focus.subjectId,
     curriculumId,
     lessonNo,
+    gradeLevelId: access.payload.cls.grade_level_id,
   })
-  if (!taught) notFound()
+  if (!available) notFound()
 
   const backHref = `/lop/${classId}/on-bai?subject=${encodeURIComponent(focus.subjectId)}&teacher=${encodeURIComponent(focus.teacherId)}`
   const editHref = `/giao-trinh/lo-trinh?curriculum=${encodeURIComponent(curriculumId)}&lesson=${lessonNo}&classId=${encodeURIComponent(classId)}&subject=${encodeURIComponent(focus.subjectId)}&teacher=${encodeURIComponent(focus.teacherId)}`

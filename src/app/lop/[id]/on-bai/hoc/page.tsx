@@ -3,7 +3,7 @@ import { redirectToLogin } from '@/lib/auth/login-redirect'
 import { getLopViewer } from '@/lib/lop/lop-viewer'
 import { buildMetadata } from '@/lib/seo'
 import { getServerDictionary } from '@/lib/i18n/server'
-import { lessonIsTaughtInClassPg } from '@/lib/db/class-taught-lessons-pg'
+import { lessonIsAvailableInClassPg } from '@/lib/db/class-taught-lessons-pg'
 import { loadClassReviewAccess } from '@/lib/lop/class-review-access'
 import { markSubjectItemOpenedForUser } from '@/lib/lop/class-subject-item-opens'
 import { reviewLessonItemId } from '@/lib/lop/subject-item-open'
@@ -63,14 +63,15 @@ export default async function ClassInteractiveReviewPage({
   const access = await loadClassReviewAccess(classId, user.id, focus.subjectId, focus.teacherId)
   if (!access) notFound()
 
-  const taught = await lessonIsTaughtInClassPg({
+  const available = await lessonIsAvailableInClassPg({
     classId,
     teacherId: focus.teacherId,
     subjectId: focus.subjectId,
     curriculumId,
     lessonNo,
+    gradeLevelId: access.payload.cls.grade_level_id,
   })
-  if (!taught) notFound()
+  if (!available) notFound()
 
   if (!access.payload.isTeacher) {
     await markSubjectItemOpenedForUser(user.id, {

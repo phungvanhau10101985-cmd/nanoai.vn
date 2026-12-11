@@ -178,6 +178,18 @@ export function equivalentGradeLevelIds(id: string): string[] {
   return [canonical]
 }
 
+/**
+ * Suy luận mã khối (`lop-1`..`lop-12`) từ tên lớp cũ khi `classes.grade_level_id` bị trống (VD: `12A6` → `lop-12`, `10/12` → `lop-10`, `6` → `lop-6`).
+ * Không khớp với chuỗi số dài như năm `2026`.
+ */
+export function inferGradeLevelIdFromClassName(className: string | null | undefined): string {
+  const raw = String(className ?? '').trim()
+  if (!raw) return ''
+  const m = raw.match(/(?:^|[^0-9])(1[0-2]|[1-9])(?=$|[^0-9])/)
+  if (!m?.[1]) return ''
+  return `lop-${m[1]}`
+}
+
 /** Lớp đưa vào hộp ghép khi mở slide: cùng một khối với giáo trình. Khối trống hoặc không khớp thì danh sách rỗng. */
 export function teachClassesMatchingGrade<T extends { gradeLevelId?: string | null }>(
   rows: readonly T[],

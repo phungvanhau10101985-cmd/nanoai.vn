@@ -19,9 +19,20 @@ export const metadata = buildMetadata({
   keywords: ['trò chơi trên lớp', 'đua nhanh', 'rung chuông vàng', 'đấu đội', 'ôn tập lớp học'],
 })
 
-export default async function TroChoiHubPage() {
+export default async function TroChoiHubPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ curriculum?: string; lesson?: string }>
+}) {
   const user = await getUserOrBypass()
   const { locale } = getServerDictionary()
+  const sp = await searchParams
+  const requestedCurriculumId = String(sp?.curriculum ?? '').trim()
+  const requestedLessonNo = Math.floor(Number(sp?.lesson ?? 0))
+  const requestedLessonKey =
+    requestedCurriculumId && Number.isFinite(requestedLessonNo) && requestedLessonNo >= 1
+      ? `${requestedCurriculumId}:${requestedLessonNo}`
+      : undefined
 
   if (!user) {
     return (
@@ -62,6 +73,7 @@ export default async function TroChoiHubPage() {
           isSignedIn={true}
           teacherId={user.id}
           targets={targets}
+          initialLessonKey={requestedLessonKey}
           recentGames={teacherHub.recentGames}
           studentActiveGames={studentActiveGames}
         />

@@ -7,10 +7,13 @@ import { ArrowLeft, Bell, Gamepad2, Loader2, Play, Trophy, Users, Zap } from 'lu
 import type { LiveGameKind } from '@/lib/db/live-game-pg'
 
 export type LaunchableLessonOption = {
-  pathId: string
+  key: string
+  curriculumId: string
   lessonNo: number
+  pathId: string | null
   label: string
   questionCount: number
+  isTaught: boolean
 }
 
 const GAME_MODES: Array<{
@@ -43,21 +46,32 @@ const GAME_MODES: Array<{
   },
 ]
 
+export type LaunchableClassOption = {
+  classId: string
+  className: string
+  schoolName: string
+}
+
 export function LiveGameLauncherClient({
   classId,
+  subjectId,
   className,
   subjectLabel,
+  classOptions,
   lessons,
-  initialPathId,
+  initialLessonKey,
   recentGames,
   backHref,
   reviewHref,
+  curriculaHref,
 }: {
   classId: string
+  subjectId: string
   className: string
   subjectLabel: string
+  classOptions: LaunchableClassOption[]
   lessons: LaunchableLessonOption[]
-  initialPathId?: string
+  initialLessonKey?: string
   recentGames: Array<{
     id: string
     joinCode: string
@@ -68,33 +82,53 @@ export function LiveGameLauncherClient({
   }>
   backHref: string
   reviewHref?: string
+  curriculaHref?: string
 }) {
   const router = useRouter()
-  const [selectedPathId, setSelectedPathId] = useState(
-    initialPathId && lessons.some((l) => l.pathId === initialPathId)
-      ? initialPathId
-      : (lessons[0]?.pathId ?? '')
+  const [selectedClassId, setSelectedClassId] = useState(classId)
+  const [selectedKey, setSelectedKey] = useState(
+    initialLessonKey && lessons.some((l) => l.key === initialLessonKey)
+      ? initialLessonKey
+      : (lessons[0]?.key ?? '')
   )
+  const selectedLesson = lessons.find((l) => l.key === selectedKey) ?? null
+  const selectedClass =
+    classOptions.find((c) => c.classId === selectedClassId) ??
+    { classId, className, schoolName: '' }
   const [gameKind, setGameKind] = useState<LiveGameKind>('speed_quiz')
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const handleLaunch = async () => {
-    if (!selectedPathId || creating) return
+    if (creating) return
+    if (!selectedClassId) {
+      setError('Vui lòng chọn lớp (bắt buộc) để gắn cho trò chơi.')
+      return
+    }
+    if (!selectedLesson) return
     setCreating(true)
     setError(null)
     try {
       const res = await fetch('/api/lop/live-game', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ classId, pathId: selectedPathId, gameKind }),
+        body: JSON.stringify({
+          classId: selectedClassId,
+          subjectId,
+          pathId: selectedLesson.pathId ?? undefined,
+          curriculumId: selectedLesson.curriculumId,
+          lessonNo: selectedLesson.lessonNo,
+          gameKind,
+        }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data?.id) {
         setError(data?.error || 'Không mở được phòng chơi.')
         return
       }
-      router.push(`/lop/${encodeURIComponent(classId)}/tro-choi/${encodeURIComponent(data.id)}`)
+      router.push(
+        `/lop/${encodeURIComponent(selectedClassId)}/tro-choi/${encodeURIComponent(data.id)}`
+      )
     } catch {
       setError('Lỗi mạng khi tạo phòng chơi.')
     } finally {
@@ -129,44 +163,100 @@ export function LiveGameLauncherClient({
       {lessons.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-border bg-card p-8 text-center">
           <p className="text-sm font-medium text-foreground">
-            Chưa có tiết học nào có bài ôn đã xuất bản để mở trò chơi.
+            Chưa có giáo trình nào đúng môn và khối của lớp này.
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Hãy gắn tiết giáo trình hoặc duyệt bài ôn trong mục Ôn bài, bộ câu hỏi trắc nghiệm sẽ tự động sẵn sàng cho cả lớp chơi.
+            Tạo hoặc mở một giáo trình cùng môn và khối, các tiết sẽ tự động nạp sẵn vào đây để mở trò chơi trên lớp.
           </p>
-          {reviewHref ? (
-            <Link
-              href={reviewHref}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-sky-700"
-            >
-              Vào Ôn bài để duyệt tiết →
-            </Link>
-          ) : null}
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            {curriculaHref ? (
+              <Link
+                href={curriculaHref}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-4 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-violet-700"
+              >
+                Mở Giáo trình của lớp →
+              </Link>
+            ) : null}
+            {reviewHref ? (
+              <Link
+                href={reviewHref}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted"
+              >
+                Xem mục Ôn bài
+              </Link>
+            ) : null}
+          </div>
         </div>
       ) : (
         <div className="space-y-5 rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-6">
-          {/* Bước 1: Chọn tiết */}
+          {/* Bước 1: Chọn lớp gắn cho trò chơi (BẮT BUỘC) */}
+          <div className="space-y-2">
+            <label
+              htmlFor="class-game-target-select"
+              className="flex flex-wrap items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-foreground"
+            >
+              <span>1. Chọn lớp gắn cho trò chơi</span>
+              <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-extrabold text-rose-800 dark:bg-rose-950/70 dark:text-rose-200">
+                Bắt buộc *
+              </span>
+            </label>
+            <select
+              id="class-game-target-select"
+              value={selectedClassId}
+              onChange={(e) => {
+                setSelectedClassId(e.target.value)
+                setError(null)
+              }}
+              className="h-11 w-full rounded-xl border-2 border-rose-300/80 bg-background px-3.5 text-sm font-semibold text-foreground focus:border-rose-500 focus:outline-none dark:border-rose-700/70"
+            >
+              <option value="">— Chọn lớp để gắn trò chơi (bắt buộc) —</option>
+              {classOptions.map((c) => (
+                <option key={c.classId} value={c.classId}>
+                  {c.className} · {subjectLabel}
+                  {c.schoolName ? ` (${c.schoolName})` : ''}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-muted-foreground">
+              Trò chơi bắt buộc gắn vào một lớp để lưu điểm và kết quả ôn tập của học sinh về đúng lớp đó.
+            </p>
+          </div>
+
+          {/* Bước 2: Chọn tiết */}
           <div className="space-y-2">
             <label className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
-              1. Chọn bài ôn dùng làm bộ câu hỏi
+              2. Chọn tiết học dùng làm bộ câu hỏi
             </label>
-            <div className="space-y-2">
+            <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
               {lessons.map((l) => {
-                const active = selectedPathId === l.pathId
+                const active = selectedKey === l.key
                 return (
                   <button
-                    key={l.pathId}
+                    key={l.key}
                     type="button"
-                    onClick={() => setSelectedPathId(l.pathId)}
+                    onClick={() => setSelectedKey(l.key)}
                     className={`flex w-full items-center justify-between gap-2 rounded-xl border-2 px-3.5 py-2.5 text-left text-sm font-semibold transition ${
                       active
                         ? 'border-sky-500 bg-sky-50/75 text-sky-950 dark:bg-sky-950/40 dark:text-sky-100'
                         : 'border-border bg-background text-foreground hover:bg-muted/40'
                     }`}
                   >
-                    <span className="truncate">{l.label}</span>
-                    <span className="shrink-0 rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">
-                      {l.questionCount} câu
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="truncate">{l.label}</span>
+                      {l.isTaught ? (
+                        <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200">
+                          Đã lên lớp
+                        </span>
+                      ) : null}
+                    </span>
+                    <span
+                      className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                        l.pathId && l.questionCount > 0
+                          ? 'bg-emerald-100/80 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200'
+                          : 'bg-violet-100/80 text-violet-900 dark:bg-violet-950/60 dark:text-violet-200'
+                      }`}
+                    >
+                      {l.pathId && l.questionCount > 0 ? `${l.questionCount} câu sẵn` : 'Tự tạo khi mở'}
                     </span>
                   </button>
                 )
@@ -174,10 +264,10 @@ export function LiveGameLauncherClient({
             </div>
           </div>
 
-          {/* Bước 2: Chọn chế độ chơi */}
+          {/* Bước 3: Chọn chế độ chơi */}
           <div className="space-y-2">
             <label className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
-              2. Chọn chế độ chơi
+              3. Chọn chế độ chơi
             </label>
             <div className="grid gap-2.5 sm:grid-cols-3">
               {GAME_MODES.map((m) => {
@@ -209,12 +299,18 @@ export function LiveGameLauncherClient({
 
           <button
             type="button"
-            disabled={creating || !selectedPathId}
+            disabled={creating || !selectedClassId || !selectedLesson}
             onClick={handleLaunch}
-            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-white shadow-sm transition hover:bg-amber-600 disabled:opacity-45"
+            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 px-6 py-3.5 text-base font-extrabold text-white shadow-sm transition hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-45"
           >
             {creating ? <Loader2 className="h-5 w-5 animate-spin" /> : <Play className="h-5 w-5" />}
-            Mở phòng chiếu lên màn hình lớp →
+            {creating
+              ? selectedLesson?.pathId
+                ? 'Đang mở phòng chiếu...'
+                : 'Đang tạo nhanh bộ câu hỏi & mở phòng...'
+              : selectedClassId
+                ? `Mở phòng chiếu cho lớp ${selectedClass.className} →`
+                : 'Chọn lớp ở bước 1 để mở phòng chiếu'}
           </button>
         </div>
       )}

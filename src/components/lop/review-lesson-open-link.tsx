@@ -27,6 +27,7 @@ export function ReviewLessonRow({
   teacherReportHref,
   teacherGameHref,
   teacherSummary,
+  statusBadge,
   stars = 0,
   stepProgressText,
   title,
@@ -43,6 +44,7 @@ export function ReviewLessonRow({
   teacherReportHref?: string | null
   teacherGameHref?: string | null
   teacherSummary?: TeacherLessonSummaryBadge | null
+  statusBadge?: { label: string; tone: 'taught' | 'curriculum' } | null
   stars?: number
   stepProgressText?: string | null
   title: string
@@ -59,8 +61,19 @@ export function ReviewLessonRow({
     <li className={`px-4 py-3.5 transition-colors hover:bg-muted/20 ${subjectUnreadRowClass(unopened) ?? ''}`}>
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
-          <p className={`flex items-center gap-2 text-sm text-foreground ${unopened ? 'font-bold' : 'font-semibold'}`}>
+          <p className={`flex flex-wrap items-center gap-1.5 text-sm text-foreground ${unopened ? 'font-bold' : 'font-semibold'}`}>
             <span className="truncate">{title}</span>
+            {statusBadge ? (
+              <span
+                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  statusBadge.tone === 'taught'
+                    ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200'
+                    : 'bg-violet-100 text-violet-900 dark:bg-violet-950/50 dark:text-violet-200'
+                }`}
+              >
+                {statusBadge.label}
+              </span>
+            ) : null}
             {unopened ? <SubjectNewTag label={newLabel} /> : null}
           </p>
 
