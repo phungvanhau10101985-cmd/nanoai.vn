@@ -18,6 +18,7 @@ import { SlideProposalVote } from '../components/slide-proposal-vote'
 import { PersonalHistorySheet } from '../components/personal-history-sheet'
 import { SlideEditHistorySheet } from '../components/slide-edit-history-sheet'
 import { PresentationControlBar } from '../components/presentation-control-bar'
+import { ScrollableToolbarRail, ToolbarScrollCoachmark } from '../components/scrollable-toolbar-rail'
 import { TeacherPhoneSandTimerPicker } from '../components/teacher-phone-sand-timer-picker'
 import { TeacherPhoneAutoPlayPicker } from '../components/teacher-phone-autoplay-picker'
 import { ComputerLessonLinkDialog, TeacherPhoneRemoteDialog } from '../components/teacher-phone-remote-dialog'
@@ -1248,6 +1249,10 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
   const [attachClassOpen, setAttachClassOpen] = useState(false)
   const [attachClassLoading, setAttachClassLoading] = useState(false)
   const [attachClasses, setAttachClasses] = useState<TeachClassOption[]>([])
+  const [topBarOverflow, setTopBarOverflow] = useState(false)
+  const [infoBarOverflow, setInfoBarOverflow] = useState(false)
+  const [phoneDockOverflow, setPhoneDockOverflow] = useState(false)
+  const [scrollHintShouldNudge, setScrollHintShouldNudge] = useState(false)
   const directHydratedKeyRef = useRef<string>('')
   useEffect(() => {
     if (!curriculumId) {
@@ -7865,11 +7870,17 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     const idle = 'border-white/35 bg-white/10 text-white'
     const on = 'border-amber-400/70 bg-amber-500/25 text-amber-100'
     return (
+      <ScrollableToolbarRail
+        className="shrink-0 border-t border-slate-800 bg-slate-950"
+        scrollerClassName="px-2 py-1.5"
+        fadeFromClass="from-slate-950"
+        nudge={scrollHintShouldNudge}
+        onOverflowChange={setPhoneDockOverflow}
+        stopPropagation
+      >
       <div
         data-control="phone-teacher-dock"
-        className="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-slate-800 bg-slate-950 px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        onPointerDown={(e) => e.stopPropagation()}
-        onClick={(e) => e.stopPropagation()}
+        className="flex w-max min-w-full shrink-0 items-center gap-1"
       >
         <TeacherPhoneAutoPlayPicker
           running={remoteAutoPlay}
@@ -7946,6 +7957,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
             : tr('Mở ảnh', 'Open image', '打开图片', '画像を開く', '이미지 열기')}
         </button>
       </div>
+      </ScrollableToolbarRail>
     )
   }
 
@@ -9938,6 +9950,11 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       >
       {/* Thanh điều khiển đặt trên cùng. Mobile gom vào thanh nổi cạnh Ảnh cả bài. */}
       <div className={narrowTeacherLayout ? 'hidden' : 'shrink-0 border-b border-slate-700/80 bg-slate-900/80 backdrop-blur-sm'}>
+        <ScrollableToolbarRail
+          nudge={scrollHintShouldNudge}
+          onOverflowChange={setTopBarOverflow}
+          fadeFromClass="from-slate-900"
+        >
         <PresentationControlBar
           variant="teacher"
           tr={tr}
@@ -10084,10 +10101,17 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
           phoneTeacher={narrowTeacherLayout}
           appleMacBar={apple.mac}
         />
+        </ScrollableToolbarRail>
       </div>
       <header className="shrink-0 border-b border-slate-700/80 bg-slate-900/80 backdrop-blur-sm flex flex-col">
-        {/* Hàng thông tin – mobile: wrap, desktop: flex-nowrap */}
-        <div className={cn('px-3 md:px-5 py-2 flex items-center gap-2 md:gap-3 min-w-0 overflow-x-auto', narrowTeacherLayout ? 'flex-nowrap justify-start py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden' : 'flex-wrap justify-end md:flex-nowrap landscape:flex-nowrap')}>
+        {/* Hàng thông tin – mobile & desktop cuộn ngang mượt kèm mũi tên ‹ › khi tràn */}
+        <ScrollableToolbarRail
+          nudge={scrollHintShouldNudge}
+          onOverflowChange={setInfoBarOverflow}
+          fadeFromClass="from-slate-900"
+          scrollerClassName={cn('px-3 md:px-5', narrowTeacherLayout ? 'py-1.5' : 'py-2')}
+        >
+        <div className={cn('flex items-center gap-2 md:gap-3 w-max min-w-full', narrowTeacherLayout ? 'flex-nowrap justify-start' : 'flex-nowrap justify-end')}>
           <div className={cn('flex items-center gap-2 md:gap-3 shrink-0 min-w-max', narrowTeacherLayout ? 'flex-nowrap' : 'flex-wrap md:flex-nowrap landscape:flex-nowrap')}>
             {narrowTeacherLayout && !worksheetId ? (
               <div ref={phoneImageActionsRef} className="flex shrink-0 items-center overflow-hidden rounded-lg border border-slate-500/70 bg-slate-800/50">
@@ -10258,7 +10282,14 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
             {topic && !narrowTeacherLayout ? <span className="text-slate-400 text-sm truncate max-w-[min(100vw-6rem,240px)] md:max-w-[180px]" title={topic}>{topic}</span> : null}
           </div>
         </div>
+        </ScrollableToolbarRail>
       </header>
+      <ToolbarScrollCoachmark
+        active={topBarOverflow || infoBarOverflow || phoneDockOverflow}
+        narrowLayout={narrowTeacherLayout}
+        tr={tr}
+        onEligibilityChange={setScrollHintShouldNudge}
+      />
 
       {!content ? (
         <div className="flex-1 flex items-center justify-center p-4 md:p-8 bg-slate-900/30">

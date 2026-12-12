@@ -247,8 +247,10 @@ export function PresentationControlBar({
             : SHARED_LAYOUT.container,
         theme.text,
         // Keep right controls visible by pinning content to the right.
-        !phoneStudent && !phoneTeacher && prioritizeRightControls && !leftSlot && 'justify-end flex-nowrap overflow-x-hidden',
-        !phoneStudent && !phoneTeacher && prioritizeRightControls && leftSlot && 'justify-between flex-nowrap overflow-x-hidden',
+        !phoneStudent && !phoneTeacher && prioritizeRightControls && !leftSlot && isStudent && 'justify-end flex-nowrap overflow-x-hidden',
+        !phoneStudent && !phoneTeacher && prioritizeRightControls && !leftSlot && isTeacher && 'justify-end !flex-nowrap w-max min-w-full',
+        !phoneStudent && !phoneTeacher && prioritizeRightControls && leftSlot && isStudent && 'justify-between flex-nowrap overflow-x-hidden',
+        !phoneStudent && !phoneTeacher && prioritizeRightControls && leftSlot && isTeacher && 'justify-between !flex-nowrap w-max min-w-full',
         appleMacBar && !phoneStudent && !phoneTeacher && '!flex-nowrap overflow-x-auto overflow-y-hidden [scrollbar-width:thin]',
         // Giao diện học sinh slide-interaction: toàn bộ control bar (visua, cài đặt...) phải click được.
         shareButtonClickableWhenParentDisabled && 'pointer-events-auto'
