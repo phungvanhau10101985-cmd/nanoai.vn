@@ -1,7 +1,7 @@
 'use client'
 
 import { createContext, useContext, useState, type ReactNode } from 'react'
-import { QrCode } from 'lucide-react'
+import { Download, FileText, QrCode } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import type { Dictionary } from '@/lib/i18n/dictionaries'
@@ -31,15 +31,21 @@ type ExportContextValue = {
   selected: ReadonlySet<string>
   selectedCount: number
   toggle: (token: string) => void
+  selectAll: (tokens: string[]) => void
+  clearSelection: () => void
   run: (key: string, task: () => Promise<void>) => Promise<void>
 }
 
 const ExportContext = createContext<ExportContextValue | null>(null)
 
-function useExportContext() {
+export function useAnswerCardExport() {
   const value = useContext(ExportContext)
   if (!value) throw new Error('Answer card export is outside its list')
   return value
+}
+
+function useExportContext() {
+  return useAnswerCardExport()
 }
 
 export function AnswerCardExportProvider({
@@ -68,6 +74,14 @@ export function AnswerCardExportProvider({
     })
   }
 
+  function selectAll(tokens: string[]) {
+    setSelected(new Set(tokens))
+  }
+
+  function clearSelection() {
+    setSelected(new Set())
+  }
+
   async function run(key: string, task: () => Promise<void>) {
     if (exporting) return
     setExporting(key)
@@ -82,7 +96,22 @@ export function AnswerCardExportProvider({
   }
 
   return (
-    <ExportContext.Provider value={{ className, schoolName, joinCode, t, exporting, error, selected, selectedCount: selected.size, toggle, run }}>
+    <ExportContext.Provider
+      value={{
+        className,
+        schoolName,
+        joinCode,
+        t,
+        exporting,
+        error,
+        selected,
+        selectedCount: selected.size,
+        toggle,
+        selectAll,
+        clearSelection,
+        run,
+      }}
+    >
       {children}
     </ExportContext.Provider>
   )
@@ -129,39 +158,67 @@ function placeLinesFor(className: string, schoolName: string, joinCode: string, 
   return [classLine, schoolName.trim() ? `${t.schoolLabel} ${schoolName.trim()}` : ''].filter(Boolean)
 }
 
-export function AnswerCardClassFileButtons({ cards }: { cards: AnswerCardExportItem[] }) {
-  const { className, schoolName, joinCode, t, exporting, selected, run } = useExportContext()
+export function AnswerCardClassFileButtons({
+  cards,
+  compact = false,
+}: {
+  cards: AnswerCardExportItem[]
+  compact?: boolean
+}) {
+  const { className, schoolName, joinCode, t, exporting, selected, selectedCount, run } = useExportContext()
   const disabled = cards.length === 0 || exporting !== ''
   const exportCards = () => cardsToExport(cards, selected)
   const places = placeLinesFor(className, schoolName, joinCode, t)
+  const countSuffix = selectedCount > 0 ? ` (${selectedCount})` : ''
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap items-center gap-1.5">
       <Button
         type="button"
-        variant="secondary"
+        variant="outline"
+        size={compact ? 'sm' : 'default'}
+        className={compact ? 'h-8 gap-1.5 px-2.5 text-xs' : undefined}
         disabled={disabled}
         onClick={() => void run('docx', async () => {
           const joinUrl = await printedClassJoinUrl(joinCode)
           await downloadAnswerCardsDocx(className, exportCards(), t.answerCardFoldHint, places, joinUrl)
         })}
       >
-        {exporting === 'docx' ? t.answerCardsExporting : t.answerCardsDownloadDocx}
+        {compact ? <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden /> : null}
+        {exporting === 'docx'
+          ? t.answerCardsExporting
+          : compact
+            ? `QR Word${countSuffix}`
+            : t.answerCardsDownloadDocx}
       </Button>
       <Button
         type="button"
+        variant={compact ? 'default' : 'default'}
+        size={compact ? 'sm' : 'default'}
+        className={compact ? 'h-8 gap-1.5 px-2.5 text-xs' : undefined}
         disabled={disabled}
         onClick={() => void run('pdf', async () => {
           const joinUrl = await printedClassJoinUrl(joinCode)
           await downloadAnswerCardsPdf(className, exportCards(), t.answerCardFoldHint, places, joinUrl)
         })}
       >
-        {exporting === 'pdf' ? t.answerCardsExporting : t.answerCardsDownloadPdf}
+        {compact ? <Download className="h-3.5 w-3.5 shrink-0" aria-hidden /> : null}
+        {exporting === 'pdf'
+          ? t.answerCardsExporting
+          : compact
+            ? `QR PDF${countSuffix}`
+            : t.answerCardsDownloadPdf}
       </Button>
     </div>
   )
 }
 
-export function AnswerCardStudentButton({ card }: { card: AnswerCardExportItem }) {
+export function AnswerCardStudentButton({
+  card,
+  compact = false,
+}: {
+  card: AnswerCardExportItem
+  compact?: boolean
+}) {
   const { className, schoolName, joinCode, t, exporting, run } = useExportContext()
   const places = placeLinesFor(className, schoolName, joinCode, t)
   const key = `card-${card.cardNo}`
@@ -170,15 +227,16 @@ export function AnswerCardStudentButton({ card }: { card: AnswerCardExportItem }
       type="button"
       variant="outline"
       size="sm"
-      className="h-8 shrink-0"
+      title={t.answerCardsOneQr}
+      className={compact ? 'h-7 gap-1 px-2 text-xs shrink-0' : 'h-8 shrink-0'}
       disabled={exporting !== ''}
       onClick={() => void run(key, async () => {
         const joinUrl = await printedClassJoinUrl(joinCode)
         await downloadAnswerCardsPdf(className, [card], t.answerCardFoldHint, places, joinUrl)
       })}
     >
-      <QrCode className="mr-1 h-3.5 w-3.5" aria-hidden />
-      {exporting === key ? t.answerCardsExporting : t.answerCardsOneQr}
+      <QrCode className="h-3.5 w-3.5 shrink-0" aria-hidden />
+      <span>{exporting === key ? '…' : compact ? 'QR' : t.answerCardsOneQr}</span>
     </Button>
   )
 }

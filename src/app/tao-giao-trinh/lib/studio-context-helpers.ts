@@ -12,8 +12,26 @@ export type GroupedStudioClass = {
   className: string
   schoolName: string
   gradeLevelId: string
+  studentCount: number
+  joinCode: string
   subjects: StudioClassOption[]
 }
+
+export type StudioHubAction =
+  | { kind: 'create-class' }
+  | { kind: 'classes-list' }
+  | { kind: 'library' }
+  | { kind: 'create-curriculum'; classOption?: StudioClassOption | null }
+  | { kind: 'create-exam'; classOption?: StudioClassOption | null }
+  | { kind: 'create-homework'; classOption?: StudioClassOption | null }
+  | { kind: 'class-overview'; classId: string; className: string }
+  | { kind: 'class-students'; classId: string; className: string; subjectId?: string; subjectLabel?: string }
+  | { kind: 'class-subject-hub'; classOption: StudioClassOption }
+  | { kind: 'class-review'; classOption: StudioClassOption }
+  | { kind: 'class-exams'; classOption: StudioClassOption }
+  | { kind: 'class-homework'; classOption: StudioClassOption }
+  | { kind: 'class-games'; classOption: StudioClassOption }
+  | { kind: 'class-grades'; classOption: StudioClassOption }
 
 export function studioCurriculumMatchesClass(
   curr: Pick<StudioCurriculumOption, 'subjectId' | 'gradeLevelId'>,
@@ -37,12 +55,18 @@ export function groupStudioClasses(classes: readonly StudioClassOption[]): Group
       }
       if (!existing.gradeLevelId && row.gradeLevelId) existing.gradeLevelId = row.gradeLevelId
       if (!existing.schoolName && row.schoolName) existing.schoolName = row.schoolName
+      if (!existing.joinCode && row.joinCode) existing.joinCode = row.joinCode
+      if (typeof row.studentCount === 'number' && row.studentCount > existing.studentCount) {
+        existing.studentCount = row.studentCount
+      }
     } else {
       map.set(row.classId, {
         classId: row.classId,
         className: row.className,
         schoolName: row.schoolName,
         gradeLevelId: row.gradeLevelId,
+        studentCount: typeof row.studentCount === 'number' ? row.studentCount : 0,
+        joinCode: row.joinCode ?? '',
         subjects: [row],
       })
     }

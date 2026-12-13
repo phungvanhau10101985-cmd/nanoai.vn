@@ -17,7 +17,6 @@ export function StudioEmbedLinkBridge() {
       const target = e.target as HTMLElement | null
       const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null
       if (!anchor) return
-      if (anchor.target && anchor.target !== '_self') return
       if (anchor.hasAttribute('download')) return
       const rawHref = anchor.getAttribute('href') || ''
       if (!rawHref || rawHref.startsWith('#') || rawHref.startsWith('mailto:') || rawHref.startsWith('tel:') || rawHref.startsWith('javascript:')) {
@@ -34,6 +33,35 @@ export function StudioEmbedLinkBridge() {
       if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/')) return
 
       const path = url.pathname.replace(/\/+$/, '') || '/'
+
+      // Chỉ cho phép mở tab ngoài với trang in/mở đề thi độc lập hoặc liên kết không thuộc hệ giáo trình/lớp
+      const isPrintExamPaper =
+        path.startsWith('/giao-trinh/giao-vien/mo-de') ||
+        path.startsWith('/tao-giao-trinh/giao-vien/mo-de')
+      if (anchor.target && anchor.target !== '_self') {
+        const isTeachingDomain =
+          path === '/lop' ||
+          path.startsWith('/lop/') ||
+          path === '/tro-choi' ||
+          path.startsWith('/tro-choi/') ||
+          path === '/tao-bai-thi' ||
+          path.startsWith('/tao-bai-thi/') ||
+          path === '/tao-bai-tap-ve-nha' ||
+          path.startsWith('/tao-bai-tap-ve-nha/') ||
+          path === '/giao-trinh' ||
+          path.startsWith('/giao-trinh/') ||
+          path === '/tao-giao-trinh' ||
+          path.startsWith('/tao-giao-trinh/')
+        if (!isTeachingDomain || isPrintExamPaper) return
+      }
+
+      // Bấm link về trang chủ / dashboard từ trong lớp phủ -> đóng lớp phủ về Slide Studio (chỉ dùng nút Home trên Slide)
+      if (path === '/' || path === '/dashboard') {
+        e.preventDefault()
+        e.stopPropagation()
+        window.parent.postMessage({ type: 'studio-close-overlay' }, window.location.origin)
+        return
+      }
 
       // Nếu link mở thẳng 1 giáo trình hoặc slide giáo viên -> đưa thẳng về Slide Studio cha
       if ((path === '/giao-trinh' || path === '/tao-giao-trinh') && url.searchParams.get('openCurriculum') && url.searchParams.get('embed') !== '1') {

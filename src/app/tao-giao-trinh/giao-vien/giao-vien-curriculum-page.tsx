@@ -5,7 +5,7 @@ import { markExamTeacher } from '@/lib/exam-teacher-mark'
 
 import React, { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { RotateCcw, Sparkles, Edit3, Plus, Save, FileText, FileEdit, History, Maximize2, MonitorPlay, X, ClipboardList, ClipboardCheck, Flag, Presentation, MoreVertical, Trash2, Eye, EyeOff, Keyboard, KeyboardOff, Pause, Play, Target, ChevronLeft, ChevronRight, ChevronDown, Tv, FolderOpen, Loader2, Check, Users } from 'lucide-react'
+import { RotateCcw, Sparkles, Edit3, Plus, Save, FileText, FileEdit, History, Maximize2, MonitorPlay, X, ClipboardList, ClipboardCheck, Flag, Presentation, MoreVertical, Trash2, Eye, EyeOff, Keyboard, KeyboardOff, Pause, Play, Target, ChevronLeft, ChevronRight, ChevronDown, Tv, FolderOpen, Loader2, Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { splitContentWithEmbeds, parseQuizData, parseContentEmbeds, ContentEmbed, type EmbedType } from '../components/content-embed'
 import { parseContentToBlocks } from '../lib/curriculum-to-slides'
@@ -1151,10 +1151,16 @@ export type TeacherSlideStudioProps = {
   curriculumId: string | null
   /** Tiết học đang được Slide Studio chọn (1..N). */
   lessonNo: number
+  /** Tăng mỗi khi người dùng bấm chọn tiết để ép tải lại kể cả khi thử lại tiết cũ. */
+  lessonSwitchNonce?: number
   /** true khi giáo viên mới chưa có giáo trình nào và đang xem giáo trình mẫu (chỉ đọc). */
   isSampleMode?: boolean
   /** true khi lớp phủ Overlay đang mở -> tạm khóa phím tắt slide. */
   keyboardPaused?: boolean
+  /** Báo cho thanh Studio trên cùng biết đang tải chuyển sang tiết nào (null = xong). */
+  onSwitchingLessonChange?: (lessonNo: number | null) => void
+  /** Đồng bộ lớp đang chọn trên thanh Studio sau khi giáo viên chọn lớp để trình chiếu HS. */
+  onSelectClassById?: (classId: string) => void
   /** Mở Trò chơi trên lớp dạng lớp phủ trên nền Slide. */
   onOpenGame?: () => void
   /** Mở Ôn tập tương tác dạng lớp phủ trên nền Slide. */
@@ -1184,6 +1190,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
   studioKeyboardPausedRef.current = Boolean(studioProps?.keyboardPaused)
   const studioTargetCurriculumId = (studioProps?.curriculumId || '').trim()
   const studioTargetLessonNo = Math.max(1, Math.floor(Number(studioProps?.lessonNo ?? 1) || 1))
+  const studioLessonSwitchNonce = Number(studioProps?.lessonSwitchNonce ?? 0)
   const searchParams = useSearchParams()
   const worksheetId = searchParams?.get('worksheetId')
   const enterClass = searchParams?.get('vao-lop') === '1'
@@ -1249,11 +1256,22 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
   const [attachClassOpen, setAttachClassOpen] = useState(false)
   const [attachClassLoading, setAttachClassLoading] = useState(false)
   const [attachClasses, setAttachClasses] = useState<TeachClassOption[]>([])
+  const pendingOpenStudentAfterClassPickRef = useRef(false)
   const [topBarOverflow, setTopBarOverflow] = useState(false)
   const [infoBarOverflow, setInfoBarOverflow] = useState(false)
   const [phoneDockOverflow, setPhoneDockOverflow] = useState(false)
   const [scrollHintShouldNudge, setScrollHintShouldNudge] = useState(false)
   const directHydratedKeyRef = useRef<string>('')
+  const lessonLoadSeqRef = useRef(0)
+  const loadedCurriculumMetaRef = useRef<{
+    curriculumId: string
+    fullMd: string
+    metaTopic: string
+    metaSubj: string
+    metaGrade: string
+    metaNumLessons: number
+    isTopicMode: boolean
+  } | null>(null)
   useEffect(() => {
     if (!curriculumId) {
       setCurriculumLessonCount(null)
@@ -2565,6 +2583,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       answerVisibility: answerVisibilityRef.current,
       typingSpeedMs: answerTypingSpeedMsRef.current,
       currentIndex: currentIndexRef.current,
+      blockIndex: activeBlockIndexRef.current,
       typingOn,
       control,
       typingExact: Boolean(control),
@@ -3528,6 +3547,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     const slideDigestKey = wireSlides.map((s) => slideWireDigest(s)).join(',')
     const payloadKey = [
       idx,
+      activeBlockIndexRef.current,
       studentCurriculumRemoteMode === 'markdown-all' ? 1 : 0,
       fastHashText(wireContent),
       fastHashText(topic),
@@ -3933,9 +3953,19 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     setActiveBlockIndex(stepped.blockIndex)
     setCurrentIndex(stepped.index)
     publishSessionCommand({ type: 'slide-go', index: stepped.index, blockIndex: stepped.blockIndex })
-    if (stepped.index !== fromIndex) sendCurriculumDataToStudent(list, stepped.index)
-    if (window.opener) window.opener.postMessage({ type: action, blockIndex: stepped.blockIndex }, window.location.origin)
-  }, [claimTypingDriver, commitCurrentSlideDraft, publishSessionCommand, sendCurriculumDataToStudent, worksheetId])
+    if (stepped.index !== fromIndex) {
+      sendCurriculumDataToStudent(list, stepped.index)
+    } else if (!worksheetId && curriculumId) {
+      // Cùng slide, chuyển sang đoạn tiếp theo (vd Quy tắc -> Ví dụ): đẩy ngay trạng thái gõ chính xác sang HS
+      publishSessionCommand(buildTypingMessage(true, { reveal: answerRevealProgressRef.current }))
+    }
+    if (window.opener) {
+      window.opener.postMessage(
+        { type: 'slide-go', index: stepped.index, blockIndex: stepped.blockIndex },
+        window.location.origin
+      )
+    }
+  }, [buildTypingMessage, claimTypingDriver, commitCurrentSlideDraft, curriculumId, publishSessionCommand, sendCurriculumDataToStudent, worksheetId])
   const goExpandedImage = useCallback((direction: -1 | 1) => {
     const list = slidesRef.current
     const from = currentIndexRef.current
@@ -6381,12 +6411,17 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
               type: 'worksheet-answer-reveal',
               worksheetAnswerReveal: answerRevealProgress,
               worksheetAnswerTypingEnabled: answerTypingEnabled,
+              currentIndex,
+              blockIndex: activeBlockIndexRef.current,
             },
             window.location.origin
           )
         }
         targetWin.postMessage({ type: 'presentation-mode', mode: 'slide-interaction' }, window.location.origin)
-        targetWin.postMessage({ type: 'slide-go', index: currentIndex }, window.location.origin)
+        targetWin.postMessage(
+          { type: 'slide-go', index: currentIndex, blockIndex: activeBlockIndexRef.current },
+          window.location.origin
+        )
         if (visualFullscreenOpen) {
           targetWin.postMessage(
             {
@@ -6530,18 +6565,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     return readLessonReviewDone(currentUserId, curriculumId, activeLessonNo)
   }, [reviewLessonKey, currentUserId, curriculumId, activeLessonNo])
 
-  const openStudentView = useCallback(() => {
-    if (worksheetId || slidesRef.current.length === 0) {
-      openStudentViewNow()
-      return
-    }
-    if (!lessonAlreadyReviewed()) {
-      reviewGateRef.current = true
-      setReviewIsGate(true)
-      prepareLessonReview()
-      setExampleReviewOpen(true)
-      return
-    }
+  const launchStudentWindowAfterGate = useCallback(() => {
     const opened = openStudentViewNow()
     if (!curriculumId || !activeLessonNo) return
     void (async () => {
@@ -6559,7 +6583,44 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       prepareLessonReview()
       setExampleReviewOpen(true)
     })()
-  }, [worksheetId, lessonAlreadyReviewed, prepareLessonReview, openStudentViewNow, curriculumId, activeLessonNo])
+  }, [openStudentViewNow, curriculumId, activeLessonNo, prepareLessonReview])
+
+  const promptClassBeforeStudentWindow = useCallback(() => {
+    if (worksheetId || studioSampleModeRef.current || !curriculumId || !lessonSubjectId || !lessonGradeLevelId) {
+      return false
+    }
+    pendingOpenStudentAfterClassPickRef.current = true
+    setAttachClasses([])
+    setAttachClassLoading(true)
+    setAttachClassOpen(true)
+    void listClassesForTeaching(lessonSubjectId, lessonGradeLevelId)
+      .then((rows) => {
+        setAttachClasses(rows)
+      })
+      .catch(() => {
+        setAttachClasses([])
+      })
+      .finally(() => {
+        setAttachClassLoading(false)
+      })
+    return true
+  }, [worksheetId, curriculumId, lessonSubjectId, lessonGradeLevelId])
+
+  const openStudentView = useCallback(() => {
+    if (worksheetId || slidesRef.current.length === 0) {
+      openStudentViewNow()
+      return
+    }
+    if (!lessonAlreadyReviewed()) {
+      reviewGateRef.current = true
+      setReviewIsGate(true)
+      prepareLessonReview()
+      setExampleReviewOpen(true)
+      return
+    }
+    if (promptClassBeforeStudentWindow()) return
+    launchStudentWindowAfterGate()
+  }, [worksheetId, lessonAlreadyReviewed, prepareLessonReview, openStudentViewNow, promptClassBeforeStudentWindow, launchStudentWindowAfterGate])
 
   const showAnswerBoard = useCallback(async (href: string) => {
     if (phoneFollowerIdRef.current) {
@@ -7367,15 +7428,31 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       }
       if (e.data?.type === 'slide-go' && typeof e.data?.index === 'number' && e.source === studentViewWindowRef.current && typeof e.data?.wireId !== 'string') {
         const idx = Math.max(0, Math.min(e.data.index, slides.length - 1))
+        const prevIdx = currentIndexRef.current
+        const prevBlock = activeBlockIndexRef.current
         const block = typeof e.data.blockIndex === 'number'
           ? Math.max(0, Math.floor(e.data.blockIndex))
-          : (idx === currentIndexRef.current ? activeBlockIndexRef.current : 0)
+          : (idx === prevIdx ? prevBlock : 0)
         slideFollowHoldRef.current = { index: idx, until: Date.now() + 900 }
         commitCurrentSlideDraft()
-        if (idx !== currentIndexRef.current) blockNavRef.current = true
+        if (!worksheetId && idx === prevIdx && block > prevBlock) {
+          const leaving = presentationBlocks(slidesRef.current[prevIdx])[prevBlock]
+          if (leaving) {
+            const total = blockTypingSegmentCount(leaving, { worksheetPresentation: false, hasCurriculumSegmentTyping: true })
+            const key = `${prevIdx}-${prevBlock}`
+            const prevRev = answerRevealProgressRef.current
+            if ((prevRev[key] ?? 0) < total) commitRevealRef.current({ ...prevRev, [key]: total }, true)
+          }
+        }
+        claimTypingDriver()
+        if (idx !== prevIdx) blockNavRef.current = true
+        activeBlockIndexRef.current = block
         setActiveBlockIndex(block)
         setCurrentIndex(idx)
         publishSessionCommandRef.current({ type: 'slide-go', index: idx, blockIndex: block })
+        if (!worksheetId && curriculumId && idx === prevIdx) {
+          publishSessionCommandRef.current(buildTypingMessage(true, { reveal: answerRevealProgressRef.current }))
+        }
       }
       if (
         e.data?.type === 'student-curriculum-right-mode-changed' &&
@@ -7444,6 +7521,8 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
         queueOtherTeacherRef.current(e.data)
       }
       if (e.data?.type === 'curriculum-data') {
+        // Trong Slide Studio, trang này là nguồn dữ liệu chính — không để tab opener cũ ghi đè lại giáo trình/tiết đang chọn.
+        if (studioPropsRef.current && e.source === window.opener) return
         const fromKnownWindow =
           e.source === window.opener || (studentViewWindowRef.current != null && e.source === studentViewWindowRef.current)
         if (!fromKnownWindow) return
@@ -9536,63 +9615,110 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       opts?: { samplePreview?: boolean }
     ) => {
       if (!targetCurriculumId || targetLessonNo < 1) return
+      const reqSeq = ++lessonLoadSeqRef.current
       const samplePreview = Boolean(opts?.samplePreview)
       const isInitialEmpty = slidesRef.current.length === 0
       if (isInitialEmpty) setDirectLessonLoading(true)
       setSwitchingLessonNo(targetLessonNo)
+      studioPropsRef.current?.onSwitchingLessonChange?.(targetLessonNo)
+      let succeeded = false
       try {
-        const metaRes = await getCurriculumById(targetCurriculumId, { skipBind: samplePreview })
         let fullMd = ''
         let metaTopic = ''
         let metaSubj = ''
         let metaGrade = ''
         let metaNumLessons = 1
         let isTopicMode = false
-        if (metaRes && 'curriculum' in metaRes && metaRes.curriculum) {
-          const row = metaRes.curriculum as {
-            topic?: string | null
-            content_markdown?: string | null
-            subject_id?: string | null
-            grade_level_id?: string | null
-            num_lessons?: number | string | null
-            lesson_number?: number | string | null
-            textbook_set_id?: string | null
+
+        const cachedMeta =
+          loadedCurriculumMetaRef.current?.curriculumId === targetCurriculumId
+            ? loadedCurriculumMetaRef.current
+            : null
+        if (cachedMeta) {
+          fullMd = cachedMeta.fullMd
+          metaTopic = cachedMeta.metaTopic
+          metaSubj = cachedMeta.metaSubj
+          metaGrade = cachedMeta.metaGrade
+          metaNumLessons = cachedMeta.metaNumLessons
+          isTopicMode = cachedMeta.isTopicMode
+        } else {
+          const metaRes = await getCurriculumById(targetCurriculumId, { skipBind: samplePreview })
+          if (reqSeq !== lessonLoadSeqRef.current) return
+          if (metaRes && 'curriculum' in metaRes && metaRes.curriculum) {
+            const row = metaRes.curriculum as {
+              topic?: string | null
+              content_markdown?: string | null
+              subject_id?: string | null
+              grade_level_id?: string | null
+              num_lessons?: number | string | null
+              lesson_number?: number | string | null
+              textbook_set_id?: string | null
+            }
+            fullMd = typeof row.content_markdown === 'string' ? row.content_markdown.trim() : ''
+            metaTopic = typeof row.topic === 'string' ? row.topic.trim() : ''
+            metaSubj = typeof row.subject_id === 'string' ? row.subject_id.trim() : ''
+            metaGrade = typeof row.grade_level_id === 'string' ? row.grade_level_id.trim() : ''
+            const parsedCount = Number(row.num_lessons)
+            metaNumLessons = Number.isFinite(parsedCount) && parsedCount > 0 ? Math.floor(parsedCount) : 1
+            isTopicMode = row.textbook_set_id === 'khac' || row.lesson_number == null || row.lesson_number === ''
+            loadedCurriculumMetaRef.current = {
+              curriculumId: targetCurriculumId,
+              fullMd,
+              metaTopic,
+              metaSubj,
+              metaGrade,
+              metaNumLessons,
+              isTopicMode,
+            }
           }
-          fullMd = typeof row.content_markdown === 'string' ? row.content_markdown.trim() : ''
-          metaTopic = typeof row.topic === 'string' ? row.topic.trim() : ''
-          metaSubj = typeof row.subject_id === 'string' ? row.subject_id.trim() : ''
-          metaGrade = typeof row.grade_level_id === 'string' ? row.grade_level_id.trim() : ''
-          const parsedCount = Number(row.num_lessons)
-          metaNumLessons = Number.isFinite(parsedCount) && parsedCount > 0 ? Math.floor(parsedCount) : 1
-          isTopicMode = row.textbook_set_id === 'khac' || row.lesson_number == null || row.lesson_number === ''
         }
 
         let chosenMode: 'shared' | 'original' | 'personal' = 'shared'
         let res: Awaited<ReturnType<typeof getCurriculumSlidesByLessonCachedAction>> | null = null
         if (samplePreview) {
           const sampleRes = await getSampleCurriculumLessonSlidesAction(targetCurriculumId, targetLessonNo)
+          if (reqSeq !== lessonLoadSeqRef.current) return
           if (sampleRes && 'success' in sampleRes && sampleRes.success && Array.isArray(sampleRes.slides) && sampleRes.slides.length > 0) {
             chosenMode = 'shared'
             res = sampleRes
           }
         } else {
-          await ensureCurriculumLessonSlidesPreparedAction(targetCurriculumId, targetLessonNo)
           const modeCandidates: Array<'shared' | 'original' | 'personal'> =
             preferredMode === 'personal'
               ? ['personal', 'shared', 'original']
               : preferredMode === 'original'
                 ? ['original', 'shared']
                 : ['shared', 'original']
+
+          // Nhánh nhanh: đọc thẳng từ DB cache trước (tránh gọi prepare tốn 3-10s khi tiết đã có sẵn slide)
           for (const m of modeCandidates) {
             const attempt = await getCurriculumSlidesByLessonCachedAction(targetCurriculumId, m, targetLessonNo)
+            if (reqSeq !== lessonLoadSeqRef.current) return
             if (attempt?.success && Array.isArray(attempt.slides) && attempt.slides.length > 0) {
               chosenMode = m
               res = attempt
               break
             }
           }
+
+          // Nếu chưa có trong cache thì mới gọi prepare rồi đọc lại
+          if (!res) {
+            await ensureCurriculumLessonSlidesPreparedAction(targetCurriculumId, targetLessonNo)
+            if (reqSeq !== lessonLoadSeqRef.current) return
+            for (const m of modeCandidates) {
+              const attempt = await getCurriculumSlidesByLessonCachedAction(targetCurriculumId, m, targetLessonNo)
+              if (reqSeq !== lessonLoadSeqRef.current) return
+              if (attempt?.success && Array.isArray(attempt.slides) && attempt.slides.length > 0) {
+                chosenMode = m
+                res = attempt
+                break
+              }
+            }
+          }
         }
+        if (reqSeq !== lessonLoadSeqRef.current) return
         if (!res || !res.success || !Array.isArray(res.slides) || res.slides.length === 0) {
+          directHydratedKeyRef.current = ''
           toast({
             title: tr(`Chưa tải được slide Tiết ${targetLessonNo}`, `Could not load lesson ${targetLessonNo} slides`, `未能加载第 ${targetLessonNo} 课时幻灯片`, `第${targetLessonNo}時のスライドを読み込めません`, `${targetLessonNo}차시 슬라이드를 불러오지 못했습니다`),
             variant: 'destructive',
@@ -9618,6 +9744,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
             ? (res as { lessonInfographic?: SlideInfographic }).lessonInfographic
             : undefined
 
+        succeeded = true
         setCurriculumId(targetCurriculumId)
         setActiveLessonNo(targetLessonNo)
         setCurriculumLessonCount(metaNumLessons)
@@ -9657,14 +9784,22 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
         }
         sendCurriculumDataToStudent(loadedSlides, 0, nextLessonInfographic ?? nextCurriculumInfographic)
       } catch (err) {
+        if (reqSeq !== lessonLoadSeqRef.current) return
+        directHydratedKeyRef.current = ''
         toast({
           title: tr(`Lỗi tải Tiết ${targetLessonNo}`, `Error loading lesson ${targetLessonNo}`, `加载第 ${targetLessonNo} 课时出错`, `第${targetLessonNo}時の読み込みエラー`, `${targetLessonNo}차시 로드 오류`),
           description: err instanceof Error ? err.message : undefined,
           variant: 'destructive',
         })
       } finally {
-        setDirectLessonLoading(false)
-        setSwitchingLessonNo(null)
+        if (reqSeq === lessonLoadSeqRef.current) {
+          setDirectLessonLoading(false)
+          setSwitchingLessonNo(null)
+          studioPropsRef.current?.onSwitchingLessonChange?.(null)
+          if (!succeeded && directHydratedKeyRef.current.includes(`:${targetLessonNo}:`)) {
+            directHydratedKeyRef.current = ''
+          }
+        }
       }
     },
     [sendCurriculumDataToStudent, toast, tr]
@@ -9673,7 +9808,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
   useEffect(() => {
     if (!isStudioMode || worksheetId || phoneFollowerId || deskLinkId) return
     if (!studioTargetCurriculumId) return
-    const key = `studio:${studioTargetCurriculumId}:${studioTargetLessonNo}:${studioSampleMode ? 'sample' : 'own'}`
+    const key = `studio:${studioTargetCurriculumId}:${studioTargetLessonNo}:${studioSampleMode ? 'sample' : 'own'}:${studioLessonSwitchNonce}`
     if (directHydratedKeyRef.current === key) return
     directHydratedKeyRef.current = key
     void loadCurriculumLessonInPlace(
@@ -9682,7 +9817,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       studioSampleMode ? 'shared' : slideMode,
       { samplePreview: studioSampleMode }
     )
-  }, [isStudioMode, studioTargetCurriculumId, studioTargetLessonNo, studioSampleMode, worksheetId, phoneFollowerId, deskLinkId, slideMode, loadCurriculumLessonInPlace])
+  }, [isStudioMode, studioTargetCurriculumId, studioTargetLessonNo, studioSampleMode, studioLessonSwitchNonce, worksheetId, phoneFollowerId, deskLinkId, slideMode, loadCurriculumLessonInPlace])
 
   useEffect(() => {
     if (isStudioMode || worksheetId || phoneFollowerId || deskLinkId) return
@@ -9700,32 +9835,16 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     void loadCurriculumLessonInPlace(urlCurrId, urlLessonNo, slideMode)
   }, [isStudioMode, worksheetId, phoneFollowerId, deskLinkId, searchParams, curriculumId, activeLessonNo, slides.length, slideMode, loadCurriculumLessonInPlace])
 
-  const openAttachClassFromSlide = useCallback(() => {
-    if (!curriculumId || !lessonSubjectId || !lessonGradeLevelId) {
-      toast({
-        title: tr('Chưa đủ thông tin môn/khối để gắn lớp', 'Missing subject/grade to attach class', '缺少科目或年级信息', '科目または学年情報が不足しています', '과목/학년 정보가 부족합니다'),
-        variant: 'destructive',
-      })
-      return
-    }
-    setAttachClasses([])
-    setAttachClassLoading(true)
-    setAttachClassOpen(true)
-    void listClassesForTeaching(lessonSubjectId, lessonGradeLevelId)
-      .then((rows) => {
-        setAttachClasses(rows)
-      })
-      .catch(() => {
-        setAttachClasses([])
-      })
-      .finally(() => {
-        setAttachClassLoading(false)
-      })
-  }, [curriculumId, lessonSubjectId, lessonGradeLevelId, toast, tr])
-
   const handleAttachClassPickFromSlide = useCallback(
     async (targetClassId: string) => {
       setAttachClassOpen(false)
+      const shouldOpenStudent = pendingOpenStudentAfterClassPickRef.current
+      pendingOpenStudentAfterClassPickRef.current = false
+      // Mở cửa sổ học sinh ĐỒNG BỘ ngay trong user-gesture click chọn lớp để trình duyệt không chặn pop-up
+      if (shouldOpenStudent) {
+        launchStudentWindowAfterGate()
+      }
+      studioPropsRef.current?.onSelectClassById?.(targetClassId)
       if (!curriculumId || !lessonSubjectId) return
       const lessonNo = activeLessonNo && activeLessonNo >= 1 ? activeLessonNo : 1
       const res = await attachLessonToClass({
@@ -9737,7 +9856,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       if (res.ok) {
         const picked = attachClasses.find((c) => c.classId === targetClassId)
         toast({
-          title: tr('Đã gắn tiết vào lớp!', 'Lesson attached to class!', '已关联到班级！', 'クラスに割り当てました！', '학급에 연결되었습니다!'),
+          title: tr('Đã chọn lớp giảng dạy!', 'Class selected for teaching!', '已选择授课班级！', '授業クラスを選択しました！', '수업 학급이 선택되었습니다!'),
           description: tr(
             `Tiết ${lessonNo} đã gắn cho lớp ${picked?.className ?? ''}. Bài ôn tập tương tác đang tự động gửi tới học sinh lớp đó.`,
             `Lesson ${lessonNo} attached to ${picked?.className ?? ''}. Interactive review is being assigned to students.`,
@@ -9748,8 +9867,23 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
         })
       }
     },
-    [curriculumId, lessonSubjectId, activeLessonNo, attachClasses, toast, tr]
+    [curriculumId, lessonSubjectId, activeLessonNo, attachClasses, launchStudentWindowAfterGate, toast, tr]
   )
+
+  const handleSkipAttachClassBeforeStudent = useCallback(() => {
+    setAttachClassOpen(false)
+    const shouldOpenStudent = pendingOpenStudentAfterClassPickRef.current
+    pendingOpenStudentAfterClassPickRef.current = false
+    if (shouldOpenStudent) {
+      launchStudentWindowAfterGate()
+    }
+  }, [launchStudentWindowAfterGate])
+
+  const handleDismissAttachClassDialog = useCallback(() => {
+    setAttachClassOpen(false)
+    pendingOpenStudentAfterClassPickRef.current = false
+    projectorPendingRef.current = false
+  }, [])
 
   return (
     <div key={apple.ios ? 'apple-ios' : apple.mac ? 'apple-mac' : 'win'} {...apple.shellProps} className={cn('fixed inset-0 z-50 flex w-screen flex-col items-stretch overflow-x-hidden bg-slate-950 text-white', narrowTeacherLayout ? '!bottom-auto !h-dvh !max-h-dvh overflow-hidden' : 'h-screen', !narrowTeacherLayout && (apple.mac ? 'overflow-hidden' : 'overflow-y-auto'))}>
@@ -9757,6 +9891,22 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       {studioProps?.emptyFallback && !studioTargetCurriculumId && slides.length === 0 && !directLessonLoading ? (
         <div className="absolute inset-x-0 bottom-0 top-11 z-[75] flex flex-col bg-slate-950">
           {studioProps.emptyFallback}
+        </div>
+      ) : null}
+      {switchingLessonNo !== null && slides.length > 0 ? (
+        <div className="pointer-events-none fixed left-1/2 top-14 z-[110] -translate-x-1/2">
+          <div className="flex items-center gap-2 rounded-full border border-sky-400/50 bg-slate-900/95 px-4 py-1.5 text-xs font-semibold text-sky-100 shadow-lg backdrop-blur">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-300" />
+            <span>
+              {tr(
+                `Đang chuyển sang Tiết ${switchingLessonNo}...`,
+                `Switching to Lesson ${switchingLessonNo}...`,
+                `正在切换到第 ${switchingLessonNo} 课时...`,
+                `第${switchingLessonNo}時へ切替中...`,
+                `${switchingLessonNo}차시로 전환 중...`
+              )}
+            </span>
+          </div>
         </div>
       ) : null}
       {directLessonLoading && slides.length === 0 ? (
@@ -9790,13 +9940,19 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
         classes={attachClasses}
         locale={uiLocale}
         labels={{
-          title: tr('Chọn lớp để gắn tiết dạy', 'Choose a class to attach lesson', '选择上课班级', '授業するクラスを選択', '수업할 학급 선택'),
+          title: tr(
+            `Chọn lớp để dạy Tiết ${activeLessonNo && activeLessonNo >= 1 ? activeLessonNo : 1}`,
+            `Choose a class for Lesson ${activeLessonNo && activeLessonNo >= 1 ? activeLessonNo : 1}`,
+            `选择第 ${activeLessonNo && activeLessonNo >= 1 ? activeLessonNo : 1} 课时上课班级`,
+            `第${activeLessonNo && activeLessonNo >= 1 ? activeLessonNo : 1}時の授業クラスを選択`,
+            `${activeLessonNo && activeLessonNo >= 1 ? activeLessonNo : 1}차시 수업 학급 선택`
+          ),
           lead: tr(
-            'Chỉ hiện lớp cùng khối với giáo trình này. Tiết gắn vào môn của cô trong lớp đã chọn.',
-            'Only classes in the same grade as this curriculum are listed.',
-            '只显示与本课程同一年级的班级。',
-            'このカリキュラムと同じ学年のクラスだけ表示します。',
-            '이 교육과정과 같은 학년의 학급만 표시합니다.'
+            'Chọn lớp bạn sắp giảng để mở cửa sổ học sinh lên tivi / máy chiếu và tự động lưu tiết dạy cho lớp đó.',
+            'Pick the class you are teaching to open the student screen and record this lesson for the class.',
+            '选择即将授课的班级，打开学生窗口并自动记录本节课时。',
+            '授業するクラスを選んで生徒画面を開き、この時間を自動で記録します。',
+            '수업할 학급을 선택하면 학생 창이 열리고 이 차시가 자동으로 연결됩니다.'
           ),
           autoReviewNote: tr(
             'Ghi chú: Chọn lớp sẽ tự động gắn bài ôn tập tương tác của tiết này vào mục Việc cần làm và gửi thông báo cho tất cả học sinh lớp đó.',
@@ -9806,10 +9962,24 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
             '안내: 학급을 선택하면 이 차시의 인터랙티브 복습이 할 일로 자동 배정되고 해당 학급 모든 학생에게 알림이 전송됩니다.'
           ),
           loading: tr('Đang tải danh sách lớp…', 'Loading classes…', '正在加载班级…', 'クラスを読み込み中…', '학급 불러오는 중…'),
-          skip: tr('Đóng', 'Close', '关闭', '閉じる', '닫기'),
+          empty: tr(
+            'Chưa có lớp cùng khối và môn với giáo trình này. Bạn vẫn có thể mở cửa sổ học sinh ngay bên dưới.',
+            'No classes match this grade and subject yet. You can still open the student window below.',
+            '暂无同年级同科目的班级，您仍可在下方直接打开学生窗口。',
+            '同じ学年・科目のクラスがまだありません。下からそのまま生徒画面を開けます。',
+            '같은 학년·과목의 학급이 아직 없습니다. 아래에서 학생 창을 바로 열 수 있습니다.'
+          ),
+          skip: tr(
+            'Không gắn lớp · Chỉ mở cửa sổ học sinh',
+            'Skip class · Open student window only',
+            '暂不关联班级 · 仅打开学生窗口',
+            'クラス未選択で生徒画面を開く',
+            '학급 연결 없이 학생 창만 열기'
+          ),
         }}
         onPick={(cid) => void handleAttachClassPickFromSlide(cid)}
-        onSkip={() => setAttachClassOpen(false)}
+        onSkip={handleSkipAttachClassBeforeStudent}
+        onDismiss={handleDismissAttachClassDialog}
       />
       {enterClass && (slides.length === 0 || lessonSlidesPending) ? (
         <div className="absolute inset-0 z-[80] flex items-center justify-center bg-slate-950 px-6 text-center">
@@ -9940,7 +10110,9 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                 window.location.origin
               )
             }
-            openStudentViewNow()
+            if (!promptClassBeforeStudentWindow()) {
+              launchStudentWindowAfterGate()
+            }
           }}
         />
       ) : null}
@@ -10019,13 +10191,6 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                           <FileText className="mr-2 h-3.5 w-3.5 text-violet-600" />
                           {tr('Xem bản chữ & Phiếu bài tập', 'View text & worksheets', '查看文字教案与练习', '本文・ワークシートを見る', '본문 및 활동지 보기')}
                         </a>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={openAttachClassFromSlide}
-                        className="text-xs font-medium"
-                      >
-                        <Users className="mr-2 h-3.5 w-3.5 text-emerald-600" />
-                        {tr('Gắn lớp dạy tiết này', 'Attach lesson to class', '将本课时关联到班级', 'この時間をクラスに割当', '이 차시를 학급에 연결')}
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -11234,7 +11399,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                   onClick={(e) => {
                     e.stopPropagation()
                     if (slides.length <= 0) return
-                    if (studentViewOpened) viewOpenedStudentView()
+                    if (studentSlideWindowIsLive(studentViewWindowRef.current)) viewOpenedStudentView()
                     else openStudentView()
                   }}
                   disabled={slides.length === 0}
@@ -12425,7 +12590,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
         ready={!phoneFollowerId && !narrowTeacherLayout && !!content && slides.length > 0}
         onOpenStudent={() => {
           if (slides.length <= 0) return
-          if (studentViewOpened) viewOpenedStudentView()
+          if (studentSlideWindowIsLive(studentViewWindowRef.current)) viewOpenedStudentView()
           else openStudentView()
         }}
         onProjectStudent={() => startStudentProjector()}

@@ -6,16 +6,8 @@ import { goToPreviousPage } from '@/components/navigation/browser-back-control'
 import { useSetCreationToolBackHandler } from '@/components/navigation/creation-tool-shell-back'
 import { Button } from '@/components/ui/button'
 import { ClassNameTag } from './class-name-tag'
-import { RosterImportButtons } from './roster-import-buttons'
-import { RosterEntryLink, RosterReissueButton } from './roster-entry-controls'
-import {
-  AnswerCardClassFileButtons,
-  AnswerCardExportError,
-  AnswerCardExportHint,
-  AnswerCardExportProvider,
-  AnswerCardSelectBox,
-  AnswerCardStudentButton,
-} from './answer-card-downloads'
+import { ClassRosterSection, type RosterLearningSummaryPayload } from './class-roster-section'
+import { buildRosterSubjectScores } from './class-roster-helpers'
 import type { AnswerCardStudent } from '@/lib/db/answer-card-pg'
 import type { AnswerCardExportItem } from '@/lib/lop/answer-card-export'
 import { Input } from '@/components/ui/input'
@@ -58,7 +50,6 @@ import {
   Link2,
   Loader2,
   BookOpen,
-  Pencil,
   PenLine,
   QrCode,
   ScrollText,
@@ -661,6 +652,7 @@ export default function LopDetailClient({
   webLocale,
   answerCards = [],
   learningOverviewSlot = null,
+  rosterLearningSummary = null,
   activeLiveGame = null,
   t,
 }: {
@@ -701,6 +693,7 @@ export default function LopDetailClient({
   webLocale: WebLocale
   answerCards?: AnswerCardStudent[]
   learningOverviewSlot?: React.ReactNode
+  rosterLearningSummary?: RosterLearningSummaryPayload | null
   activeLiveGame?: {
     id: string
     joinCode: string
@@ -791,9 +784,25 @@ export default function LopDetailClient({
     )
   }, [classSubjects, focusSubject])
   const backFromClassPage = useCallback(() => {
-    goToPreviousPage('/lop')
-  }, [])
-  useSetCreationToolBackHandler(pageMode === 'hub' || Boolean(focusSubject) ? backFromClassPage : null)
+    if (pageMode === 'exam-session') {
+      goToPreviousPage(
+        focusSubject
+          ? `/lop/${cls.id}/bai-thi?${subjectScopeSearch(focusSubject)}`
+          : `/lop/${cls.id}/bai-thi`
+      )
+      return
+    }
+    if (pageMode !== 'hub') {
+      goToPreviousPage(
+        focusSubject
+          ? `/lop/${cls.id}?${subjectScopeSearch(focusSubject)}`
+          : `/lop/${cls.id}`
+      )
+      return
+    }
+    goToPreviousPage(focusSubject ? `/lop/${cls.id}` : '/lop')
+  }, [cls.id, focusSubject, pageMode])
+  useSetCreationToolBackHandler(backFromClassPage)
   const { toast } = useToast()
   const sortedExamAttempts = useMemo(
     () =>
@@ -887,37 +896,20 @@ export default function LopDetailClient({
   }, [classSubjects, focusSubject, t.memberRoleTeacher, webLocale])
   const subjectScreenOpen =
     (pageMode !== 'hub' && Boolean(focusSubject)) || (pageMode === 'hub' && Boolean(openedClassSubject))
-  const rosterSubjectLines = useMemo(() => {
-    const subjects = focusSubject
-      ? classSubjects.filter(
-          (subject) =>
-            subject.subjectId === focusSubject.subjectId && subject.teacherId === focusSubject.teacherId
-        )
-      : classSubjects
-    const sessionById = new Map(examSessionsList.map((session) => [session.id, session]))
-    const byUser = new Map<string, { label: string; points: number | null }[]>()
-    for (const member of membersList) {
-      if (member.kind !== 'student') continue
-      byUser.set(
-        member.userId,
-        subjects.map((subject) => {
-          let score = 0
-          let max = 0
-          for (const attempt of examAttempts) {
-            if (attempt.userId !== member.userId || attempt.practiceHomework) continue
-            const session = sessionById.get(attempt.sessionId)
-            if (!session || session.practiceHomework) continue
-            if (session.subjectId !== subject.subjectId || session.teacherId !== subject.teacherId) continue
-            score += attempt.score
-            max += attempt.maxScore
-          }
-          const points = max > 0 ? Math.round((score / max) * 100) / 10 : null
-          return { label: classSubjectRowLabel(subject, webLocale), points }
-        })
-      )
-    }
-    return byUser
-  }, [classSubjects, examAttempts, examSessionsList, focusSubject, membersList, webLocale])
+  const rosterSubjectLines = useMemo(
+    () =>
+      buildRosterSubjectScores({
+        classSubjects,
+        members: membersList,
+        examSessions: examSessionsList,
+        examAttempts,
+        focusSubject,
+        isTeacher,
+        viewerUserId,
+        resolveLabel: (subject) => classSubjectRowLabel(subject, webLocale),
+      }),
+    [classSubjects, examAttempts, examSessionsList, focusSubject, isTeacher, membersList, viewerUserId, webLocale]
+  )
 
   const examGroups = useMemo(() => {
     const attemptsBySession = new Map<string, ExamAttempt[]>()
@@ -1457,7 +1449,7 @@ export default function LopDetailClient({
   return (
     <>
       <Toaster />
-      {subjectScreenOpen && (pageMode !== 'hub' || isTeacher) ? null : (
+      {pageMode === 'roster' || (subjectScreenOpen && (pageMode !== 'hub' || isTeacher)) ? null : (
       <header className={cn(pageMode === 'hub' ? 'mb-5' : 'mb-8')}>
         <div className={cn(pageHero, pageMode === 'hub' && 'p-3 sm:p-4')}>
           {subjectScreenOpen ? null : (
@@ -2000,7 +1992,7 @@ export default function LopDetailClient({
       </header>
       )}
 
-      {showClassHomeLink ? (
+      {showClassHomeLink && pageMode !== 'roster' ? (
         <div className="mb-6 flex flex-wrap items-center gap-2">
           <Button
             type="button"
@@ -2655,138 +2647,40 @@ export default function LopDetailClient({
       ) : null}
 
       {pageMode === 'roster' ? (
-      <AnswerCardExportProvider className={cls.name} schoolName={cls.schoolName} joinCode={cls.join_code} t={t}>
-      <section className="mb-8" aria-labelledby="class-roster-heading">
-        <div className={pageSectionCard}>
-          <div className={cn(pageSectionHead, 'items-start')}>
-            <Users className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden />
-            <div className="min-w-0 flex-1 space-y-2">
-              <h2 id="class-roster-heading" className={pageSectionTitle}>
-                {t.students}
-              </h2>
-              {focusedSubjectLine ? (
-                <p className="text-sm text-muted-foreground">{focusedSubjectLine}</p>
-              ) : (
-                <p className="text-sm text-muted-foreground">{t.classRosterOverviewLead}</p>
-              )}
-              {isTeacher && studentEntryPath ? <RosterEntryLink path={studentEntryPath} t={t} /> : null}
-              {isTeacher ? <RosterImportButtons classId={cls.id} t={t} /> : null}
-              {isTeacher && answerCards.length > 0 ? (
-                <>
-                  <AnswerCardExportHint />
-                  <AnswerCardClassFileButtons cards={printableCards} />
-                </>
-              ) : null}
-              {!isTeacher && answerCards.length > 0 ? (
-                <p className="text-sm text-muted-foreground">{t.answerCardsStudentOwnHint}</p>
-              ) : null}
-              <AnswerCardExportError />
-            </div>
-          </div>
-          <div className="bg-muted/10 p-3 sm:p-4">
-        {membersList.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t.noStudents}</p>
-        ) : (
-          <ul className="divide-y divide-border/80 overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm">
-            {membersList.map((m) => {
-              const answerCard = answerCardByUser.get(m.userId)
-              const printed = printableByUser.get(m.userId)
-              return (
-              <li key={m.userId} className="px-4 py-2 text-sm">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                    {isTeacher && answerCard ? <AnswerCardSelectBox token={answerCard.token} name={m.name} /> : null}
-                    <span className="font-medium">{m.name}</span>
-                    {m.kind === 'student' && (rosterSubjectLines.get(m.userId)?.length ?? 0) > 0 ? (
-                      <span className="basis-full text-xs text-muted-foreground">
-                        {(rosterSubjectLines.get(m.userId) ?? []).map((line) => (
-                          <span key={line.label} className="mr-3 inline-block">
-                            {line.label}
-                            {' — '}
-                            {line.points == null ? t.classRosterNoSubjectScore : `${line.points}/10`}
-                          </span>
-                        ))}
-                      </span>
-                    ) : null}
-                    {(isTeacher || m.userId === viewerUserId) && m.studentCode ? (
-                      <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">
-                        {t.studentIdentityCodeLabel} {m.studentCode}
-                      </span>
-                    ) : null}
-                    {(isTeacher || m.userId === viewerUserId) && m.loginCode ? (
-                      <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">
-                        {t.entryLoginCodeOnCard.replace('{code}', m.loginCode)}
-                      </span>
-                    ) : null}
-                    {m.accountLinked === false ? (
-                      <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
-                        {t.rosterNotJoined}
-                      </span>
-                    ) : null}
-                    {m.birthDate ? (
-                      <span className="text-[11px] text-muted-foreground">
-                        {t.memberBirthDateLabel}: {formatBirthDisplay(m.birthDate)}
-                      </span>
-                    ) : null}
-                    <span
-                      className={cn(
-                        'text-[11px] px-2 py-0.5 rounded-full font-medium',
-                        m.kind === 'teacher_member'
-                          ? 'bg-primary/12 text-primary'
-                          : 'bg-sky-500/12 text-sky-800 dark:text-sky-200'
-                      )}
-                    >
-                      {m.kind === 'teacher_member' ? t.memberRoleTeacher : t.memberRoleStudent}
-                    </span>
-                    {cls.schoolName && (
-                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-                        {cls.schoolName}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-                    {isTeacher &&
-                    m.kind === 'student' &&
-                    !m.userId.startsWith('exam-attempt:') &&
-                    !m.userId.startsWith('roster:') ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-8 shrink-0"
-                        onClick={() => setEditMemberTarget(m)}
-                      >
-                        <Pencil className="mr-1 h-3.5 w-3.5" aria-hidden />
-                        {t.teacherEditStudentNameButton}
-                      </Button>
-                    ) : null}
-                    {printed ? <AnswerCardStudentButton card={printed} /> : null}
-                    {isTeacher && m.studentCode && m.kind === 'student' && !m.userId.startsWith('roster:') ? (
-                      <RosterReissueButton classId={cls.id} studentCode={m.studentCode} name={m.name} t={t} />
-                    ) : null}
-                    {!isTeacher && m.userId === viewerUserId && m.kind === 'student' ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-8 shrink-0"
-                        onClick={() => setLeaveClassOpen(true)}
-                      >
-                        <UserMinus className="mr-1 h-3.5 w-3.5" aria-hidden />
-                        {t.leaveClassButton}
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-              </li>
-              )
-            })}
-          </ul>
-        )}
-          </div>
-        </div>
-      </section>
-      </AnswerCardExportProvider>
+        <ClassRosterSection
+          cls={{
+            id: cls.id,
+            name: savedClassName,
+            join_code: cls.join_code,
+            gradeLevelId: cls.gradeLevelId,
+            schoolName: cls.schoolName,
+          }}
+          webLocale={webLocale}
+          isTeacher={isTeacher}
+          viewerUserId={viewerUserId}
+          focusedSubjectLine={focusedSubjectLine}
+          studentEntryPath={studentEntryPath}
+          members={membersList}
+          rosterSubjectLines={rosterSubjectLines}
+          answerCards={answerCards}
+          answerCardByUser={answerCardByUser}
+          printableByUser={printableByUser}
+          printableCards={printableCards}
+          rosterLearningSummary={rosterLearningSummary}
+          onBack={() =>
+            goToPreviousPage(
+              focusSubject
+                ? `/lop/${cls.id}?${subjectScopeSearch(focusSubject)}`
+                : `/lop/${cls.id}`
+            )
+          }
+          backLabel={focusSubject ? t.classSubjectBack : t.classPageBackToClass}
+          onCopyJoinCode={copyCode}
+          onOpenJoinQr={() => setJoinQrOpen(true)}
+          onEditMember={(m) => setEditMemberTarget(m)}
+          onLeaveClass={() => setLeaveClassOpen(true)}
+          t={t}
+        />
       ) : null}
 
       {pageMode === 'gradebook' && isTeacher ? (

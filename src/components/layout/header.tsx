@@ -13,6 +13,7 @@ import { LocaleSwitcher } from './locale-switcher'
 import { LayoutGrid } from 'lucide-react'
 import { NotificationBell } from './notification-bell'
 import { LoginNavButton } from './login-nav-button'
+import { CurriculumDetachedWindowBridge } from './curriculum-detached-window-bridge'
 import { getServerDictionary, getCurrentWebLocale } from '@/lib/i18n/server'
 import { getDictionary, type Dictionary } from '@/lib/i18n/dictionaries'
 import { getProfileRoleWithFallback, readUserDashboardFromPg } from '@/lib/db/read-user-dashboard-pg'
@@ -95,6 +96,7 @@ export async function Header() {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            {user && !isGuestTrialUser ? <CurriculumDetachedWindowBridge /> : null}
             <span id="nanoai-is-admin" data-admin={isAdmin ? '1' : '0'} hidden />
             {user ? (
               <>

@@ -1202,14 +1202,6 @@ export default function TaoBaiThiClientPage({
       toast({ title: tx.subject, description: dict.classes.enterClassSubjectRequired, variant: 'destructive' })
       return
     }
-    if (!selectedClassId) {
-      toast({
-        title: tx.missingClass,
-        description: tx.selectClassBeforeExam,
-        variant: 'destructive',
-      })
-      return
-    }
     if (selectedQuizQuestionIds.size === 0) {
       toast({
         title: tx.noQuizSelected,
@@ -1321,10 +1313,21 @@ export default function TaoBaiThiClientPage({
           const target = createdExamResultRef.current ?? createdExamListRef.current
           target?.scrollIntoView({ behavior: 'smooth', block: 'start' })
         }, 80)
+        const extraClasses = Array.isArray(data?.autoAttachedClasses)
+          ? (data.autoAttachedClasses as Array<{ className?: string }>)
+              .map((c) => String(c?.className ?? '').trim())
+              .filter(Boolean)
+          : []
+        const allAttachedNames = [String(data?.className ?? '').trim(), ...extraClasses].filter(Boolean)
         toast({
           title: isHomework ? tx.homeworkCreateSuccess : tx.examCreateSuccess,
-          description: isHomework ? tx.homeworkCreateSuccessDesc : tx.examCreateSuccessDesc,
-          duration: 3000,
+          description:
+            allAttachedNames.length > 1
+              ? `Đã lưu kho dùng chung & tự động gắn cho ${allAttachedNames.length} lớp cùng môn/khối: ${allAttachedNames.join(', ')}.`
+              : allAttachedNames.length === 1
+                ? `${isHomework ? tx.homeworkCreateSuccessDesc : tx.examCreateSuccessDesc} (Lớp ${allAttachedNames[0]} · Đã lưu cache chung)`
+                : 'Đã lưu vào kho cache theo môn & khối — sẽ tự động gắn ngay khi bạn tạo lớp cùng môn/khối.',
+          duration: 4000,
         })
       }
     } catch (e) {
@@ -1854,12 +1857,13 @@ export default function TaoBaiThiClientPage({
                 )}
               </div>
 
-              {selectedCurriculumTopics.length > 0 ? (
+              {subjectId.trim() && gradeLevelId.trim() ? (
                 <ExamPresetPanel
                   subjectId={subjectId}
                   gradeLevelId={gradeLevelId}
                   durationMinutes={selectedExamTypeDuration}
                   topics={selectedCurriculumTopics}
+                  practiceHomework={isHomework}
                   busy={presetBusy}
                   tx={tx}
                   onUse={(id, openReview) => void applyPresetExam(id, openReview)}

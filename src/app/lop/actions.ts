@@ -37,7 +37,7 @@ import { getServerDictionary } from '@/lib/i18n/server'
 import { isValidStudentDobIso } from '@/lib/student-dob'
 import { parseBillingDay, parseDueDays, parseTuitionAmount, readTutoringTuitionFields } from '@/lib/lop/class-tuition'
 import { resolveStoredTeachingSubject } from '@/lib/lop/normalize-teaching-subject'
-import { syncTeacherSubjectCurriculaIntoClass } from '@/lib/db/class-teacher-curricula-pg'
+import { syncAllClassSubjectResourcesPg } from '@/lib/db/subject-grade-auto-sync-pg'
 import { isSelectableGradeLevelId } from '@/app/tao-giao-trinh/lib/curriculum-subjects'
 import {
   beginTutoringTrial,
@@ -234,9 +234,9 @@ async function attachSubjectCurricula(input: {
 }) {
   try {
     await fillClassGradeLevelIfEmptyPg(input.classId, input.gradeLevelId)
-    await syncTeacherSubjectCurriculaIntoClass(input)
+    await syncAllClassSubjectResourcesPg(input)
   } catch (error) {
-    console.error('[createClass] sync curricula', error)
+    console.error('[createClass] sync class subject resources', error)
   }
 }
 

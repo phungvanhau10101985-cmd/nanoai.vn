@@ -28,15 +28,14 @@ import {
 import { ClassTodoCard } from '@/components/lop/class-todo-card'
 import {
   ClassAllSubjectsLearningSummaryCard,
-  RosterAllSubjectsLearningCard,
   StudentClassReviewBannerCard,
   TeacherClassMasteryOverviewCard,
   type AllSubjectsSummaryRow,
-  type RosterStudentLearningRow,
   type StudentOverviewLessonItem,
   type TeacherOverviewLessonItem,
 } from '@/components/lop/class-learning-overview-card'
 import { ClassTuitionPanel } from './class-tuition-panel'
+import type { RosterLearningSummaryPayload } from './class-roster-section'
 import LopDetailClient from './lop-detail-client'
 import { AnswerCardSchemaError, ensureClassAnswerCardsPg, type AnswerCardStudent } from '@/lib/db/answer-card-pg'
 
@@ -290,6 +289,7 @@ export async function LopClassDetailView({
   }
 
   let summaryCardNode: ReactNode = null
+  let rosterLearningSummary: RosterLearningSummaryPayload | null = null
 
   if (pageMode === 'hub' && focusSubject) {
     const matchedSubj = classSubjects.find(
@@ -434,18 +434,17 @@ export async function LopClassDetailView({
         />
       )
     }
-  } else if (pageMode === 'roster' && !focusSubject && isTeacher) {
+  } else if (pageMode === 'roster' && isTeacher) {
     const agg = await fetchClassAllSubjectsLearningAggregatePg({
       classId: cls.id,
       studentUserIds: classStudents.map((s) => s.userId),
       totalStudents: classStudents.length,
     })
     if (agg.totalTaughtLessons > 0) {
-      const rosterRows: RosterStudentLearningRow[] = classStudents.map((stu) => {
+      const byStudent: RosterLearningSummaryPayload['byStudent'] = {}
+      for (const stu of classStudents) {
         const st = agg.byStudent[stu.userId]
-        return {
-          userId: stu.userId,
-          name: stu.name,
+        byStudent[stu.userId] = {
           completedLessons: st?.completedLessons ?? 0,
           totalTaughtLessons: agg.totalTaughtLessons,
           masteredLessons: st?.masteredLessons ?? 0,
@@ -454,13 +453,11 @@ export async function LopClassDetailView({
           totalStars: st?.totalStars ?? 0,
           avgFirstTryAccuracy: st?.avgFirstTryAccuracy ?? null,
         }
-      })
-      summaryCardNode = (
-        <RosterAllSubjectsLearningCard
-          rows={rosterRows}
-          totalTaughtLessons={agg.totalTaughtLessons}
-        />
-      )
+      }
+      rosterLearningSummary = {
+        totalTaughtLessons: agg.totalTaughtLessons,
+        byStudent,
+      }
     }
   }
 
@@ -476,7 +473,13 @@ export async function LopClassDetailView({
   return (
     <div className="app-shell min-h-screen">
       <CreationToolPageShell currentHref={currentHref}>
-        <div className="mx-auto w-full max-w-2xl pb-8 lg:max-w-3xl lg:pb-10">
+        <div
+          className={
+            pageMode === 'roster' || pageMode === 'gradebook'
+              ? 'mx-auto w-full max-w-5xl pb-8 lg:pb-10'
+              : 'mx-auto w-full max-w-2xl pb-8 lg:max-w-3xl lg:pb-10'
+          }
+        >
           {pageMode === 'hub' && isTeacher && !focusSubject ? (
             <div className="mb-3 flex items-center gap-2">
               <BrowserBackTextButton
@@ -520,6 +523,7 @@ export async function LopClassDetailView({
             tuition={tuition}
             answerCards={answerCards}
             learningOverviewSlot={learningOverviewSlot}
+            rosterLearningSummary={rosterLearningSummary}
             activeLiveGame={activeLiveGame}
             t={t.classes}
           />

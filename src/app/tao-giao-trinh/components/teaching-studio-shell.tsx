@@ -1,14 +1,19 @@
 'use client'
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import {
+  BellRing,
+  BookOpenCheck,
   Check,
   ChevronDown,
   ClipboardList,
+  ExternalLink,
   FileText,
   FolderOpen,
+  Gamepad2,
+  GraduationCap,
   Home,
   LayoutGrid,
   Loader2,
@@ -16,6 +21,8 @@ import {
   NotebookPen,
   Plus,
   Sparkles,
+  Table2,
+  UserPlus,
   Users,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -24,17 +31,25 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { equivalentSubjectIds } from '@/lib/lop/class-subject'
-import { attachLessonToClass } from '@/app/lop/class-lesson-actions'
 import type {
   StudioBootstrapPayload,
   StudioClassOption,
   StudioCurriculumOption,
 } from '@/lib/db/teaching-studio-pg'
-import { studioCurriculumMatchesClass } from '../lib/studio-context-helpers'
+import {
+  studioCurriculumMatchesClass,
+  type StudioHubAction,
+} from '../lib/studio-context-helpers'
+import {
+  isDesktopForDetachedStudio,
+  isRunningInDetachedStudioWindow,
+  openDetachedTeachingStudioWindow,
+} from '@/lib/tao-giao-trinh/teacher-slide-window'
 import { refreshTeacherStudioBootstrapAction } from '../studio-actions'
 import {
   StudioContextPicker,
@@ -63,10 +78,23 @@ const LAST_OPENED_CURRICULUM_KEY = 'tao-giao-trinh-last-curriculum-id'
 const STUDIO_LAST_CLASS_KEY = 'nanoai-studio-selected-class-key:v1'
 
 type OverlayState = {
-  kind: 'create' | 'library' | 'worksheet' | 'game' | 'review' | 'classes' | 'exam' | 'homework'
+  kind:
+    | 'create'
+    | 'create-class'
+    | 'library'
+    | 'worksheet'
+    | 'game'
+    | 'review'
+    | 'classes'
+    | 'class-students'
+    | 'class-subject'
+    | 'exam'
+    | 'homework'
+    | 'grades'
   title: string
   subtitle?: string
   url: string
+  refreshOnClose?: boolean
 }
 
 export type TeachingStudioInitialQuery = {
@@ -98,6 +126,7 @@ export function TeachingStudioShell({
 }) {
   const { toast } = useToast()
 
+  const [teacherId] = useState<string>(initialBootstrap.teacherId)
   const [classes, setClasses] = useState<StudioClassOption[]>(initialBootstrap.classes)
   const [curricula, setCurricula] = useState<StudioCurriculumOption[]>(initialBootstrap.curricula)
   const [sampleCurriculum] = useState<StudioCurriculumOption | null>(
@@ -142,6 +171,10 @@ export function TeachingStudioShell({
     const n = Number(initialQuery.lesson ?? 1)
     return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1
   })
+  const [lessonSwitchNonce, setLessonSwitchNonce] = useState(0)
+  const [switchingLessonNo, setSwitchingLessonNo] = useState<number | null>(null)
+  const [lessonMenuOpen, setLessonMenuOpen] = useState(false)
+  const lessonMenuRef = useRef<HTMLDivElement>(null)
 
   const [activeMetaOverride, setActiveMetaOverride] = useState<{
     curriculumId: string
@@ -152,8 +185,10 @@ export function TeachingStudioShell({
   } | null>(null)
 
   const [pickerOpen, setPickerOpen] = useState(false)
-  const [attachingClass, setAttachingClass] = useState(false)
-  const [attachedKeys, setAttachedKeys] = useState<Record<string, boolean>>({})
+  const [canShowDetachButton, setCanShowDetachButton] = useState(false)
+  const [handedOffToDetachedWindow, setHandedOffToDetachedWindow] = useState(false)
+  const detachedWinRef = useRef<Window | null>(null)
+  const autoDetachTriedRef = useRef(false)
 
   const [overlay, setOverlay] = useState<OverlayState | null>(() => {
     const tab = (initialQuery.tab || '').trim()
@@ -163,6 +198,7 @@ export function TeachingStudioShell({
         title: 'Kho giáo trình của tôi',
         subtitle: 'Chọn giáo trình để mở thẳng Slide trình chiếu hoặc quản lý giáo trình cũ',
         url: buildOverlayUrl('/giao-trinh', { tab: 'library' }),
+        refreshOnClose: true,
       }
     }
     const wantsCreateFromClass =
@@ -180,6 +216,7 @@ export function TeachingStudioShell({
           subject: initialQuery.subject,
           grade: initialQuery.grade,
         }),
+        refreshOnClose: true,
       }
     }
     return null
@@ -193,6 +230,46 @@ export function TeachingStudioShell({
       delete document.documentElement.dataset.teachingStudio
     }
   }, [])
+
+  // Trên máy tính Desktop: khi mở trực tiếp /giao-trinh trong tab thường -> tự thử bung thành cửa sổ độc lập kéo tự do.
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    if (window.self !== window.top) return
+    if (!isDesktopForDetachedStudio()) return
+    if (isRunningInDetachedStudioWindow()) return
+    setCanShowDetachButton(true)
+    if (autoDetachTriedRef.current) return
+    autoDetachTriedRef.current = true
+    const currentUrl = `${window.location.pathname}${window.location.search}`
+    const guardKey = `nanoai-studio-auto-detach:${currentUrl}`
+    try {
+      if (window.sessionStorage.getItem(guardKey) === '1') return
+      window.sessionStorage.setItem(guardKey, '1')
+    } catch {
+      /* ignore */
+    }
+    const win = openDetachedTeachingStudioWindow(currentUrl)
+    if (win && !win.closed) {
+      detachedWinRef.current = win
+      setHandedOffToDetachedWindow(true)
+    }
+  }, [])
+
+  const handleManualDetachWindow = useCallback(() => {
+    if (typeof window === 'undefined') return
+    const currentUrl = `${window.location.pathname}${window.location.search}`
+    const win = openDetachedTeachingStudioWindow(currentUrl)
+    if (win && !win.closed) {
+      detachedWinRef.current = win
+      setHandedOffToDetachedWindow(true)
+    } else {
+      toast({
+        title: 'Trình duyệt đang chặn cửa sổ bật lên (Pop-up)',
+        description: 'Hãy bấm biểu tượng cho phép Pop-up trên thanh địa chỉ rồi bấm lại "Tách cửa sổ".',
+        variant: 'destructive',
+      })
+    }
+  }, [toast])
 
   // Khôi phục lớp / giáo trình mở gần nhất từ localStorage nếu URL không chỉ định
   useEffect(() => {
@@ -283,6 +360,9 @@ export function TeachingStudioShell({
       nextParams.set('classId', selectedClass.classId)
       if (selectedClass.subjectId) nextParams.set('subject', selectedClass.subjectId)
     }
+    if (isRunningInDetachedStudioWindow()) {
+      nextParams.set('detached', '1')
+    }
     window.history.replaceState(null, '', `/giao-trinh?${nextParams.toString()}`)
     try {
       window.localStorage.setItem(LAST_OPENED_CURRICULUM_KEY, activeCurriculumId)
@@ -307,36 +387,245 @@ export function TeachingStudioShell({
       persistSelectedClass(selection.classOption)
       setActiveCurriculumId(selection.curriculum.id)
       setActiveLessonNo(selection.lessonNo)
+      setLessonSwitchNonce((prev) => prev + 1)
     },
     [persistSelectedClass]
   )
 
-  const openCreateOverlay = useCallback(
-    (overrideClass?: StudioClassOption | null) => {
-      const cls = overrideClass === undefined ? selectedClass : overrideClass
-      setOverlay({
-        kind: 'create',
-        title: 'Tạo giáo trình mới bằng AI',
-        subtitle: 'Tạo xong hệ thống sẽ tự đóng cửa sổ này và mở thẳng Slide Tiết 1',
-        url: buildOverlayUrl('/giao-trinh', {
-          tab: 'create',
-          classId: cls?.classId,
-          subject: cls?.subjectId,
-          grade: cls?.gradeLevelId,
-        }),
-      })
-    },
-    [selectedClass]
-  )
-
-  const openLibraryOverlay = useCallback(() => {
-    setOverlay({
-      kind: 'library',
-      title: 'Kho giáo trình của tôi',
-      subtitle: 'Chọn một giáo trình để mở thẳng Slide hoặc chỉnh sửa / xóa giáo trình',
-      url: buildOverlayUrl('/giao-trinh', { tab: 'library' }),
-    })
+  const handleSelectQuickLesson = useCallback((lessonNo: number) => {
+    setLessonMenuOpen(false)
+    setActiveLessonNo(lessonNo)
+    setLessonSwitchNonce((prev) => prev + 1)
   }, [])
+
+  useEffect(() => {
+    if (!lessonMenuOpen) return
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null
+      if (lessonMenuRef.current && target && lessonMenuRef.current.contains(target)) return
+      setLessonMenuOpen(false)
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLessonMenuOpen(false)
+    }
+    document.addEventListener('mousedown', onPointerDown, true)
+    document.addEventListener('touchstart', onPointerDown, true)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown, true)
+      document.removeEventListener('touchstart', onPointerDown, true)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [lessonMenuOpen])
+
+  const refreshBootstrapSilently = useCallback(async () => {
+    try {
+      const refreshed = await refreshTeacherStudioBootstrapAction()
+      if (refreshed) {
+        setClasses(refreshed.classes)
+        setCurricula(refreshed.curricula)
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [])
+
+  const handleCloseOverlay = useCallback(() => {
+    const shouldRefresh = Boolean(overlay?.refreshOnClose)
+    setOverlay(null)
+    if (shouldRefresh) {
+      void refreshBootstrapSilently()
+    }
+  }, [overlay?.refreshOnClose, refreshBootstrapSilently])
+
+  /** Bộ điều phối tập trung mọi thao tác Tạo mới & Quản lý lớp/môn mở dạng lớp phủ trên nền Slide. */
+  const handleStudioHubAction = useCallback(
+    (action: StudioHubAction) => {
+      const tid = teacherId || undefined
+      switch (action.kind) {
+        case 'create-class':
+          setOverlay({
+            kind: 'create-class',
+            title: 'Tạo lớp học mới',
+            subtitle: 'Tạo lớp, chọn khối, thêm môn dạy và nhận mã mời học sinh',
+            url: buildOverlayUrl('/lop/tao', {}),
+            refreshOnClose: true,
+          })
+          return
+        case 'classes-list':
+          setOverlay({
+            kind: 'classes',
+            title: 'Tất cả lớp học của tôi',
+            subtitle: 'Quản lý danh sách lớp, tạo lớp mới và xem tổng kết học lực',
+            url: buildOverlayUrl('/lop', {}),
+            refreshOnClose: true,
+          })
+          return
+        case 'library':
+          setOverlay({
+            kind: 'library',
+            title: 'Kho giáo trình của tôi',
+            subtitle: 'Chọn một giáo trình để mở thẳng Slide hoặc chỉnh sửa / xóa giáo trình',
+            url: buildOverlayUrl('/giao-trinh', { tab: 'library' }),
+            refreshOnClose: true,
+          })
+          return
+        case 'create-curriculum': {
+          const cls = action.classOption === undefined ? selectedClass : action.classOption
+          setOverlay({
+            kind: 'create',
+            title: 'Tạo giáo trình mới bằng AI',
+            subtitle: 'Tạo xong hệ thống sẽ tự đóng cửa sổ này và mở thẳng Slide Tiết 1',
+            url: buildOverlayUrl('/giao-trinh', {
+              tab: 'create',
+              classId: cls?.classId,
+              subject: cls?.subjectId,
+              grade: cls?.gradeLevelId,
+            }),
+            refreshOnClose: true,
+          })
+          return
+        }
+        case 'create-exam': {
+          const cls = action.classOption === undefined ? selectedClass : action.classOption
+          setOverlay({
+            kind: 'exam',
+            title: cls ? `Tạo bài thi · ${cls.className} (${cls.subjectLabel})` : 'Tạo bài thi trực tuyến',
+            subtitle: 'Tạo đề trắc nghiệm & tự luận có mã QR và chấm điểm AI',
+            url: buildOverlayUrl('/tao-bai-thi', {
+              classId: cls?.classId,
+              subject: cls?.subjectId,
+              grade: cls?.gradeLevelId,
+            }),
+          })
+          return
+        }
+        case 'create-homework': {
+          const cls = action.classOption === undefined ? selectedClass : action.classOption
+          setOverlay({
+            kind: 'homework',
+            title: cls ? `Tạo bài tập về nhà · ${cls.className}` : 'Tạo bài tập về nhà',
+            subtitle: 'Giao bài tập về nhà qua link hoặc mã lớp cho học sinh',
+            url: buildOverlayUrl('/tao-bai-tap-ve-nha', {
+              classId: cls?.classId,
+              subject: cls?.subjectId,
+              grade: cls?.gradeLevelId,
+            }),
+          })
+          return
+        }
+        case 'class-overview':
+          setOverlay({
+            kind: 'classes',
+            title: `Tổng quan lớp ${action.className}`,
+            subtitle: 'Sĩ số, mã tham gia lớp, tổng kết học lực tất cả các môn và danh sách môn',
+            url: buildOverlayUrl(`/lop/${encodeURIComponent(action.classId)}`, {}),
+            refreshOnClose: true,
+          })
+          return
+        case 'class-students':
+          setOverlay({
+            kind: 'class-students',
+            title: `Học sinh & Thêm HS · Lớp ${action.className}`,
+            subtitle: 'Xem sĩ số, thêm học sinh mới, chia sẻ mã/QR tham gia lớp',
+            url: buildOverlayUrl(`/lop/${encodeURIComponent(action.classId)}/hoc-sinh`, {
+              subject: action.subjectId,
+              teacher: action.subjectId ? tid : undefined,
+            }),
+            refreshOnClose: true,
+          })
+          return
+        case 'class-subject-hub': {
+          const cls = action.classOption
+          persistSelectedClass(cls)
+          setOverlay({
+            kind: 'class-subject',
+            title: `Việc cần làm & Môn ${cls.subjectLabel} · ${cls.className}`,
+            subtitle: 'Việc cần làm, học lực ôn tập từng bài và đầy đủ mục quản lý của môn',
+            url: buildOverlayUrl(`/lop/${encodeURIComponent(cls.classId)}`, {
+              subject: cls.subjectId,
+              teacher: tid,
+            }),
+            refreshOnClose: true,
+          })
+          return
+        }
+        case 'class-review': {
+          const cls = action.classOption
+          persistSelectedClass(cls)
+          setOverlay({
+            kind: 'review',
+            title: `Ôn bài & Báo cáo · ${cls.className} (${cls.subjectLabel})`,
+            subtitle: 'Duyệt bài ôn tập tương tác, xem học sinh nào nắm vững / chưa vững',
+            url: buildOverlayUrl(`/lop/${encodeURIComponent(cls.classId)}/on-bai`, {
+              subject: cls.subjectId,
+              teacher: tid,
+            }),
+          })
+          return
+        }
+        case 'class-exams': {
+          const cls = action.classOption
+          persistSelectedClass(cls)
+          setOverlay({
+            kind: 'exam',
+            title: `Đề thi trong lớp · ${cls.className} (${cls.subjectLabel})`,
+            subtitle: 'Danh sách đề thi đã giao, QR, chấm tự luận & chấm AI hàng loạt',
+            url: buildOverlayUrl(`/lop/${encodeURIComponent(cls.classId)}/bai-thi`, {
+              subject: cls.subjectId,
+              teacher: tid,
+            }),
+          })
+          return
+        }
+        case 'class-homework': {
+          const cls = action.classOption
+          persistSelectedClass(cls)
+          setOverlay({
+            kind: 'homework',
+            title: `Bài tập về nhà · ${cls.className} (${cls.subjectLabel})`,
+            subtitle: 'Các phiên bài tập về nhà đã giao cho lớp này',
+            url: buildOverlayUrl(`/lop/${encodeURIComponent(cls.classId)}/phieu-bai-tap`, {
+              subject: cls.subjectId,
+              teacher: tid,
+            }),
+          })
+          return
+        }
+        case 'class-games': {
+          const cls = action.classOption
+          persistSelectedClass(cls)
+          setOverlay({
+            kind: 'game',
+            title: `Trò chơi trên lớp · ${cls.className} (${cls.subjectLabel})`,
+            subtitle: 'Đua nhanh, Rung chuông vàng, Đấu đội theo đúng giáo trình lớp',
+            url: buildOverlayUrl(`/lop/${encodeURIComponent(cls.classId)}/tro-choi`, {
+              subject: cls.subjectId,
+              teacher: tid,
+              curriculum: activeCurriculumId && !isSampleMode ? activeCurriculumId : undefined,
+              lesson: activeCurriculumId && !isSampleMode ? String(activeLessonNo) : undefined,
+            }),
+          })
+          return
+        }
+        case 'class-grades': {
+          const cls = action.classOption
+          persistSelectedClass(cls)
+          setOverlay({
+            kind: 'grades',
+            title: `Sổ điểm học sinh · ${cls.className} (${cls.subjectLabel})`,
+            subtitle: 'Bảng điểm tổng hợp phiếu bài tập + đề thi và xuất Excel',
+            url: buildOverlayUrl(`/lop/${encodeURIComponent(cls.classId)}/diem`, {
+              subject: cls.subjectId,
+              teacher: tid,
+            }),
+          })
+          return
+        }
+      }
+    },
+    [teacherId, selectedClass, persistSelectedClass, activeCurriculumId, activeLessonNo, isSampleMode]
+  )
 
   const openWorksheetOverlay = useCallback(() => {
     if (!activeCurriculumId || isSampleMode) {
@@ -344,7 +633,7 @@ export function TeachingStudioShell({
         title: 'Hãy tạo giáo trình của riêng bạn trước',
         description: 'Bạn đang xem giáo trình mẫu. Tạo giáo trình riêng để xem bản chữ & xuất phiếu bài tập.',
       })
-      openCreateOverlay()
+      handleStudioHubAction({ kind: 'create-curriculum' })
       return
     }
     setOverlay({
@@ -357,7 +646,7 @@ export function TeachingStudioShell({
         subject: selectedClass?.subjectId,
       }),
     })
-  }, [activeCurriculumId, activeCurriculum?.topic, isSampleMode, selectedClass, toast, openCreateOverlay])
+  }, [activeCurriculumId, activeCurriculum?.topic, isSampleMode, selectedClass, toast, handleStudioHubAction])
 
   const openGameOverlay = useCallback(() => {
     if (!activeCurriculumId || isSampleMode) {
@@ -365,20 +654,11 @@ export function TeachingStudioShell({
         title: 'Hãy tạo giáo trình của riêng bạn trước',
         description: 'Tạo giáo trình riêng để tự động tạo câu hỏi và tổ chức trò chơi trực tiếp trên lớp.',
       })
-      openCreateOverlay()
+      handleStudioHubAction({ kind: 'create-curriculum' })
       return
     }
     if (selectedClass && selectedClass.subjectId) {
-      setOverlay({
-        kind: 'game',
-        title: `Trò chơi trên lớp · ${selectedClass.className}`,
-        subtitle: `Tiết ${activeLessonNo} — ${activeCurriculum?.topic ?? ''}`,
-        url: buildOverlayUrl(`/lop/${encodeURIComponent(selectedClass.classId)}/tro-choi`, {
-          subject: selectedClass.subjectId,
-          curriculum: activeCurriculumId,
-          lesson: String(activeLessonNo),
-        }),
-      })
+      handleStudioHubAction({ kind: 'class-games', classOption: selectedClass })
       return
     }
     setOverlay({
@@ -390,7 +670,7 @@ export function TeachingStudioShell({
         lesson: String(activeLessonNo),
       }),
     })
-  }, [activeCurriculumId, activeCurriculum?.topic, activeLessonNo, isSampleMode, selectedClass, toast, openCreateOverlay])
+  }, [activeCurriculumId, activeCurriculum?.topic, activeLessonNo, isSampleMode, selectedClass, toast, handleStudioHubAction])
 
   const openReviewOverlay = useCallback(() => {
     if (!activeCurriculumId || isSampleMode) {
@@ -398,7 +678,7 @@ export function TeachingStudioShell({
         title: 'Hãy tạo giáo trình của riêng bạn trước',
         description: 'Tạo giáo trình riêng để duyệt bài ôn tập tương tác và theo dõi học lực từng học sinh.',
       })
-      openCreateOverlay()
+      handleStudioHubAction({ kind: 'create-curriculum' })
       return
     }
     setOverlay({
@@ -410,93 +690,31 @@ export function TeachingStudioShell({
         lesson: String(activeLessonNo),
         classId: selectedClass?.classId,
         subject: selectedClass?.subjectId,
+        teacher: teacherId || undefined,
       }),
     })
-  }, [activeCurriculumId, activeCurriculum?.topic, activeLessonNo, isSampleMode, selectedClass, toast, openCreateOverlay])
+  }, [activeCurriculumId, activeCurriculum?.topic, activeLessonNo, isSampleMode, selectedClass, teacherId, toast, handleStudioHubAction])
 
-  const openClassesOverlay = useCallback(() => {
-    if (selectedClass) {
-      setOverlay({
-        kind: 'classes',
-        title: `Lớp ${selectedClass.className} · ${selectedClass.subjectLabel}`,
-        subtitle: 'Quản lý sĩ số, báo cáo học lực, việc cần làm, điểm số học sinh',
-        url: buildOverlayUrl(`/lop/${encodeURIComponent(selectedClass.classId)}`, {
-          subject: selectedClass.subjectId,
-        }),
-      })
-      return
-    }
-    setOverlay({
-      kind: 'classes',
-      title: 'Lớp học của tôi',
-      subtitle: 'Tạo lớp, quản lý học sinh và xem tổng kết học lực',
-      url: buildOverlayUrl('/lop', {}),
-    })
-  }, [selectedClass])
-
-  const openExamOverlay = useCallback(() => {
-    setOverlay({
-      kind: 'exam',
-      title: 'Tạo bài thi trực tuyến',
-      subtitle: selectedClass ? `Lớp ${selectedClass.className} · ${selectedClass.subjectLabel}` : 'Tạo đề trắc nghiệm & tự luận có chấm điểm AI',
-      url: buildOverlayUrl('/tao-bai-thi', {
-        classId: selectedClass?.classId,
-        subject: selectedClass?.subjectId,
-        grade: selectedClass?.gradeLevelId,
-      }),
-    })
-  }, [selectedClass])
-
-  const openHomeworkOverlay = useCallback(() => {
-    setOverlay({
-      kind: 'homework',
-      title: 'Tạo bài tập về nhà',
-      subtitle: selectedClass ? `Lớp ${selectedClass.className} · ${selectedClass.subjectLabel}` : 'Giao bài tập về nhà qua link hoặc mã lớp',
-      url: buildOverlayUrl('/tao-bai-tap-ve-nha', {
-        classId: selectedClass?.classId,
-        subject: selectedClass?.subjectId,
-        grade: selectedClass?.gradeLevelId,
-      }),
-    })
-  }, [selectedClass])
-
-  const handleQuickAttachLesson = useCallback(async () => {
-    if (!selectedClass || !activeCurriculumId || isSampleMode) return
-    const attachKey = `${selectedClass.classId}:${activeCurriculumId}:${activeLessonNo}`
-    setAttachingClass(true)
-    try {
-      const subjectToAttach = activeCurriculum?.subjectId || selectedClass.subjectId
-      const res = await attachLessonToClass({
-        classId: selectedClass.classId,
-        subjectId: subjectToAttach,
-        curriculumId: activeCurriculumId,
-        lessonNo: activeLessonNo,
-      })
-      if (res.ok) {
-        setAttachedKeys((prev) => ({ ...prev, [attachKey]: true }))
-        toast({
-          title: `Đã gắn Tiết ${activeLessonNo} cho lớp ${selectedClass.className}!`,
-          description:
-            'Bài ôn tập tương tác của tiết này đã tự động đưa vào mục Việc cần làm và gửi thông báo tới học sinh lớp đó.',
-          duration: 4000,
-        })
-      } else {
-        toast({
-          title: 'Chưa gắn được tiết vào lớp này',
-          description: 'Hãy kiểm tra giáo trình đúng môn/khối với lớp đang chọn.',
-          variant: 'destructive',
-        })
-      }
-    } finally {
-      setAttachingClass(false)
-    }
-  }, [selectedClass, activeCurriculumId, activeCurriculum?.subjectId, activeLessonNo, isSampleMode, toast])
+  const handleSelectClassById = useCallback(
+    (classId: string) => {
+      const targetId = String(classId || '').trim()
+      if (!targetId) return
+      const currSubject = activeCurriculum?.subjectId || ''
+      const matched =
+        classes.find(
+          (c) => c.classId === targetId && (!currSubject || equivalentSubjectIds(c.subjectId).includes(currSubject))
+        ) ?? classes.find((c) => c.classId === targetId)
+      if (matched) persistSelectedClass(matched)
+    },
+    [activeCurriculum?.subjectId, classes, persistSelectedClass]
+  )
 
   const handleOverlaySelectCurriculum = useCallback(
     async (payload: StudioOverlaySelectCurriculumPayload) => {
       setOverlay(null)
       setActiveCurriculumId(payload.curriculumId)
       setActiveLessonNo(payload.lessonNo)
+      setLessonSwitchNonce((prev) => prev + 1)
       try {
         const refreshed = await refreshTeacherStudioBootstrapAction()
         if (refreshed) {
@@ -538,21 +756,11 @@ export function TeachingStudioShell({
     []
   )
 
-  const currentAttachKey =
-    selectedClass && activeCurriculumId ? `${selectedClass.classId}:${activeCurriculumId}:${activeLessonNo}` : ''
-  const isCurrentAttached = Boolean(currentAttachKey && attachedKeys[currentAttachKey])
-  const canQuickAttach = Boolean(
-    selectedClass &&
-      activeCurriculum &&
-      !isSampleMode &&
-      studioCurriculumMatchesClass(activeCurriculum, selectedClass)
-  )
-
   const topChrome = (
     <div className="relative z-[85] shrink-0">
-      {/* Thanh Studio trên cùng: vừa khít 100% trên cả Mobile lẫn Desktop (không cần vuốt ngang) */}
+      {/* Thanh Studio trên cùng: vừa khít 100% trên cả Mobile lẫn Desktop */}
       <div className="flex h-11 items-center justify-between gap-1.5 border-b border-slate-800 bg-slate-950 px-2 text-white sm:gap-2 sm:px-4">
-        {/* Bên trái: Trang chủ + 1 Bộ chọn cuốn chiếu (Lớp › Môn › Giáo trình › Tiết) + Nút đổi tiết nhanh */}
+        {/* Bên trái: Trang chủ + Trung tâm Lớp › Môn › Giáo trình › Tiết + Đổi tiết nhanh + Gắn dạy */}
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <Link
             href="/"
@@ -572,164 +780,303 @@ export function TeachingStudioShell({
             locale={locale}
             onApplySelection={handleApplyPickerSelection}
             onSelectClassOnly={persistSelectedClass}
-            onOpenCreate={openCreateOverlay}
-            onOpenLibrary={openLibraryOverlay}
-            onOpenClasses={() =>
-              setOverlay({
-                kind: 'classes',
-                title: 'Lớp học của tôi',
-                subtitle: 'Tạo lớp mới, nhập sĩ số và theo dõi học lực',
-                url: buildOverlayUrl('/lop', {}),
-              })
-            }
+            onTriggerAction={handleStudioHubAction}
             onOpenChange={setPickerOpen}
           />
 
-          {/* Nút đổi tiết nhanh 1 chạm ngay bên cạnh (khi đang giảng Tiết 1 <-> Tiết 2) */}
+          {/* Nút đổi tiết nhanh 1 chạm ngay bên cạnh (popover nội bộ, không phụ thuộc Radix Portal) */}
           {activeCurriculumId ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  className="flex h-8 shrink-0 items-center gap-1 rounded-lg border border-sky-400/50 bg-sky-500/20 px-2 text-xs font-semibold text-sky-100 whitespace-nowrap transition hover:bg-sky-500/30 sm:px-2.5"
-                  title="Chuyển nhanh giữa các tiết trong giáo trình"
-                >
-                  <span className="sm:hidden">
-                    T{activeLessonNo}
-                    {totalLessons > 1 ? `/${totalLessons}` : ''}
-                  </span>
-                  <span className="hidden sm:inline">
-                    Tiết {activeLessonNo}
-                    {totalLessons > 1 ? `/${totalLessons}` : ''}
-                  </span>
-                  <ChevronDown className="h-3.5 w-3.5 opacity-80" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="z-[120] min-w-[180px]">
-                {Array.from({ length: totalLessons }, (_, i) => i + 1).map((n) => {
-                  const isCurrent = n === activeLessonNo
-                  return (
-                    <DropdownMenuItem
-                      key={n}
-                      onClick={() => {
-                        if (!isCurrent) setActiveLessonNo(n)
-                      }}
-                      className="flex items-center justify-between text-xs font-medium"
-                    >
-                      <span>Tiết {n}</span>
-                      {isCurrent ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : null}
-                    </DropdownMenuItem>
-                  )
-                })}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
+            <div ref={lessonMenuRef} className="relative shrink-0">
+              <button
+                type="button"
+                aria-haspopup="listbox"
+                aria-expanded={lessonMenuOpen}
+                onClick={() => setLessonMenuOpen((prev) => !prev)}
+                className={cn(
+                  'flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2 text-xs font-semibold whitespace-nowrap transition sm:px-2.5',
+                  lessonMenuOpen
+                    ? 'border-sky-300 bg-sky-500/35 text-white'
+                    : 'border-sky-400/50 bg-sky-500/20 text-sky-100 hover:bg-sky-500/30'
+                )}
+                title="Chuyển nhanh giữa các tiết trong giáo trình"
+              >
+                {switchingLessonNo !== null ? (
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-200" />
+                ) : null}
+                <span className="sm:hidden">
+                  T{activeLessonNo}
+                  {totalLessons > 1 ? `/${totalLessons}` : ''}
+                </span>
+                <span className="hidden sm:inline">
+                  Tiết {activeLessonNo}
+                  {totalLessons > 1 ? `/${totalLessons}` : ''}
+                </span>
+                <ChevronDown
+                  className={cn('h-3.5 w-3.5 opacity-80 transition-transform', lessonMenuOpen && 'rotate-180')}
+                />
+              </button>
 
-          {/* Nút Gắn dạy lớp (hiện trực tiếp trên màn Desktop lớn; trên Mobile/Tablet nằm gọn trong menu ⋯) */}
-          {canQuickAttach ? (
-            <button
-              type="button"
-              disabled={attachingClass || isCurrentAttached}
-              onClick={() => void handleQuickAttachLesson()}
-              className={cn(
-                'hidden h-8 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold whitespace-nowrap transition lg:inline-flex',
-                isCurrentAttached
-                  ? 'border-emerald-400/50 bg-emerald-600/30 text-emerald-200'
-                  : 'border-emerald-400/60 bg-emerald-600/80 text-white hover:bg-emerald-500 disabled:opacity-60'
-              )}
-              title={`Gắn Tiết ${activeLessonNo} vào lớp ${selectedClass?.className} — tự động gửi bài ôn tập vào Việc cần làm của học sinh lớp đó`}
-            >
-              {attachingClass ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Check className="h-3.5 w-3.5" />
-              )}
-              <span>
-                {isCurrentAttached
-                  ? `Đã gắn ${selectedClass?.className}`
-                  : `Gắn dạy ${selectedClass?.className}`}
-              </span>
-            </button>
+              {lessonMenuOpen ? (
+                <div
+                  role="listbox"
+                  aria-label="Chọn tiết học"
+                  className="absolute left-0 top-full z-[140] mt-1.5 min-w-[180px] overflow-hidden rounded-xl border border-slate-700/90 bg-slate-900 p-1 text-slate-100 shadow-2xl ring-1 ring-black/40"
+                >
+                  <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Chọn tiết học ({totalLessons} tiết)
+                  </div>
+                  {Array.from({ length: totalLessons }, (_, i) => i + 1).map((n) => {
+                    const isCurrent = n === activeLessonNo
+                    const isLoadingThis = switchingLessonNo === n
+                    return (
+                      <button
+                        key={n}
+                        type="button"
+                        role="option"
+                        aria-selected={isCurrent}
+                        onClick={() => handleSelectQuickLesson(n)}
+                        className={cn(
+                          'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition',
+                          isCurrent
+                            ? 'bg-sky-500/25 text-sky-100'
+                            : 'text-slate-200 hover:bg-slate-800 hover:text-white'
+                        )}
+                      >
+                        <span>Tiết {n}</span>
+                        {isLoadingThis ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-300" />
+                        ) : isCurrent ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-400" />
+                        ) : null}
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : null}
+            </div>
           ) : null}
         </div>
 
-        {/* Bên phải: + Tạo · Bản chữ & Phiếu BT (Desktop) · Tiện ích / ⋯ */}
+        {/* Bên phải: Tách cửa sổ (Desktop) · + Tạo ▾ (Giáo trình/Lớp/Bài thi/Bài tập/HS) · Bản chữ · Quản lý lớp ▾ */}
         <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => openCreateOverlay()}
-            className="flex h-8 shrink-0 items-center gap-1 rounded-lg bg-violet-600 px-2 text-xs font-semibold text-white whitespace-nowrap shadow-sm transition hover:bg-violet-500 sm:px-2.5"
-            title="Tạo giáo trình mới bằng AI"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span className="sm:hidden">Tạo</span>
-            <span className="hidden sm:inline">Tạo giáo trình</span>
-          </button>
+          {canShowDetachButton ? (
+            <button
+              type="button"
+              onClick={handleManualDetachWindow}
+              className="hidden h-8 shrink-0 items-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-500/20 px-2.5 text-xs font-semibold text-sky-100 whitespace-nowrap transition hover:bg-sky-500/35 lg:inline-flex"
+              title="Bung Slide giáo trình ra thành 1 cửa sổ độc lập để kéo tự do trên màn hình máy tính"
+            >
+              <ExternalLink className="h-3.5 w-3.5 text-sky-300" />
+              <span>Tách cửa sổ</span>
+            </button>
+          ) : null}
+
+          {/* Nút + Tạo mới đa năng: Tạo giáo trình, Tạo lớp, Tạo bài thi, Tạo bài tập, Thêm học sinh */}
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="flex h-8 shrink-0 items-center gap-1 rounded-lg bg-violet-600 px-2 text-xs font-semibold text-white whitespace-nowrap shadow-sm transition hover:bg-violet-500 sm:px-2.5"
+                title="Tạo mới giáo trình, lớp học, bài thi, bài tập về nhà hoặc thêm học sinh"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span className="sm:hidden">Tạo</span>
+                <span className="hidden sm:inline">Tạo mới</span>
+                <ChevronDown className="h-3.5 w-3.5 opacity-85" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="z-[120] min-w-[235px]">
+              <DropdownMenuLabel className="text-[11px] font-bold text-muted-foreground">
+                {selectedClass
+                  ? `Tạo mới cho ${selectedClass.className} · ${selectedClass.subjectLabel}`
+                  : 'Tạo mới nhanh'}
+              </DropdownMenuLabel>
+              <DropdownMenuItem
+                onClick={() => handleStudioHubAction({ kind: 'create-curriculum', classOption: selectedClass })}
+                className="text-xs font-semibold"
+              >
+                <Plus className="mr-2 h-3.5 w-3.5 text-violet-600" />
+                <span>Tạo giáo trình bằng AI</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => handleStudioHubAction({ kind: 'create-class' })}
+                className="text-xs font-semibold"
+              >
+                <GraduationCap className="mr-2 h-3.5 w-3.5 text-emerald-600" />
+                <span>Tạo lớp học mới</span>
+              </DropdownMenuItem>
+              {selectedClass ? (
+                <DropdownMenuItem
+                  onClick={() =>
+                    handleStudioHubAction({
+                      kind: 'class-students',
+                      classId: selectedClass.classId,
+                      className: selectedClass.className,
+                      subjectId: selectedClass.subjectId,
+                      subjectLabel: selectedClass.subjectLabel,
+                    })
+                  }
+                  className="text-xs font-semibold"
+                >
+                  <UserPlus className="mr-2 h-3.5 w-3.5 text-emerald-600" />
+                  <span>Thêm học sinh vào {selectedClass.className}</span>
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={() => handleStudioHubAction({ kind: 'create-exam', classOption: selectedClass })}
+                className="text-xs font-medium"
+              >
+                <ClipboardList className="mr-2 h-3.5 w-3.5 text-sky-600" />
+                <span>Tạo bài thi trực tuyến</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => handleStudioHubAction({ kind: 'create-homework', classOption: selectedClass })}
+                className="text-xs font-medium"
+              >
+                <NotebookPen className="mr-2 h-3.5 w-3.5 text-amber-600" />
+                <span>Tạo bài tập về nhà</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
 
           <button
             type="button"
             onClick={openWorksheetOverlay}
-            className="hidden h-8 shrink-0 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-xs font-medium text-slate-200 whitespace-nowrap transition hover:bg-slate-800 hover:text-white lg:inline-flex"
+            className="hidden h-8 shrink-0 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-xs font-medium text-slate-200 whitespace-nowrap transition hover:bg-slate-800 hover:text-white xl:inline-flex"
             title="Xem giáo trình bản chữ, chỉnh sửa và tạo phiếu bài tập"
           >
             <FileText className="h-3.5 w-3.5 text-violet-300" />
             <span>Bản chữ & Phiếu BT</span>
           </button>
 
-          <DropdownMenu>
+          {/* Menu Quản lý lớp & đầy đủ các mục của lớp / môn */}
+          <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="flex h-8 shrink-0 items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 text-xs font-medium text-slate-200 whitespace-nowrap transition hover:bg-slate-800 hover:text-white sm:px-2.5"
-                title="Mở thêm tiện ích giảng dạy"
-                aria-label="Mở thêm tiện ích"
+                className="flex h-8 shrink-0 items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 text-xs font-semibold text-slate-100 whitespace-nowrap transition hover:bg-slate-800 hover:text-white sm:px-2.5"
+                title="Mở đầy đủ các mục của lớp, việc cần làm, học sinh, đề thi, bài tập, sổ điểm"
+                aria-label="Quản lý lớp và tiện ích"
               >
                 <MoreHorizontal className="h-4 w-4 text-sky-300 sm:hidden" />
-                <LayoutGrid className="hidden h-3.5 w-3.5 text-sky-300 sm:inline" />
-                <span className="hidden sm:inline">Tiện ích</span>
+                <LayoutGrid className="hidden h-3.5 w-3.5 text-emerald-300 sm:inline" />
+                <span className="hidden sm:inline">
+                  {selectedClass ? `Lớp ${selectedClass.className}` : 'Lớp & Mục'}
+                </span>
                 <ChevronDown className="hidden h-3.5 w-3.5 opacity-75 sm:inline" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="z-[120] min-w-[230px]">
-              {canQuickAttach ? (
+            <DropdownMenuContent align="end" className="z-[120] min-w-[250px] max-h-[80dvh] overflow-y-auto">
+              {selectedClass ? (
                 <>
+                  <DropdownMenuLabel className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                    Lớp {selectedClass.className} · {selectedClass.subjectLabel}
+                    {typeof selectedClass.studentCount === 'number'
+                      ? ` (${selectedClass.studentCount} HS)`
+                      : ''}
+                  </DropdownMenuLabel>
                   <DropdownMenuItem
-                    disabled={attachingClass || isCurrentAttached}
-                    onClick={() => void handleQuickAttachLesson()}
-                    className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 lg:hidden"
+                    onClick={() => handleStudioHubAction({ kind: 'class-subject-hub', classOption: selectedClass })}
+                    className="text-xs font-semibold"
                   >
-                    <Check className="mr-2 h-3.5 w-3.5 text-emerald-600" />
-                    <span>
-                      {isCurrentAttached
-                        ? `Đã gắn Tiết ${activeLessonNo} cho ${selectedClass?.className}`
-                        : `Gắn dạy Tiết ${activeLessonNo} cho ${selectedClass?.className}`}
-                    </span>
+                    <BellRing className="mr-2 h-3.5 w-3.5 text-orange-600" />
+                    <span>Việc cần làm & Môn {selectedClass.subjectLabel}</span>
                   </DropdownMenuItem>
-                  <DropdownMenuSeparator className="lg:hidden" />
+                  <DropdownMenuItem
+                    onClick={() =>
+                      handleStudioHubAction({
+                        kind: 'class-overview',
+                        classId: selectedClass.classId,
+                        className: selectedClass.className,
+                      })
+                    }
+                    className="text-xs font-medium"
+                  >
+                    <GraduationCap className="mr-2 h-3.5 w-3.5 text-violet-600" />
+                    <span>Trang tổng quan lớp {selectedClass.className}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() =>
+                      handleStudioHubAction({
+                        kind: 'class-students',
+                        classId: selectedClass.classId,
+                        className: selectedClass.className,
+                        subjectId: selectedClass.subjectId,
+                        subjectLabel: selectedClass.subjectLabel,
+                      })
+                    }
+                    className="text-xs font-medium"
+                  >
+                    <UserPlus className="mr-2 h-3.5 w-3.5 text-emerald-600" />
+                    <span>Học sinh & Thêm học sinh</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => handleStudioHubAction({ kind: 'class-review', classOption: selectedClass })}
+                    className="text-xs font-medium"
+                  >
+                    <BookOpenCheck className="mr-2 h-3.5 w-3.5 text-sky-600" />
+                    <span>Ôn bài & Báo cáo học lực</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => handleStudioHubAction({ kind: 'class-games', classOption: selectedClass })}
+                    className="text-xs font-medium"
+                  >
+                    <Gamepad2 className="mr-2 h-3.5 w-3.5 text-rose-600" />
+                    <span>Trò chơi trên lớp</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => handleStudioHubAction({ kind: 'class-exams', classOption: selectedClass })}
+                    className="text-xs font-medium"
+                  >
+                    <ClipboardList className="mr-2 h-3.5 w-3.5 text-indigo-600" />
+                    <span>Đề thi trong lớp</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => handleStudioHubAction({ kind: 'class-homework', classOption: selectedClass })}
+                    className="text-xs font-medium"
+                  >
+                    <NotebookPen className="mr-2 h-3.5 w-3.5 text-amber-600" />
+                    <span>Bài tập về nhà của lớp</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => handleStudioHubAction({ kind: 'class-grades', classOption: selectedClass })}
+                    className="text-xs font-medium"
+                  >
+                    <Table2 className="mr-2 h-3.5 w-3.5 text-teal-600" />
+                    <span>Sổ điểm học sinh</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
                 </>
               ) : null}
-              <DropdownMenuItem onClick={openWorksheetOverlay} className="text-xs font-medium lg:hidden">
+
+              <DropdownMenuLabel className="text-[11px] font-bold text-muted-foreground">
+                Giáo trình & Hệ thống lớp
+              </DropdownMenuLabel>
+              <DropdownMenuItem onClick={openWorksheetOverlay} className="text-xs font-medium xl:hidden">
                 <FileText className="mr-2 h-3.5 w-3.5 text-violet-600" />
                 <span>Bản chữ & Phiếu bài tập</span>
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={openLibraryOverlay} className="text-xs font-medium">
+              <DropdownMenuItem
+                onClick={() => handleStudioHubAction({ kind: 'library' })}
+                className="text-xs font-medium"
+              >
                 <FolderOpen className="mr-2 h-3.5 w-3.5 text-violet-600" />
                 <span>Kho giáo trình của tôi</span>
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={openClassesOverlay} className="text-xs font-medium">
+              <DropdownMenuItem
+                onClick={() => handleStudioHubAction({ kind: 'classes-list' })}
+                className="text-xs font-medium"
+              >
                 <Users className="mr-2 h-3.5 w-3.5 text-emerald-600" />
-                <span>
-                  {selectedClass ? `Mở lớp ${selectedClass.className}` : 'Lớp học của tôi'}
-                </span>
+                <span>Tất cả lớp học của tôi</span>
               </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={openExamOverlay} className="text-xs font-medium">
-                <ClipboardList className="mr-2 h-3.5 w-3.5 text-sky-600" />
-                <span>Tạo bài thi trực tuyến</span>
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={openHomeworkOverlay} className="text-xs font-medium">
-                <NotebookPen className="mr-2 h-3.5 w-3.5 text-amber-600" />
-                <span>Tạo bài tập về nhà</span>
+              <DropdownMenuItem
+                onClick={() => handleStudioHubAction({ kind: 'create-class' })}
+                className="text-xs font-medium"
+              >
+                <Plus className="mr-2 h-3.5 w-3.5 text-emerald-600" />
+                <span>Tạo lớp học mới</span>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -750,7 +1097,7 @@ export function TeachingStudioShell({
           </div>
           <button
             type="button"
-            onClick={() => openCreateOverlay()}
+            onClick={() => handleStudioHubAction({ kind: 'create-curriculum' })}
             className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1 text-xs font-bold text-slate-950 shadow-sm transition hover:bg-amber-300"
           >
             <Plus className="h-3.5 w-3.5" />
@@ -775,7 +1122,7 @@ export function TeachingStudioShell({
         </div>
         <button
           type="button"
-          onClick={() => openCreateOverlay()}
+          onClick={() => handleStudioHubAction({ kind: 'create-curriculum' })}
           className="inline-flex items-center gap-2 rounded-xl bg-violet-600 px-5 py-2.5 text-sm font-bold text-white shadow-lg transition hover:bg-violet-500"
         >
           <Plus className="h-4 w-4" />
@@ -788,12 +1135,68 @@ export function TeachingStudioShell({
     topChrome,
     curriculumId: activeCurriculumId,
     lessonNo: activeLessonNo,
+    lessonSwitchNonce,
     isSampleMode,
-    keyboardPaused: Boolean(overlay) || pickerOpen,
+    keyboardPaused: Boolean(overlay) || pickerOpen || lessonMenuOpen,
+    onSwitchingLessonChange: setSwitchingLessonNo,
+    onSelectClassById: handleSelectClassById,
     onOpenGame: openGameOverlay,
     onOpenReview: openReviewOverlay,
     onSyncCurriculumMeta: handleSyncCurriculumMeta,
     emptyFallback,
+  }
+
+  if (handedOffToDetachedWindow) {
+    return (
+      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950 px-6 text-center text-white">
+        <div className="w-full max-w-md space-y-5 rounded-2xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40">
+            <ExternalLink className="h-6 w-6" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="text-lg font-bold text-white">Slide giáo trình đã mở ở cửa sổ độc lập</h1>
+            <p className="text-xs leading-relaxed text-slate-300">
+              Bạn có thể kéo cửa sổ Slide đó tự do trên màn hình máy tính hoặc kéo sang màn hình phụ / Tivi.
+            </p>
+          </div>
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const w = detachedWinRef.current
+                if (w && !w.closed) {
+                  try {
+                    w.focus()
+                    return
+                  } catch {
+                    /* reopen below */
+                  }
+                }
+                handleManualDetachWindow()
+              }}
+              className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 text-xs font-bold text-white transition hover:bg-violet-500"
+            >
+              <ExternalLink className="h-4 w-4" />
+              <span>Đưa cửa sổ Slide lên trước</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setHandedOffToDetachedWindow(false)}
+              className="inline-flex h-9 w-full items-center justify-center rounded-xl border border-slate-700 bg-slate-800 px-4 text-xs font-semibold text-slate-200 transition hover:bg-slate-700"
+            >
+              Mở ngay trong tab này
+            </button>
+            <Link
+              href="/"
+              className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-xl text-xs font-medium text-slate-400 transition hover:text-white"
+            >
+              <Home className="h-3.5 w-3.5" />
+              <span>Về trang chủ NanoAI</span>
+            </Link>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -804,7 +1207,7 @@ export function TeachingStudioShell({
         title={overlay?.title ?? ''}
         subtitle={overlay?.subtitle}
         url={overlay?.url ?? ''}
-        onClose={() => setOverlay(null)}
+        onClose={handleCloseOverlay}
         onSelectCurriculum={(payload) => void handleOverlaySelectCurriculum(payload)}
       />
     </>

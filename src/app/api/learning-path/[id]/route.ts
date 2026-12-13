@@ -3,6 +3,7 @@ import { getUserForAction } from '@/lib/auth'
 import { isPgConfigured } from '@/lib/db/pool'
 import {
   fetchLearningPathByIdPg,
+  markClassLearningAssignmentReviewedPg,
   resolveOpenReportsForPathPg,
   upsertPersonalLearningPathPg,
 } from '@/lib/db/learning-path-pg'
@@ -55,6 +56,19 @@ export async function PUT(
     }
 
     const body = await req.json().catch(() => ({}))
+
+    // Duyệt nhanh bản đã xuất bản mà không sửa nội dung (không cần tạo bản riêng thừa, 0 credit)
+    if (body?.approveOnly === true && existing.status === 'published') {
+      await markClassLearningAssignmentReviewedPg({
+        teacherId: auth.user.id,
+        curriculumId: existing.curriculumId,
+        lessonNo: existing.lessonNo,
+        pathId: existing.id,
+      }).catch(() => {})
+      await resolveOpenReportsForPathPg(existing.id).catch(() => {})
+      return NextResponse.json({ path: existing, approved: true })
+    }
+
     const normalized = parseAndNormalizeLearningPath(body?.pathJson, existing.pathJson.title)
     if (!normalized) {
       return NextResponse.json(
@@ -79,13 +93,22 @@ export async function PUT(
       return NextResponse.json({ error: 'Không lưu được thay đổi.' }, { status: 500 })
     }
 
+    if (status === 'published') {
+      await markClassLearningAssignmentReviewedPg({
+        teacherId: auth.user.id,
+        curriculumId: existing.curriculumId,
+        lessonNo: existing.lessonNo,
+        pathId: saved.id,
+      }).catch(() => {})
+    }
+
     // Đánh dấu các báo cáo lỗi câu của bài ôn này đã được giáo viên xử lý
     await resolveOpenReportsForPathPg(existing.id).catch(() => {})
     if (saved.id !== existing.id) {
       await resolveOpenReportsForPathPg(saved.id).catch(() => {})
     }
 
-    return NextResponse.json({ path: saved })
+    return NextResponse.json({ path: saved, approved: status === 'published' })
   } catch (e) {
     console.error('[learning-path/[id]] PUT', e)
     return NextResponse.json({ error: 'Lỗi lưu lộ trình.' }, { status: 500 })

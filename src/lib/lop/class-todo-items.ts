@@ -24,6 +24,8 @@ export type TaughtLessonTodoInput = {
   topic: string
   hasPublishedPath: boolean
   hasDraftPersonalPath: boolean
+  /** Đã được giáo viên bấm duyệt / xuất bản sau khi gắn tiết dạy cho lớp. */
+  teacherReviewed?: boolean
   stepCount: number
   studentCompleted: boolean
   studentCurrentStep: number
@@ -49,8 +51,9 @@ export function buildStudentClassTodoItems(input: {
 
   const items: ClassTodoItem[] = []
 
-  // 1 & 2. Bài thi & Bài tập chưa nộp
+  // 1 & 2. Bài thi & Bài tập chưa nộp (bỏ qua bài thi/bài tập tự đồng bộ nền từ kho cache chưa được giao)
   for (const session of examSessions) {
+    if (session.autoSyncedPending) continue
     if (
       focusSubject &&
       (session.subjectId !== focusSubject.subjectId || session.teacherId !== focusSubject.teacherId)
@@ -205,7 +208,7 @@ export function buildTeacherClassTodoItems(input: {
     const lessonName = lesson.title || lesson.topic
     const title = `Tiết ${lesson.lessonNo}${lessonName ? ` · ${lessonName}` : ''}`
 
-    if (!lesson.hasPublishedPath || lesson.hasDraftPersonalPath) {
+    if (!lesson.hasPublishedPath || lesson.hasDraftPersonalPath || lesson.teacherReviewed === false) {
       items.push({
         id: `draft:${lesson.curriculumId}:${lesson.lessonNo}`,
         kind: 'review_draft',
@@ -214,7 +217,9 @@ export function buildTeacherClassTodoItems(input: {
         title,
         subtitle: lesson.hasDraftPersonalPath
           ? 'Có bản nháp bài ôn chưa xuất bản'
-          : 'Cần tạo / duyệt bài ôn tương tác cho lớp',
+          : !lesson.hasPublishedPath
+            ? 'Cần tạo / duyệt bài ôn tương tác cho lớp'
+            : 'Tiết đã gắn lớp · Cần giáo viên duyệt bài ôn',
         ctaLabel: 'Duyệt bài ôn',
         href: `/giao-trinh/lo-trinh?curriculum=${encodeURIComponent(lesson.curriculumId)}&lesson=${lesson.lessonNo}&classId=${encodeURIComponent(classId)}&subject=${encodeURIComponent(lesson.subjectId)}&teacher=${encodeURIComponent(lesson.teacherId)}`,
         priority: 2,

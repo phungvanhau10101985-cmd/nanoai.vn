@@ -119,7 +119,7 @@ export async function insertExamSessionCreatePg(params: {
   examType: string
   subjectId: string
   gradeLevelId: string
-  classId: string
+  classId: string | null
   schoolId: string | null
   durationMinutes: number
   minutesPerQuestion: number

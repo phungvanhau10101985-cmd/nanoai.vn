@@ -3,16 +3,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
+  BellRing,
   BookOpen,
+  BookOpenCheck,
   Check,
   ChevronDown,
   ChevronRight,
+  ClipboardList,
   FolderOpen,
+  Gamepad2,
   GraduationCap,
   Layers,
+  NotebookPen,
   Plus,
   Search,
   Sparkles,
+  Table2,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react'
@@ -27,6 +34,7 @@ import {
   resolveStepAfterPickingCurriculum,
   studioCurriculumMatchesClass,
   type GroupedStudioClass,
+  type StudioHubAction,
   type StudioPickerStep,
 } from '@/app/tao-giao-trinh/lib/studio-context-helpers'
 import type {
@@ -40,6 +48,7 @@ export {
   resolveStepAfterPickingCurriculum,
   studioCurriculumMatchesClass,
   type GroupedStudioClass,
+  type StudioHubAction,
   type StudioPickerStep,
 }
 
@@ -65,9 +74,7 @@ export type StudioContextPickerProps = {
   locale: string
   onApplySelection: (selection: StudioContextPickerSelection) => void
   onSelectClassOnly: (classOption: StudioClassOption | null) => void
-  onOpenCreate: (overrideClass?: StudioClassOption | null) => void
-  onOpenLibrary: () => void
-  onOpenClasses: () => void
+  onTriggerAction: (action: StudioHubAction) => void
   onOpenChange?: (open: boolean) => void
 }
 
@@ -81,9 +88,7 @@ export function StudioContextPicker({
   locale,
   onApplySelection,
   onSelectClassOnly,
-  onOpenCreate,
-  onOpenLibrary,
-  onOpenClasses,
+  onTriggerAction,
   onOpenChange,
 }: StudioContextPickerProps) {
   const [open, setOpenState] = useState(false)
@@ -122,17 +127,10 @@ export function StudioContextPicker({
   const openPicker = () => {
     setSearch('')
     setShowOtherCurricula(false)
-    if (groupedClasses.length === 0) {
-      setDraftClassId(null)
-      setDraftSubjectKey(null)
-      setDraftCurriculumId(activeCurriculum?.id ?? null)
-      setStep('curriculum')
-    } else {
-      setDraftClassId(selectedClass?.classId ?? null)
-      setDraftSubjectKey(selectedClass?.key ?? null)
-      setDraftCurriculumId(activeCurriculum?.id ?? null)
-      setStep('class')
-    }
+    setDraftClassId(selectedClass?.classId ?? null)
+    setDraftSubjectKey(selectedClass?.key ?? null)
+    setDraftCurriculumId(activeCurriculum?.id ?? null)
+    setStep('class')
     setOpen(true)
   }
 
@@ -147,6 +145,11 @@ export function StudioContextPicker({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [open, setOpen])
+
+  const triggerAndClose = (action: StudioHubAction) => {
+    setOpen(false)
+    onTriggerAction(action)
+  }
 
   const normalizedQuery = search.trim().toLowerCase()
 
@@ -236,9 +239,7 @@ export function StudioContextPicker({
         setStep('subject')
         return
       }
-      if (groupedClasses.length > 0) {
-        setStep('class')
-      }
+      setStep('class')
       return
     }
     if (step === 'subject') {
@@ -246,13 +247,10 @@ export function StudioContextPicker({
     }
   }
 
-  const canGoBack =
-    step === 'lesson' ||
-    step === 'subject' ||
-    (step === 'curriculum' && groupedClasses.length > 0)
+  const canGoBack = step === 'lesson' || step === 'subject' || step === 'curriculum'
 
   const stepTabs: Array<{ id: StudioPickerStep; num: number; label: string; enabled: boolean }> = [
-    { id: 'class', num: 1, label: 'Lớp', enabled: groupedClasses.length > 0 },
+    { id: 'class', num: 1, label: 'Lớp', enabled: true },
     {
       id: 'subject',
       num: 2,
@@ -268,9 +266,11 @@ export function StudioContextPicker({
     },
   ]
 
+  const currentContextClass = draftSubjectOption ?? selectedClass
+
   return (
     <>
-      {/* Nút mở bộ chọn gộp 1 chạm — gọn trên Mobile, dạng breadcrumb rõ nét trên Desktop */}
+      {/* Nút mở trung tâm Lớp › Môn › Giáo trình › Tiết */}
       <button
         type="button"
         onClick={openPicker}
@@ -284,8 +284,8 @@ export function StudioContextPicker({
         )}
         title={
           selectedClass
-            ? `${selectedClass.className} › ${selectedClass.subjectLabel}${activeCurriculum ? ` › ${activeCurriculum.topic}` : ''} — Bấm để đổi Lớp / Môn / Giáo trình / Tiết`
-            : `${activeCurriculum?.topic || 'Chọn lớp & giáo trình'} — Bấm để chọn Lớp / Môn / Giáo trình / Tiết`
+            ? `${selectedClass.className} › ${selectedClass.subjectLabel}${activeCurriculum ? ` › ${activeCurriculum.topic}` : ''} — Bấm để chọn Lớp / Môn / Giáo trình / Tiết & quản lý lớp`
+            : `${activeCurriculum?.topic || 'Chọn lớp & giáo trình'} — Bấm để chọn Lớp / Môn / Giáo trình / Tiết & quản lý lớp`
         }
       >
         {selectedClass ? (
@@ -303,7 +303,7 @@ export function StudioContextPicker({
         ) : (
           <BookOpen className="h-3.5 w-3.5 shrink-0 text-violet-300" />
         )}
-        <span className="min-w-0 truncate max-w-[130px] sm:max-w-[210px] lg:max-w-[290px]">
+        <span className="min-w-0 truncate max-w-[120px] sm:max-w-[200px] lg:max-w-[260px]">
           {isSampleMode
             ? `Mẫu: ${activeCurriculum?.topic ?? 'Giáo trình mẫu'}`
             : activeCurriculum?.topic ?? 'Chọn lớp & giáo trình'}
@@ -311,18 +311,18 @@ export function StudioContextPicker({
         <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-75 transition group-hover:translate-y-0.5" />
       </button>
 
-      {/* Bảng chọn cuốn chiếu 4 bước: Desktop = Modal gọn phía trên trái/giữa, Mobile = Bottom Sheet vừa tầm ngón cái */}
+      {/* Trung tâm điều hướng Lớp › Môn › Giáo trình › Tiết + Đầy đủ mục quản lý lớp & tạo mới */}
       {open ? (
         <div
           className="fixed inset-0 z-[125] flex items-end justify-center bg-slate-950/70 backdrop-blur-[2px] sm:items-start sm:justify-start sm:p-3 sm:pt-14"
           role="dialog"
           aria-modal="true"
-          aria-label="Chọn lớp, môn, giáo trình và tiết học"
+          aria-label="Chọn lớp, môn, giáo trình, tiết học và quản lý lớp"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setOpen(false)
           }}
         >
-          <div className="flex max-h-[84dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-slate-700/80 bg-background text-foreground shadow-2xl sm:max-h-[min(640px,calc(100dvh-5rem))] sm:w-[520px] sm:rounded-2xl">
+          <div className="flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-slate-700/80 bg-background text-foreground shadow-2xl sm:max-h-[min(700px,calc(100dvh-4.5rem))] sm:w-[640px] sm:rounded-2xl">
             {/* Thanh nắm kéo trên Mobile */}
             <div className="flex justify-center pt-2 sm:hidden">
               <span className="h-1 w-10 rounded-full bg-muted-foreground/30" />
@@ -345,13 +345,13 @@ export function StudioContextPicker({
                   <div className="min-w-0">
                     <p className="truncate text-sm font-bold text-foreground">
                       {step === 'class'
-                        ? '1. Chọn lớp giảng dạy'
+                        ? '1. Chọn lớp giảng dạy & quản lý lớp'
                         : step === 'subject'
                           ? `2. Chọn môn · Lớp ${draftClassGroup?.className ?? ''}`
                           : step === 'curriculum'
                             ? draftSubjectOption
-                              ? `3. Giáo trình · ${draftSubjectOption.className} (${draftSubjectOption.subjectLabel})`
-                              : '3. Chọn giáo trình giảng dạy'
+                              ? `3. Lớp ${draftSubjectOption.className} · ${draftSubjectOption.subjectLabel}`
+                              : '3. Tất cả giáo trình của tôi'
                             : `4. Chọn tiết · ${draftCurriculum?.topic ?? ''}`}
                     </p>
                   </div>
@@ -402,14 +402,14 @@ export function StudioContextPicker({
                         )}
                       >
                         <span className="opacity-80">{tab.num}.</span>
-                        <span className="max-w-[90px] truncate">{badgeText}</span>
+                        <span className="max-w-[95px] truncate">{badgeText}</span>
                       </button>
                     </React.Fragment>
                   )
                 })}
               </div>
 
-              {/* Ô tìm nhanh giáo trình — luôn sẵn sàng ở bước Lớp & Giáo trình */}
+              {/* Ô tìm nhanh giáo trình */}
               {curricula.length > 0 && (step === 'class' || step === 'curriculum') ? (
                 <div className="relative mt-2.5">
                   <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
@@ -436,11 +436,11 @@ export function StudioContextPicker({
             </div>
 
             {/* Thân danh sách cuộn dọc */}
-            <div className="flex-1 overflow-y-auto p-2.5 sm:p-3">
-              {/* Nếu giáo viên đang gõ từ khóa tìm nhanh ngay từ bước Lớp -> hiện luôn kết quả giáo trình */}
+            <div className="flex-1 overflow-y-auto p-3 sm:p-3.5">
+              {/* Tìm nhanh trực tiếp từ bước 1 */}
               {normalizedQuery && step === 'class' ? (
                 <div className="space-y-1">
-                  <p className="px-2 pb-1 text-[11px] font-semibold text-muted-foreground">
+                  <p className="px-1.5 pb-1 text-[11px] font-semibold text-muted-foreground">
                     Kết quả giáo trình ({globalSearchMatches.length})
                   </p>
                   {globalSearchMatches.length === 0 ? (
@@ -467,7 +467,178 @@ export function StudioContextPicker({
                   )}
                 </div>
               ) : step === 'class' ? (
-                <div className="space-y-1.5">
+                <div className="space-y-3">
+                  {/* Khối Tạo nhanh ngay ở Bước 1: Tạo lớp · Tạo giáo trình · Tạo bài thi · Tạo bài tập */}
+                  <div>
+                    <p className="mb-1.5 px-1 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                      Tạo mới nhanh
+                    </p>
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                      <button
+                        type="button"
+                        onClick={() => triggerAndClose({ kind: 'create-class' })}
+                        className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/80 px-2.5 py-2 text-left text-xs font-bold text-emerald-900 transition hover:bg-emerald-100 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-200"
+                      >
+                        <Plus className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                        <span className="truncate">Tạo lớp học</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => triggerAndClose({ kind: 'create-curriculum', classOption: selectedClass })}
+                        className="flex items-center gap-1.5 rounded-xl border border-violet-200 bg-violet-50/80 px-2.5 py-2 text-left text-xs font-bold text-violet-900 transition hover:bg-violet-100 dark:border-violet-800/70 dark:bg-violet-950/40 dark:text-violet-200"
+                      >
+                        <Plus className="h-3.5 w-3.5 shrink-0 text-violet-600" />
+                        <span className="truncate">Tạo giáo trình</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => triggerAndClose({ kind: 'create-exam', classOption: selectedClass })}
+                        className="flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50/80 px-2.5 py-2 text-left text-xs font-bold text-sky-900 transition hover:bg-sky-100 dark:border-sky-800/70 dark:bg-sky-950/40 dark:text-sky-200"
+                      >
+                        <ClipboardList className="h-3.5 w-3.5 shrink-0 text-sky-600" />
+                        <span className="truncate">Tạo bài thi</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => triggerAndClose({ kind: 'create-homework', classOption: selectedClass })}
+                        className="flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50/80 px-2.5 py-2 text-left text-xs font-bold text-amber-900 transition hover:bg-amber-100 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200"
+                      >
+                        <NotebookPen className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                        <span className="truncate">Tạo bài tập</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Danh sách Lớp đang dạy (kèm nút Vào lớp & Thêm học sinh ngay trên từng thẻ) */}
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between px-1">
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                        Lớp học của tôi ({groupedClasses.length})
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => triggerAndClose({ kind: 'classes-list' })}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-700 hover:underline dark:text-violet-300"
+                      >
+                        <span>Xem tất cả lớp</span>
+                        <ChevronRight className="h-3 w-3" />
+                      </button>
+                    </div>
+
+                    {groupedClasses.length === 0 ? (
+                      <div className="rounded-xl border border-dashed bg-muted/20 p-5 text-center">
+                        <p className="text-xs font-semibold text-foreground">Bạn chưa có lớp học nào</p>
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          Tạo lớp để thêm học sinh, giao bài ôn tập, tạo bài thi và theo dõi học lực từng em.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => triggerAndClose({ kind: 'create-class' })}
+                          className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>Tạo lớp học đầu tiên</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {groupedClasses.map((group) => {
+                          const isCurrentClass = selectedClass?.classId === group.classId
+                          const uniqueCurrIds = new Set<string>()
+                          for (const s of group.subjects) {
+                            for (const c of curricula) {
+                              if (studioCurriculumMatchesClass(c, s)) uniqueCurrIds.add(c.id)
+                            }
+                          }
+                          const subjectSummary =
+                            group.subjects.length === 1
+                              ? group.subjects[0].subjectLabel
+                              : `${group.subjects.length} môn (${group.subjects.map((s) => s.subjectLabel).slice(0, 2).join(', ')}${group.subjects.length > 2 ? '…' : ''})`
+                          return (
+                            <div
+                              key={group.classId}
+                              className={cn(
+                                'flex flex-col overflow-hidden rounded-xl border transition',
+                                isCurrentClass
+                                  ? 'border-emerald-400 bg-emerald-50/70 dark:border-emerald-700 dark:bg-emerald-950/35'
+                                  : 'border-border/80 bg-card hover:border-emerald-400/70'
+                              )}
+                            >
+                              {/* Phần trên bấm để đi vào chọn Môn / Giáo trình / Mục của lớp */}
+                              <button
+                                type="button"
+                                onClick={() => handlePickClassGroup(group)}
+                                className="flex w-full items-center justify-between gap-2 px-3 pb-2 pt-2.5 text-left transition hover:bg-emerald-500/5"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="truncate text-sm font-bold text-foreground">
+                                      {group.className}
+                                    </span>
+                                    {group.gradeLevelId ? (
+                                      <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                                        {gradeLevelLabel(group.gradeLevelId, locale)}
+                                      </span>
+                                    ) : null}
+                                    <span className="shrink-0 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+                                      {group.studentCount} HS
+                                    </span>
+                                  </div>
+                                  <p className="mt-0.5 truncate text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                    {subjectSummary}
+                                  </p>
+                                  <p className="truncate text-[10px] text-muted-foreground">
+                                    {[
+                                      `${uniqueCurrIds.size} giáo trình`,
+                                      group.schoolName,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' · ')}
+                                  </p>
+                                </div>
+                                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                              </button>
+                              {/* Hàng lối tắt trực tiếp vào trang lớp & thêm học sinh */}
+                              <div className="flex items-center divide-x border-t border-border/60 bg-muted/25 text-[11px] font-semibold">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    triggerAndClose({
+                                      kind: 'class-overview',
+                                      classId: group.classId,
+                                      className: group.className,
+                                    })
+                                  }
+                                  className="flex flex-1 items-center justify-center gap-1 py-1.5 text-foreground/85 transition hover:bg-accent hover:text-foreground"
+                                >
+                                  <GraduationCap className="h-3.5 w-3.5 text-violet-600" />
+                                  <span>Vào lớp</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    triggerAndClose({
+                                      kind: 'class-students',
+                                      classId: group.classId,
+                                      className: group.className,
+                                      subjectId: group.subjects.length === 1 ? group.subjects[0].subjectId : undefined,
+                                      subjectLabel: group.subjects.length === 1 ? group.subjects[0].subjectLabel : undefined,
+                                    })
+                                  }
+                                  className="flex flex-1 items-center justify-center gap-1 py-1.5 text-emerald-700 transition hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/50"
+                                >
+                                  <UserPlus className="h-3.5 w-3.5" />
+                                  <span>Thêm HS</span>
+                                </button>
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Nút xem tất cả giáo trình không lọc lớp */}
                   <button
                     type="button"
                     onClick={handlePickAllClasses}
@@ -491,94 +662,255 @@ export function StudioContextPicker({
                     </div>
                     <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
                   </button>
-
-                  {groupedClasses.length === 0 ? (
-                    <div className="rounded-xl border border-dashed p-5 text-center">
-                      <p className="text-xs font-medium text-muted-foreground">
-                        Bạn chưa tạo lớp học nào.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 gap-1.5 pt-1 sm:grid-cols-2">
-                      {groupedClasses.map((group) => {
-                        const isCurrentClass = selectedClass?.classId === group.classId
-                        const uniqueCurrIds = new Set<string>()
-                        for (const s of group.subjects) {
-                          for (const c of curricula) {
-                            if (studioCurriculumMatchesClass(c, s)) uniqueCurrIds.add(c.id)
-                          }
-                        }
-                        const subjectSummary =
-                          group.subjects.length === 1
-                            ? group.subjects[0].subjectLabel
-                            : `${group.subjects.length} môn (${group.subjects.map((s) => s.subjectLabel).slice(0, 2).join(', ')}${group.subjects.length > 2 ? '…' : ''})`
-                        return (
-                          <button
-                            key={group.classId}
-                            type="button"
-                            onClick={() => handlePickClassGroup(group)}
-                            className={cn(
-                              'flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition hover:border-emerald-400/70 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30',
-                              isCurrentClass
-                                ? 'border-emerald-400 bg-emerald-50/80 dark:border-emerald-700 dark:bg-emerald-950/40'
-                                : 'border-border/70 bg-card'
-                            )}
-                          >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5">
-                                <span className="truncate text-sm font-bold text-foreground">
-                                  {group.className}
-                                </span>
-                                {group.gradeLevelId ? (
-                                  <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                                    {gradeLevelLabel(group.gradeLevelId, locale)}
-                                  </span>
-                                ) : null}
-                              </div>
-                              <p className="mt-0.5 truncate text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-                                {subjectSummary}
-                              </p>
-                              <p className="truncate text-[10px] text-muted-foreground">
-                                {[`${uniqueCurrIds.size} giáo trình`, group.schoolName].filter(Boolean).join(' · ')}
-                              </p>
-                            </div>
-                            <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-                          </button>
-                        )
-                      })}
-                    </div>
-                  )}
                 </div>
               ) : step === 'subject' && draftClassGroup ? (
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {draftClassGroup.subjects.map((subj) => {
-                    const count = curricula.filter((c) => studioCurriculumMatchesClass(c, subj)).length
-                    const isCurrent = selectedClass?.key === subj.key
-                    return (
+                <div className="space-y-3">
+                  {/* Thanh thao tác nhanh của lớp ở bước chọn Môn */}
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/30 p-2.5">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-foreground">
+                        Lớp {draftClassGroup.className} · {draftClassGroup.studentCount} học sinh
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        Chọn môn để vào bảng quản lý môn (Việc cần làm, Ôn bài, Đề thi, BTVN) & mở giáo trình
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
                       <button
-                        key={subj.key}
                         type="button"
-                        onClick={() => handlePickSubject(subj)}
-                        className={cn(
-                          'flex items-center justify-between gap-2 rounded-xl border px-3.5 py-3 text-left transition hover:border-sky-400 hover:bg-sky-50/60 dark:hover:bg-sky-950/30',
-                          isCurrent
-                            ? 'border-sky-400 bg-sky-50/80 dark:border-sky-700 dark:bg-sky-950/40'
-                            : 'border-border/70 bg-card'
-                        )}
+                        onClick={() =>
+                          triggerAndClose({
+                            kind: 'class-overview',
+                            classId: draftClassGroup.classId,
+                            className: draftClassGroup.className,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border bg-background px-2.5 py-1.5 text-[11px] font-semibold text-foreground hover:bg-accent"
                       >
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-bold text-foreground">{subj.subjectLabel}</p>
-                          <p className="mt-0.5 text-[11px] text-muted-foreground">
-                            {count} giáo trình đúng khối
-                          </p>
-                        </div>
-                        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        <GraduationCap className="h-3.5 w-3.5 text-violet-600" />
+                        <span>Tổng quan lớp</span>
                       </button>
-                    )
-                  })}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          triggerAndClose({
+                            kind: 'class-students',
+                            classId: draftClassGroup.classId,
+                            className: draftClassGroup.className,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                      >
+                        <UserPlus className="h-3.5 w-3.5" />
+                        <span>Học sinh / Thêm HS</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {draftClassGroup.subjects.map((subj) => {
+                      const count = curricula.filter((c) => studioCurriculumMatchesClass(c, subj)).length
+                      const isCurrent = selectedClass?.key === subj.key
+                      return (
+                        <button
+                          key={subj.key}
+                          type="button"
+                          onClick={() => handlePickSubject(subj)}
+                          className={cn(
+                            'flex items-center justify-between gap-2 rounded-xl border px-3.5 py-3 text-left transition hover:border-sky-400 hover:bg-sky-50/60 dark:hover:bg-sky-950/30',
+                            isCurrent
+                              ? 'border-sky-400 bg-sky-50/80 dark:border-sky-700 dark:bg-sky-950/40'
+                              : 'border-border/70 bg-card'
+                          )}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-bold text-foreground">{subj.subjectLabel}</p>
+                            <p className="mt-0.5 text-[11px] text-muted-foreground">
+                              {count} giáo trình · Việc cần làm · Đề thi · Ôn bài · BTVN
+                            </p>
+                          </div>
+                          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        </button>
+                      )
+                    })}
+                  </div>
                 </div>
               ) : step === 'curriculum' ? (
-                <div className="space-y-2">
+                <div className="space-y-3">
+                  {/* BẢNG QUẢN LÝ ĐẦY ĐỦ CỦA LỚP + MÔN ĐANG CHỌN (mở dạng lớp phủ trên nền Slide) */}
+                  {draftSubjectOption ? (
+                    <div className="space-y-2 rounded-2xl border border-slate-200/90 bg-muted/25 p-2.5 dark:border-slate-800">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 px-1">
+                        <p className="text-[11px] font-bold text-foreground">
+                          Các mục của lớp {draftSubjectOption.className} · Môn {draftSubjectOption.subjectLabel}
+                          {typeof draftSubjectOption.studentCount === 'number'
+                            ? ` (${draftSubjectOption.studentCount} HS)`
+                            : ''}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            triggerAndClose({
+                              kind: 'class-overview',
+                              classId: draftSubjectOption.classId,
+                              className: draftSubjectOption.className,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-700 hover:underline dark:text-violet-300"
+                        >
+                          <span>Tổng quan lớp</span>
+                          <ChevronRight className="h-3 w-3" />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                        <button
+                          type="button"
+                          onClick={() => triggerAndClose({ kind: 'class-subject-hub', classOption: draftSubjectOption })}
+                          className="flex flex-col gap-0.5 rounded-xl border border-orange-200 bg-orange-50/90 p-2 text-left transition hover:bg-orange-100 dark:border-orange-900/70 dark:bg-orange-950/40"
+                        >
+                          <span className="flex items-center gap-1 text-[11px] font-bold text-orange-900 dark:text-orange-200">
+                            <BellRing className="h-3.5 w-3.5 shrink-0 text-orange-600" />
+                            <span className="truncate">Việc cần làm</span>
+                          </span>
+                          <span className="truncate text-[10px] text-orange-800/80 dark:text-orange-300/80">
+                            Tổng quan môn & học lực
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            triggerAndClose({
+                              kind: 'class-students',
+                              classId: draftSubjectOption.classId,
+                              className: draftSubjectOption.className,
+                              subjectId: draftSubjectOption.subjectId,
+                              subjectLabel: draftSubjectOption.subjectLabel,
+                            })
+                          }
+                          className="flex flex-col gap-0.5 rounded-xl border border-emerald-200 bg-emerald-50/90 p-2 text-left transition hover:bg-emerald-100 dark:border-emerald-900/70 dark:bg-emerald-950/40"
+                        >
+                          <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-900 dark:text-emerald-200">
+                            <UserPlus className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                            <span className="truncate">Học sinh</span>
+                          </span>
+                          <span className="truncate text-[10px] text-emerald-800/80 dark:text-emerald-300/80">
+                            Sĩ số & thêm học sinh
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => triggerAndClose({ kind: 'class-review', classOption: draftSubjectOption })}
+                          className="flex flex-col gap-0.5 rounded-xl border border-sky-200 bg-sky-50/90 p-2 text-left transition hover:bg-sky-100 dark:border-sky-900/70 dark:bg-sky-950/40"
+                        >
+                          <span className="flex items-center gap-1 text-[11px] font-bold text-sky-900 dark:text-sky-200">
+                            <BookOpenCheck className="h-3.5 w-3.5 shrink-0 text-sky-600" />
+                            <span className="truncate">Ôn bài</span>
+                          </span>
+                          <span className="truncate text-[10px] text-sky-800/80 dark:text-sky-300/80">
+                            Duyệt bài & báo cáo
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => triggerAndClose({ kind: 'class-games', classOption: draftSubjectOption })}
+                          className="flex flex-col gap-0.5 rounded-xl border border-rose-200 bg-rose-50/90 p-2 text-left transition hover:bg-rose-100 dark:border-rose-900/70 dark:bg-rose-950/40"
+                        >
+                          <span className="flex items-center gap-1 text-[11px] font-bold text-rose-900 dark:text-rose-200">
+                            <Gamepad2 className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                            <span className="truncate">Trò chơi</span>
+                          </span>
+                          <span className="truncate text-[10px] text-rose-800/80 dark:text-rose-300/80">
+                            Chơi trực tiếp trên lớp
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => triggerAndClose({ kind: 'class-exams', classOption: draftSubjectOption })}
+                          className="flex flex-col gap-0.5 rounded-xl border border-indigo-200 bg-indigo-50/90 p-2 text-left transition hover:bg-indigo-100 dark:border-indigo-900/70 dark:bg-indigo-950/40"
+                        >
+                          <span className="flex items-center gap-1 text-[11px] font-bold text-indigo-900 dark:text-indigo-200">
+                            <ClipboardList className="h-3.5 w-3.5 shrink-0 text-indigo-600" />
+                            <span className="truncate">Đề thi lớp</span>
+                          </span>
+                          <span className="truncate text-[10px] text-indigo-800/80 dark:text-indigo-300/80">
+                            QR, chấm tự luận AI
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => triggerAndClose({ kind: 'class-homework', classOption: draftSubjectOption })}
+                          className="flex flex-col gap-0.5 rounded-xl border border-amber-200 bg-amber-50/90 p-2 text-left transition hover:bg-amber-100 dark:border-amber-900/70 dark:bg-amber-950/40"
+                        >
+                          <span className="flex items-center gap-1 text-[11px] font-bold text-amber-900 dark:text-amber-200">
+                            <NotebookPen className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                            <span className="truncate">Bài tập VN</span>
+                          </span>
+                          <span className="truncate text-[10px] text-amber-800/80 dark:text-amber-300/80">
+                            Phiếu đã giao cho lớp
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => triggerAndClose({ kind: 'class-grades', classOption: draftSubjectOption })}
+                          className="flex flex-col gap-0.5 rounded-xl border border-teal-200 bg-teal-50/90 p-2 text-left transition hover:bg-teal-100 dark:border-teal-900/70 dark:bg-teal-950/40"
+                        >
+                          <span className="flex items-center gap-1 text-[11px] font-bold text-teal-900 dark:text-teal-200">
+                            <Table2 className="h-3.5 w-3.5 shrink-0 text-teal-600" />
+                            <span className="truncate">Sổ điểm</span>
+                          </span>
+                          <span className="truncate text-[10px] text-teal-800/80 dark:text-teal-300/80">
+                            Tổng hợp & xuất Excel
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => triggerAndClose({ kind: 'create-exam', classOption: draftSubjectOption })}
+                          className="flex flex-col gap-0.5 rounded-xl border border-violet-200 bg-violet-50/90 p-2 text-left transition hover:bg-violet-100 dark:border-violet-900/70 dark:bg-violet-950/40"
+                        >
+                          <span className="flex items-center gap-1 text-[11px] font-bold text-violet-900 dark:text-violet-200">
+                            <Plus className="h-3.5 w-3.5 shrink-0 text-violet-600" />
+                            <span className="truncate">Tạo đề thi</span>
+                          </span>
+                          <span className="truncate text-[10px] text-violet-800/80 dark:text-violet-300/80">
+                            Gắn sẵn lớp {draftSubjectOption.className}
+                          </span>
+                        </button>
+                      </div>
+
+                      {/* Thanh tạo nhanh cho lớp đang chọn */}
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectClassOnly(draftSubjectOption)
+                            triggerAndClose({ kind: 'create-curriculum', classOption: draftSubjectOption })
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg bg-violet-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-violet-700"
+                        >
+                          <Plus className="h-3 w-3" />
+                          <span>Tạo giáo trình</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => triggerAndClose({ kind: 'create-homework', classOption: draftSubjectOption })}
+                          className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                        >
+                          <Plus className="h-3 w-3" />
+                          <span>Tạo bài tập về nhà</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {/* Danh sách Giáo trình để mở Slide giảng bài */}
                   {curricula.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-amber-400/60 bg-amber-50/50 p-5 text-center dark:bg-amber-950/20">
                       <Sparkles className="mx-auto mb-2 h-6 w-6 text-amber-500" />
@@ -596,9 +928,8 @@ export function StudioContextPicker({
                         <button
                           type="button"
                           onClick={() => {
-                            setOpen(false)
                             onSelectClassOnly(draftSubjectOption)
-                            onOpenCreate(draftSubjectOption)
+                            triggerAndClose({ kind: 'create-curriculum', classOption: draftSubjectOption })
                           }}
                           className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-700"
                         >
@@ -609,11 +940,11 @@ export function StudioContextPicker({
                     </div>
                   ) : (
                     <div className="space-y-1">
-                      {draftSubjectOption ? (
-                        <p className="px-1.5 text-[11px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
-                          Đúng môn & khối · {draftSubjectOption.className} ({matchingCurricula.length})
-                        </p>
-                      ) : null}
+                      <p className="px-1.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
+                        {draftSubjectOption
+                          ? `Giáo trình đúng môn & khối · ${draftSubjectOption.className} (${matchingCurricula.length})`
+                          : `Giáo trình của tôi (${matchingCurricula.length})`}
+                      </p>
                       {matchingCurricula.map((item) => {
                         const isActive = item.id === activeCurriculum?.id && !isSampleMode
                         return (
@@ -720,44 +1051,47 @@ export function StudioContextPicker({
               ) : null}
             </div>
 
-            {/* Chân bảng hành động nhanh */}
+            {/* Chân bảng hành động nhanh nhất quán */}
             <div className="flex flex-wrap items-center gap-2 border-t bg-muted/30 px-3 py-2.5">
               <button
                 type="button"
-                onClick={() => {
-                  setOpen(false)
-                  onOpenCreate(draftSubjectOption ?? selectedClass)
-                }}
+                onClick={() => triggerAndClose({ kind: 'create-curriculum', classOption: currentContextClass })}
                 className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-violet-600 px-3 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-violet-700"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>Tạo giáo trình mới</span>
+                <span>Tạo giáo trình</span>
               </button>
-              {step === 'class' ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpen(false)
-                    onOpenClasses()
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border bg-background px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-accent"
-                >
-                  <GraduationCap className="h-3.5 w-3.5 text-emerald-600" />
-                  <span>Quản lý lớp</span>
-                </button>
-              ) : curricula.length > 0 ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpen(false)
-                    onOpenLibrary()
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border bg-background px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-accent"
-                >
-                  <FolderOpen className="h-3.5 w-3.5 text-violet-600" />
-                  <span>Kho giáo trình</span>
-                </button>
-              ) : null}
+              <button
+                type="button"
+                onClick={() => triggerAndClose({ kind: 'create-class' })}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200"
+              >
+                <Plus className="h-3.5 w-3.5 text-emerald-600" />
+                <span>Tạo lớp</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  triggerAndClose(
+                    curricula.length > 0 && step !== 'class'
+                      ? { kind: 'library' }
+                      : { kind: 'classes-list' }
+                  )
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl border bg-background px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-accent"
+              >
+                {curricula.length > 0 && step !== 'class' ? (
+                  <>
+                    <FolderOpen className="h-3.5 w-3.5 text-violet-600" />
+                    <span>Kho bài</span>
+                  </>
+                ) : (
+                  <>
+                    <GraduationCap className="h-3.5 w-3.5 text-emerald-600" />
+                    <span>Tất cả lớp</span>
+                  </>
+                )}
+              </button>
             </div>
           </div>
         </div>

@@ -409,6 +409,7 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
       answerVisibility?: unknown
       typingSpeedMs?: unknown
       currentIndex?: unknown
+      blockIndex?: unknown
       typingOn?: unknown
       control?: unknown
       typingExact?: unknown
@@ -432,6 +433,46 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
       }
       if (typeof payload.typingSpeedMs === 'number' && payload.typingSpeedMs >= 15 && payload.typingSpeedMs <= 180) {
         setTypingSpeedMs(payload.typingSpeedMs)
+      }
+      const incomingSlideIndex =
+        typeof payload.currentIndex === 'number' && Number.isFinite(payload.currentIndex)
+          ? Math.max(0, Math.floor(payload.currentIndex))
+          : null
+      const incomingBlockIndex =
+        typeof payload.blockIndex === 'number' && Number.isFinite(payload.blockIndex)
+          ? Math.max(0, Math.floor(payload.blockIndex))
+          : null
+      const curData = dataRef.current
+      if (
+        curData &&
+        incomingSlideIndex != null &&
+        incomingSlideIndex < curData.slides.length
+      ) {
+        const clampedBlock =
+          incomingBlockIndex != null
+            ? incomingBlockIndex
+            : curData.currentIndex === incomingSlideIndex
+              ? (curData.activeBlockIndex ?? 0)
+              : 0
+        if (curData.currentIndex !== incomingSlideIndex || (curData.activeBlockIndex ?? 0) !== clampedBlock) {
+          followedSlideRef.current = incomingSlideIndex
+          slideHoldRef.current = { index: incomingSlideIndex, until: Date.now() + 900 }
+          if (curData.currentIndex !== incomingSlideIndex) {
+            progressRef.current = {}
+            phaseRef.current = ''
+          }
+          dataRef.current = { ...curData, currentIndex: incomingSlideIndex, activeBlockIndex: clampedBlock }
+          setData((d) =>
+            d
+              ? {
+                  ...d,
+                  currentIndex: incomingSlideIndex,
+                  activeBlockIndex: clampedBlock,
+                  ...(d.currentIndex !== incomingSlideIndex ? { answerRevealProgress: {} } : {}),
+                }
+              : d
+          )
+        }
       }
       const held = Object.values(clock.paused).some(Boolean)
       if (wr != null && typeof wr === 'object') {
@@ -475,6 +516,41 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
       })
     }
 
+    const applySlideGo = (raw: { index?: unknown; blockIndex?: unknown }) => {
+      if (typeof raw.index !== 'number' || !Number.isFinite(raw.index)) return
+      const index = Math.max(0, Math.floor(raw.index))
+      followedSlideRef.current = index
+      const blockIndex =
+        typeof raw.blockIndex === 'number' && Number.isFinite(raw.blockIndex)
+          ? Math.max(0, Math.floor(raw.blockIndex))
+          : null
+      slideHoldRef.current = { index, until: Date.now() + 1500 }
+      setData((d) => {
+        if (!d) return d
+        const slideChanged = d.currentIndex !== index
+        const nextBlock = blockIndex == null ? (slideChanged ? 0 : (d.activeBlockIndex ?? 0)) : blockIndex
+        if (!slideChanged && (d.activeBlockIndex ?? 0) === nextBlock) return d
+        if (slideChanged) {
+          progressRef.current = {}
+          typingAimRef.current = null
+          phaseRef.current = ''
+          typingRevealBus.publish({}, '')
+          return { ...d, currentIndex: index, activeBlockIndex: nextBlock, answerRevealProgress: {} }
+        }
+        // Cùng slide, chuyển đoạn (vd Quy tắc -> Ví dụ): đồng bộ lại tiến độ đoạn mới về đúng mốc bắt đầu gõ
+        const nextKey = `${index}-${nextBlock}`
+        if (nextBlock > (d.activeBlockIndex ?? 0) && (progressRef.current[nextKey] ?? 0) > 0) {
+          const cleaned = { ...progressRef.current }
+          delete cleaned[nextKey]
+          progressRef.current = cleaned
+          phaseRef.current = ''
+          typingRevealBus.publish(cleaned, '')
+          return { ...d, currentIndex: index, activeBlockIndex: nextBlock, answerRevealProgress: cleaned }
+        }
+        return { ...d, currentIndex: index, activeBlockIndex: nextBlock }
+      })
+    }
+
     const handler = (ev: MessageEvent) => {
       if (ev.origin !== window.location.origin) return
       if (!acceptWire(seenWireRef.current, ev.data)) return
@@ -483,17 +559,7 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
         return
       }
       if (ev.data?.type === 'slide-go' && typeof ev.data.index === 'number') {
-        const index = ev.data.index
-        followedSlideRef.current = index
-        const hasBlock = typeof ev.data.blockIndex === 'number' && Number.isFinite(ev.data.blockIndex)
-        const blockIndex = hasBlock ? Math.max(0, Math.floor(ev.data.blockIndex)) : null
-        slideHoldRef.current = { index, until: Date.now() + 1500 }
-        setData((d) => {
-          if (!d) return d
-          const nextBlock = blockIndex == null ? (d.currentIndex === index ? (d.activeBlockIndex ?? 0) : 0) : blockIndex
-          if (d.currentIndex === index && (d.activeBlockIndex ?? 0) === nextBlock) return d
-          return { ...d, currentIndex: index, activeBlockIndex: nextBlock }
-        })
+        applySlideGo(ev.data)
         return
       }
       if (ev.data?.type === 'worksheet-answer-reveal') {
@@ -526,17 +592,7 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
           return
         }
         if (event.data?.type === 'slide-go' && typeof event.data.index === 'number') {
-          const index = event.data.index
-          followedSlideRef.current = index
-          const hasBlock = typeof event.data.blockIndex === 'number' && Number.isFinite(event.data.blockIndex)
-          const blockIndex = hasBlock ? Math.max(0, Math.floor(event.data.blockIndex)) : null
-          slideHoldRef.current = { index, until: Date.now() + 1500 }
-          setData((d) => {
-            if (!d) return d
-            const nextBlock = blockIndex == null ? (d.currentIndex === index ? (d.activeBlockIndex ?? 0) : 0) : blockIndex
-            if (d.currentIndex === index && (d.activeBlockIndex ?? 0) === nextBlock) return d
-            return { ...d, currentIndex: index, activeBlockIndex: nextBlock }
-          })
+          applySlideGo(event.data)
         } else if (event.data?.type === 'worksheet-answer-reveal') applyAnswerRevealOnly(event.data)
         else applyCurriculumPayload(event)
       })

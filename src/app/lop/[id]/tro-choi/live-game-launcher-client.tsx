@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, Bell, BookOpen, Gamepad2, Loader2, Play, Sparkles, Trophy, Users, Zap } from 'lucide-react'
+import { ArrowLeft, Bell, BookOpen, Gamepad2, Loader2, Play, RefreshCw, Sparkles, Trophy, Users, Zap } from 'lucide-react'
 import type { LiveGameKind } from '@/lib/db/live-game-pg'
 
 export type LaunchableLessonOption = {
@@ -99,7 +99,54 @@ export function LiveGameLauncherClient({
     { classId, className, schoolName: '' }
   const [gameKind, setGameKind] = useState<LiveGameKind>('speed_quiz')
   const [creating, setCreating] = useState(false)
+  const [regenerating, setRegenerating] = useState(false)
+  const [regenNotice, setRegenNotice] = useState<string | null>(null)
+  const [insufficientCredits, setInsufficientCredits] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const handleRegenerateQuestions = async () => {
+    if (regenerating || !selectedLesson) return
+    if (
+      !window.confirm(
+        `Tạo lại toàn bộ câu hỏi trò chơi & bài ôn cho "${selectedLesson.label}" bằng AI? (Phí 0,5 credit)`
+      )
+    ) {
+      return
+    }
+    setRegenerating(true)
+    setError(null)
+    setRegenNotice(null)
+    setInsufficientCredits(false)
+    try {
+      const res = await fetch('/api/learning-path/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          curriculumId: selectedLesson.curriculumId,
+          lessonNo: selectedLesson.lessonNo,
+          regenerate: true,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setError(data?.error || 'Không tạo lại được bộ câu hỏi bằng AI.')
+        if (res.status === 402 || data?.code === 'INSUFFICIENT_CREDITS') {
+          setInsufficientCredits(true)
+        }
+        return
+      }
+      setRegenNotice(
+        data?.creditsCharged
+          ? 'Đã tạo lại bộ câu hỏi trò chơi mới bằng AI (đã trừ 0,5 credit).'
+          : 'Đã tạo lại bộ câu hỏi trò chơi mới bằng AI.'
+      )
+      router.refresh()
+    } catch {
+      setError('Lỗi mạng khi tạo lại bộ câu hỏi trò chơi.')
+    } finally {
+      setRegenerating(false)
+    }
+  }
 
   const handleLaunch = async () => {
     if (creating) return
@@ -282,6 +329,26 @@ export function LiveGameLauncherClient({
                 )
               })}
             </div>
+            {selectedLesson ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/80 bg-muted/25 px-3 py-2 text-xs">
+                <span className="text-muted-foreground">
+                  Bộ câu hỏi được tạo sẵn tự động từ giáo trình và dùng chung cho mọi giáo viên.
+                </span>
+                <button
+                  type="button"
+                  disabled={regenerating || creating}
+                  onClick={handleRegenerateQuestions}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-semibold text-foreground transition hover:bg-muted disabled:opacity-50"
+                >
+                  {regenerating ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  Tạo lại câu hỏi AI (0,5 credit)
+                </button>
+              </div>
+            ) : null}
           </div>
 
           {/* Bước 3: Chọn chế độ chơi */}
@@ -311,10 +378,24 @@ export function LiveGameLauncherClient({
             </div>
           </div>
 
-          {error ? (
-            <p className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
-              {error}
+          {regenNotice ? (
+            <p className="rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-medium text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
+              {regenNotice}
             </p>
+          ) : null}
+
+          {error ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
+              <span>{error}</span>
+              {insufficientCredits ? (
+                <Link
+                  href="/nap-credit"
+                  className="shrink-0 rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-rose-700"
+                >
+                  Nạp thêm credit →
+                </Link>
+              ) : null}
+            </div>
           ) : null}
 
           <button

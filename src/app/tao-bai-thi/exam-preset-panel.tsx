@@ -65,6 +65,7 @@ export function ExamPresetPanel({
   gradeLevelId,
   durationMinutes,
   topics,
+  practiceHomework = false,
   tx,
   busy,
   onUse,
@@ -76,6 +77,7 @@ export function ExamPresetPanel({
   gradeLevelId: string
   durationMinutes: number
   topics: string[]
+  practiceHomework?: boolean
   tx: PresetText
   busy: boolean
   onUse: (sourceId: string, openReview: boolean) => void
@@ -95,7 +97,7 @@ export function ExamPresetPanel({
   onErrorRef.current = onError
 
   useEffect(() => {
-    if (!topicKey || durationMinutes <= 0) {
+    if (!subjectId.trim() || !gradeLevelId.trim()) {
       setItems([])
       setOpenId(null)
       setDetail(null)
@@ -107,9 +109,10 @@ export function ExamPresetPanel({
       const params = new URLSearchParams({
         subjectId,
         gradeLevelId,
-        durationMinutes: String(durationMinutes),
-        topics: topicKey,
+        practiceHomework: practiceHomework ? '1' : '0',
       })
+      if (durationMinutes > 0) params.set('durationMinutes', String(durationMinutes))
+      if (topicKey) params.set('topics', topicKey)
       fetch(`/api/exam-session/presets?${params.toString()}`, { cache: 'no-store' })
         .then(async (res) => {
           const data = await res.json().catch(() => ({}))
@@ -130,7 +133,7 @@ export function ExamPresetPanel({
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [subjectId, gradeLevelId, durationMinutes, topicKey])
+  }, [subjectId, gradeLevelId, durationMinutes, topicKey, practiceHomework])
 
   const openPreset = async (id: string) => {
     if (openId === id) {

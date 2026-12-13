@@ -2,12 +2,23 @@
 
 import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { FileSpreadsheet, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { Dictionary } from '@/lib/i18n/dictionaries'
 import { fillAnswerCardText } from '@/lib/lop/answer-card'
 import type { RosterImportErrorCode } from '@/lib/lop/class-roster'
 
-export function RosterImportButtons({ classId, t }: { classId: string; t: Dictionary['classes'] }) {
+export function RosterImportButtons({
+  classId,
+  t,
+  compact = false,
+  onStatusChange,
+}: {
+  classId: string
+  t: Dictionary['classes']
+  compact?: boolean
+  onStatusChange?: (status: { message: string; error: string }) => void
+}) {
   const router = useRouter()
   const inputRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
@@ -25,49 +36,89 @@ export function RosterImportButtons({ classId, t }: { classId: string; t: Dictio
     setBusy(true)
     setMessage('')
     setError('')
+    onStatusChange?.({ message: '', error: '' })
     try {
       const body = new FormData()
       body.set('file', file)
       const res = await fetch(`/api/lop/${classId}/roster/import`, { method: 'POST', body })
       const data = await res.json().catch(() => null)
       if (!res.ok) {
-        setError(
+        const nextError =
           data?.error === 'missing_code_column'
             ? t.rosterCodeRequired
             : typeof data?.error === 'string' && data.error !== 'file' && data.error !== 'save' && data.error !== 'forbidden'
               ? data.error
               : t.rosterImportFailed
-        )
+        setError(nextError)
         const issues = Array.isArray(data?.errors) ? data.errors : []
-        if (issues.length > 0) {
-          setMessage(
-            issues
+        const nextMessage =
+          issues.length > 0
+            ? issues
+                .map((item: { row?: number; code?: RosterImportErrorCode }) =>
+                  fillAnswerCardText(t.rosterRowError, { row: item.row ?? '', message: rowMessage(item.code ?? 'bad_birth') })
+                )
+                .join('\n')
+            : ''
+        if (nextMessage) setMessage(nextMessage)
+        onStatusChange?.({ message: nextMessage, error: nextError })
+        return
+      }
+      const nextMessage = fillAnswerCardText(t.rosterImportDone, { updated: data?.updated ?? 0, inserted: data?.inserted ?? 0 })
+      setMessage(nextMessage)
+      const issues = Array.isArray(data?.errors) ? data.errors : []
+      const nextError =
+        issues.length > 0
+          ? issues
               .map((item: { row?: number; code?: RosterImportErrorCode }) =>
                 fillAnswerCardText(t.rosterRowError, { row: item.row ?? '', message: rowMessage(item.code ?? 'bad_birth') })
               )
               .join('\n')
-          )
-        }
-        return
-      }
-      setMessage(fillAnswerCardText(t.rosterImportDone, { updated: data?.updated ?? 0, inserted: data?.inserted ?? 0 }))
-      const issues = Array.isArray(data?.errors) ? data.errors : []
-      if (issues.length > 0) {
-        setError(
-          issues
-            .map((item: { row?: number; code?: RosterImportErrorCode }) =>
-              fillAnswerCardText(t.rosterRowError, { row: item.row ?? '', message: rowMessage(item.code ?? 'bad_birth') })
-            )
-            .join('\n')
-        )
-      }
+          : ''
+      if (nextError) setError(nextError)
+      onStatusChange?.({ message: nextMessage, error: nextError })
       router.refresh()
     } catch {
       setError(t.rosterImportFailed)
+      onStatusChange?.({ message: '', error: t.rosterImportFailed })
     } finally {
       setBusy(false)
       if (inputRef.current) inputRef.current.value = ''
     }
+  }
+
+  if (compact) {
+    return (
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-xs" title={t.rosterImportHint} asChild>
+          <a href={`/api/lop/${classId}/roster/template`}>
+            <FileSpreadsheet className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            <span>{t.rosterTemplate}</span>
+          </a>
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="h-8 gap-1.5 px-2.5 text-xs"
+          title={t.rosterImportHint}
+          disabled={busy}
+          onClick={() => inputRef.current?.click()}
+        >
+          <Upload className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span>{busy ? t.rosterImporting : t.rosterImport}</span>
+        </Button>
+        <input
+          ref={inputRef}
+          type="file"
+          accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            if (file) void onFile(file)
+          }}
+        />
+      </div>
+    )
   }
 
   return (

@@ -13,6 +13,8 @@ import { getServerDictionary } from '@/lib/i18n/server'
 import { CreationToolPageShell } from '@/components/layout/creation-tool-page-shell'
 import { GAN_PHIEU_RELATED } from '@/lib/creation-tool-sidebar-config'
 import { tutoringClassFeatureBlock } from '@/lib/db/tutoring-package-pg'
+import { inferGradeLevelIdFromClassName } from '@/app/tao-giao-trinh/lib/curriculum-subjects'
+import { syncCachedExamsAndHomeworksIntoClassPg } from '@/lib/db/subject-grade-auto-sync-pg'
 import { ClassNameTag } from '../class-name-tag'
 import { classSubjectScopeFromSearch } from '../lop-class-detail-view'
 import GanPhieuClient, { type ClassHomeworkSession } from './gan-phieu-client'
@@ -53,6 +55,15 @@ export default async function GanPhieuPage({
   const focusSubject = classSubjectScopeFromSearch(await searchParams)
   if (focusSubject && focusSubject.teacherId !== user.id) {
     redirect(`/lop/${classId}`)
+  }
+  const effectiveGrade = inferGradeLevelIdFromClassName(cls.name)
+  if (focusSubject?.subjectId && effectiveGrade) {
+    await syncCachedExamsAndHomeworksIntoClassPg({
+      classId,
+      teacherId: user.id,
+      subjectId: focusSubject.subjectId,
+      gradeLevelId: effectiveGrade,
+    }).catch(() => {})
   }
   const sessionRows = await fetchHomeworkExamSessionsForGanPhieuPg(classId, user.id)
   if (sessionRows === null) notFound()

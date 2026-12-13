@@ -35,6 +35,10 @@ import { shuffleArray } from '@/lib/exam-layout-token'
 import { defaultPublicOrigin } from '@/lib/public-app-origin'
 import { phonePublicHref } from '@/lib/curriculum/phone-remote-public-origin'
 import { notifyClassStudentsOfAssignment } from '@/lib/lop/notify-class-assignment'
+import {
+  fanOutExamSessionToMatchingClassesPg,
+  listTeacherMatchingClassesForSubjectGradePg,
+} from '@/lib/db/subject-grade-auto-sync-pg'
 
 /** Hàng từ worksheet_questions / ngân hàng — annotate để TS khớp khi client là service role. */
 type WorksheetQuestionPick = {
@@ -323,65 +327,81 @@ export async function POST(req: NextRequest) {
     }
     const pickedQuestions: NewExamQuestion[] = []
 
-    if (!classId) {
-      return NextResponse.json({ error: 'Vui lòng chọn lớp cho bài thi.' }, { status: 400 })
+    let primaryClassId = classId
+    if (!primaryClassId && subjectId && gradeLevelId) {
+      const matchingClasses = await listTeacherMatchingClassesForSubjectGradePg({
+        teacherId: user.id,
+        subjectId,
+        gradeLevelId,
+      })
+      if (matchingClasses.length > 0) {
+        primaryClassId = matchingClasses[0].classId
+      }
     }
 
-    const featureBlock = await tutoringClassFeatureBlock(classId)
-    if (featureBlock === 'grace') {
-      return NextResponse.json({ error: 'Gói lớp học thêm đã hết hạn. Chỉ xem được danh sách lớp.' }, { status: 403 })
-    }
-    if (featureBlock === 'dissolved') {
-      return NextResponse.json({ error: 'Lớp này đã giải tán.' }, { status: 404 })
-    }
-
-    const clsFetch = await fetchClassForExamSessionCreatePg(classId)
-    if (clsFetch === null) {
-      return NextResponse.json({ error: 'Không thể đọc lớp.' }, { status: 503 })
-    }
-    if (clsFetch === 'not_found') {
-      return NextResponse.json({ error: 'Không tìm thấy lớp đã chọn.' }, { status: 404 })
-    }
-    const cls = clsFetch
-    const canTeach = await teacherCanTeachInClassPg(classId, user.id)
-    if (canTeach === null) {
-      return NextResponse.json({ error: 'Không thể đọc lớp.' }, { status: 503 })
-    }
-    if (!canTeach) {
-      return NextResponse.json({ error: 'Bạn không có quyền dùng lớp này.' }, { status: 403 })
-    }
-
-    const isTutoring = cls.class_kind === 'tutoring'
+    let cls: {
+      name: string | null
+      school_id: string | null
+      grade_level_id: string | null
+      class_kind: string | null
+    } | null = null
     let finalSchoolId = ''
     let schoolName = ''
-    if (!isTutoring) {
-      finalSchoolId = requestedSchoolId || String(cls.school_id ?? '').trim()
-      if (!finalSchoolId) {
-        return NextResponse.json({ error: 'Vui lòng chọn trường trước khi tạo bài thi.' }, { status: 400 })
+
+    if (primaryClassId) {
+      const featureBlock = await tutoringClassFeatureBlock(primaryClassId)
+      if (featureBlock === 'grace') {
+        return NextResponse.json({ error: 'Gói lớp học thêm đã hết hạn. Chỉ xem được danh sách lớp.' }, { status: 403 })
       }
-      const schoolRow = await fetchSchoolByIdPg(finalSchoolId)
-      if (!schoolRow) {
-        return NextResponse.json({ error: 'Không tìm thấy trường đã chọn.' }, { status: 404 })
+      if (featureBlock === 'dissolved') {
+        return NextResponse.json({ error: 'Lớp này đã giải tán.' }, { status: 404 })
       }
-      schoolName = String(schoolRow.name ?? '')
-    }
-    if (!isTutoring && String(cls.school_id ?? '').trim() && String(cls.school_id ?? '').trim() !== finalSchoolId) {
-      return NextResponse.json({ error: 'Lớp đã gắn với trường khác. Vui lòng chọn đúng trường của lớp.' }, { status: 400 })
-    }
-    if (!isTutoring && !String(cls.school_id ?? '').trim()) {
-      const up = await updateClassSchoolAndGradeIfUnsetPg(
-        classId,
-        user.id,
-        finalSchoolId,
-        gradeLevelId || null
-      )
-      if (up === null) {
-        return NextResponse.json({ error: 'Không thể cập nhật lớp.' }, { status: 503 })
+
+      const clsFetch = await fetchClassForExamSessionCreatePg(primaryClassId)
+      if (clsFetch === null) {
+        return NextResponse.json({ error: 'Không thể đọc lớp.' }, { status: 503 })
       }
-    } else if (gradeLevelId && String(cls.grade_level_id ?? '').trim() !== gradeLevelId) {
-      const up = await updateClassGradeLevelIfDifferentPg(classId, user.id, gradeLevelId)
-      if (up === null) {
-        return NextResponse.json({ error: 'Không thể cập nhật khối lớp.' }, { status: 503 })
+      if (clsFetch === 'not_found') {
+        return NextResponse.json({ error: 'Không tìm thấy lớp đã chọn.' }, { status: 404 })
+      }
+      cls = clsFetch
+      const canTeach = await teacherCanTeachInClassPg(primaryClassId, user.id)
+      if (canTeach === null) {
+        return NextResponse.json({ error: 'Không thể đọc lớp.' }, { status: 503 })
+      }
+      if (!canTeach) {
+        return NextResponse.json({ error: 'Bạn không có quyền dùng lớp này.' }, { status: 403 })
+      }
+
+      const isTutoring = cls.class_kind === 'tutoring'
+      if (!isTutoring) {
+        finalSchoolId = requestedSchoolId || String(cls.school_id ?? '').trim()
+        if (finalSchoolId) {
+          const schoolRow = await fetchSchoolByIdPg(finalSchoolId)
+          if (!schoolRow) {
+            return NextResponse.json({ error: 'Không tìm thấy trường đã chọn.' }, { status: 404 })
+          }
+          schoolName = String(schoolRow.name ?? '')
+        }
+      }
+      if (!isTutoring && String(cls.school_id ?? '').trim() && finalSchoolId && String(cls.school_id ?? '').trim() !== finalSchoolId) {
+        return NextResponse.json({ error: 'Lớp đã gắn với trường khác. Vui lòng chọn đúng trường của lớp.' }, { status: 400 })
+      }
+      if (!isTutoring && !String(cls.school_id ?? '').trim() && finalSchoolId) {
+        const up = await updateClassSchoolAndGradeIfUnsetPg(
+          primaryClassId,
+          user.id,
+          finalSchoolId,
+          gradeLevelId || null
+        )
+        if (up === null) {
+          return NextResponse.json({ error: 'Không thể cập nhật lớp.' }, { status: 503 })
+        }
+      } else if (gradeLevelId && String(cls.grade_level_id ?? '').trim() !== gradeLevelId) {
+        const up = await updateClassGradeLevelIfDifferentPg(primaryClassId, user.id, gradeLevelId)
+        if (up === null) {
+          return NextResponse.json({ error: 'Không thể cập nhật khối lớp.' }, { status: 503 })
+        }
       }
     }
 
@@ -597,6 +617,37 @@ export async function POST(req: NextRequest) {
     const calculatedMinutesPerQuestion = perQuestionMinutes.length > 0
       ? perQuestionMinutes.reduce((sum, m) => sum + (Number.isFinite(m) ? m : 0), 0) / perQuestionMinutes.length
       : weightedMinutesPerQuestion
+    const sessionConfig = {
+      lessonTopics,
+      curriculumTopics,
+      difficulty,
+      selectionMode,
+      requestedQuizCount,
+      requestedQuizByDifficulty,
+      requestedEssayCount,
+      quizMinutesEasy,
+      quizMinutesMedium,
+      quizMinutesHard,
+      quizPointsEasy,
+      quizPointsMedium,
+      quizPointsHard,
+      essayMinutesById,
+      essayPointsById,
+      quizMinutesById,
+      quizPointsById,
+      calculatedDurationMinutes,
+      finalDurationMinutes,
+      classId: primaryClassId || null,
+      schoolId: finalSchoolId || null,
+      practiceHomework,
+      scoring: {
+        quizPointsMax,
+        essayPointsMax,
+        quizCount: nQuiz,
+        essayCount: nEssay,
+        perQuestionWeights: true,
+      },
+    }
     const sessionInsert = await insertExamSessionCreatePg({
       code,
       teacherId: user.id,
@@ -604,41 +655,11 @@ export async function POST(req: NextRequest) {
       examType,
       subjectId,
       gradeLevelId,
-      classId,
+      classId: primaryClassId || null,
       schoolId: finalSchoolId || null,
       durationMinutes: finalDurationMinutes,
       minutesPerQuestion: calculatedMinutesPerQuestion,
-      config: {
-        lessonTopics,
-        curriculumTopics,
-        difficulty,
-        selectionMode,
-        requestedQuizCount,
-        requestedQuizByDifficulty,
-        requestedEssayCount,
-        quizMinutesEasy,
-        quizMinutesMedium,
-        quizMinutesHard,
-        quizPointsEasy,
-        quizPointsMedium,
-        quizPointsHard,
-        essayMinutesById,
-        essayPointsById,
-        quizMinutesById,
-        quizPointsById,
-        calculatedDurationMinutes,
-        finalDurationMinutes,
-        classId,
-        schoolId: finalSchoolId || null,
-        practiceHomework,
-        scoring: {
-          quizPointsMax,
-          essayPointsMax,
-          quizCount: nQuiz,
-          essayCount: nEssay,
-          perQuestionWeights: true,
-        },
-      },
+      config: sessionConfig,
       practiceHomework,
     })
 
@@ -675,14 +696,36 @@ export async function POST(req: NextRequest) {
     }
 
     const examUrl = `${resolveBaseUrl(req)}/lam-bai/${code}`
-    await notifyClassStudentsOfAssignment({
-      classId,
-      teacherUserId: user.id,
-      sessionId: session.id,
+    if (primaryClassId) {
+      await notifyClassStudentsOfAssignment({
+        classId: primaryClassId,
+        teacherUserId: user.id,
+        sessionId: session.id,
+        title,
+        code,
+        homework: practiceHomework,
+      }).catch((error) => console.warn('[exam-session/create] notify students', error))
+    }
+
+    // Tự động gắn sang TẤT CẢ các lớp khác cùng môn & khối của giáo viên (mỗi lớp 1 mã riêng, tách điểm HS)
+    const autoAttachedClasses = await fanOutExamSessionToMatchingClassesPg({
+      sourceSessionId: session.id,
+      lineageRootId: session.id,
+      teacherId: user.id,
+      subjectId,
+      gradeLevelId,
       title,
-      code,
-      homework: practiceHomework,
-    }).catch((error) => console.warn('[exam-session/create] notify students', error))
+      examType,
+      durationMinutes: finalDurationMinutes,
+      minutesPerQuestion: calculatedMinutesPerQuestion,
+      config: sessionConfig,
+      practiceHomework,
+      excludeClassId: primaryClassId || null,
+      notifyStudents: true,
+    }).catch((err) => {
+      console.warn('[exam-session/create] fanOut matching classes', err)
+      return []
+    })
 
     return NextResponse.json({
       success: true,
@@ -691,10 +734,11 @@ export async function POST(req: NextRequest) {
       sessionId: session.id,
       totalQuestions: inserts.length,
       durationMinutes: finalDurationMinutes,
-      classId,
+      classId: primaryClassId || null,
       schoolId: finalSchoolId || null,
-      className: String(cls.name ?? ''),
+      className: String(cls?.name ?? ''),
       schoolName,
+      autoAttachedClasses,
     })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)

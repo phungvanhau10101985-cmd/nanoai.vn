@@ -1,4 +1,6 @@
 import { getEssaySolution } from '@/app/tao-giao-trinh/lib/worksheet-content-json'
+import { equivalentGradeLevelIds } from '@/app/tao-giao-trinh/lib/curriculum-subjects'
+import { equivalentSubjectIds } from '@/lib/lop/class-subject'
 import { isPgConfigured } from '@/lib/db/pool'
 import { pgQuery, pgQueryOne } from '@/lib/db/pg-query'
 import { examTopicKey, topicsFromExamConfig } from '@/lib/exam-preset-match'
@@ -83,12 +85,19 @@ export async function fetchCurriculumTopicTitlesPg(curriculumIds: string[]): Pro
 export async function listMatchingExamPresetsPg(params: {
   subjectId: string
   gradeLevelId: string
-  durationMinutes: number
-  topics: string[]
+  durationMinutes?: number
+  topics?: string[]
+  practiceHomework?: boolean
 }): Promise<ExamPresetListItem[] | null> {
   if (!isPgConfigured()) return null
-  const wantKey = examTopicKey(params.topics)
-  if (!wantKey) return []
+  const subjectIds = equivalentSubjectIds(params.subjectId)
+  const gradeIds = equivalentGradeLevelIds(params.gradeLevelId)
+  if (subjectIds.length === 0 || gradeIds.length === 0) return []
+  const wantKey = examTopicKey(params.topics ?? [])
+  const wantDuration = Number.isFinite(params.durationMinutes) && (params.durationMinutes ?? 0) > 0
+    ? Math.floor(params.durationMinutes!)
+    : 0
+  const wantHomework = Boolean(params.practiceHomework)
   try {
     const rows = await pgQuery<{
       id: string
@@ -108,20 +117,37 @@ export async function listMatchingExamPresetsPg(params: {
          (select count(*)::int from public.exam_questions q where q.session_id = s.id) as question_count,
          (select coalesce(sum(q.points), 0) from public.exam_questions q where q.session_id = s.id) as total_points
        from public.exam_sessions s
-       where s.subject_id = $1
-         and s.grade_level_id = $2
-         and s.duration_minutes = $3
-         and coalesce(s.is_practice_homework, false) = false
+       where s.subject_id = any($1::text[])
+         and s.grade_level_id = any($2::text[])
+         and coalesce(s.is_practice_homework, false) = $3
          and s.status = 'active'
+         and exists (select 1 from public.exam_questions q where q.session_id = s.id)
        order by coalesce(s.exam_lineage_root_id, s.id), s.created_at asc
        limit 200`,
-      [params.subjectId, params.gradeLevelId, params.durationMinutes]
+      [subjectIds, gradeIds, wantHomework]
     )
-    const matched = rows.filter((row) => examTopicKey(topicsFromExamConfig(row.config)) === wantKey)
-    matched.sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')))
-    return matched.slice(0, 40).map((row) => ({
+    const exactMatched = wantKey
+      ? rows.filter((row) => {
+          const sameTopic = examTopicKey(topicsFromExamConfig(row.config)) === wantKey
+          const sameDuration = wantDuration <= 0 || Number(row.duration_minutes ?? 0) === wantDuration
+          return sameTopic && sameDuration
+        })
+      : []
+    const exactIds = new Set(exactMatched.map((r) => r.id))
+    const remaining = rows.filter((r) => !exactIds.has(r.id))
+    const byDateDesc = (a: { created_at: string | null }, b: { created_at: string | null }) =>
+      String(b.created_at ?? '').localeCompare(String(a.created_at ?? ''))
+    exactMatched.sort(byDateDesc)
+    remaining.sort((a, b) => {
+      const aDur = wantDuration > 0 && Number(a.duration_minutes ?? 0) === wantDuration ? 0 : 1
+      const bDur = wantDuration > 0 && Number(b.duration_minutes ?? 0) === wantDuration ? 0 : 1
+      if (aDur !== bDur) return aDur - bDur
+      return byDateDesc(a, b)
+    })
+    const ordered = [...exactMatched, ...remaining]
+    return ordered.slice(0, 40).map((row) => ({
       id: row.id,
-      title: String(row.title ?? '').trim() || 'Bài thi',
+      title: String(row.title ?? '').trim() || (wantHomework ? 'Bài tập về nhà' : 'Bài thi'),
       questionCount: Math.max(0, Math.floor(Number(row.question_count) || 0)),
       totalPoints: roundPoints(Number(row.total_points) || 0),
       durationMinutes: Math.max(0, Math.floor(Number(row.duration_minutes) || 0)),
@@ -146,7 +172,6 @@ export async function fetchExamPresetDetailPg(sessionId: string): Promise<ExamPr
       `select id::text, title, duration_minutes, config, is_practice_homework
        from public.exam_sessions
        where id = $1::uuid
-         and coalesce(is_practice_homework, false) = false
          and status = 'active'
        limit 1`,
       [sessionId]
@@ -226,7 +251,6 @@ export async function fetchExamPresetSourcePg(sessionId: string): Promise<Record
       `select *
        from public.exam_sessions
        where id = $1::uuid
-         and coalesce(is_practice_homework, false) = false
          and status = 'active'
        limit 1`,
       [sessionId]
@@ -243,6 +267,7 @@ export async function findTeacherExamCopyPg(params: {
   teacherId: string
   classId: string
   lineageRootId: string
+  practiceHomework?: boolean
 }): Promise<{ id: string; code: string; title: string; durationMinutes: number; totalQuestions: number } | null> {
   if (!isPgConfigured()) return null
   try {
@@ -259,10 +284,15 @@ export async function findTeacherExamCopyPg(params: {
        where s.teacher_id = $1::uuid
          and s.class_id = $2::uuid
          and (s.id = $3::uuid or s.exam_lineage_root_id = $3::uuid)
-         and coalesce(s.is_practice_homework, false) = false
+         and ($4::boolean is null or coalesce(s.is_practice_homework, false) = $4::boolean)
        order by s.created_at asc
        limit 1`,
-      [params.teacherId, params.classId, params.lineageRootId]
+      [
+        params.teacherId,
+        params.classId,
+        params.lineageRootId,
+        typeof params.practiceHomework === 'boolean' ? params.practiceHomework : null,
+      ]
     )
     if (!row) return null
     return {

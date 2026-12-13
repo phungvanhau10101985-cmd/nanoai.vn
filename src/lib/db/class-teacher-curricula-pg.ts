@@ -36,7 +36,7 @@ function mapRow(row: {
   }
 }
 
-/** Gắn một giáo trình vào mọi lớp cô đang dạy, khi cùng môn và cùng khối. */
+/** Gắn một giáo trình vào mọi lớp cùng môn và cùng khối (cache dùng chung cho mọi giáo viên, trừ giáo viên đã ẩn). */
 export async function syncCurriculumIntoMatchingClasses(opts: {
   teacherId: string
   curriculumId: string
@@ -61,30 +61,25 @@ export async function syncCurriculumIntoMatchingClasses(opts: {
        select cs.class_id, cs.teacher_id, cs.subject_id, c.id
        from public.worksheet_curricula c
        join public.class_subjects cs
-         on cs.teacher_id = $2::uuid
-        and cs.subject_id = any($3::text[])
+         on cs.subject_id = any($2::text[])
        join public.classes cl
          on cl.id = cs.class_id
-        and cl.grade_level_id = any($4::text[])
+        and cl.grade_level_id = any($3::text[])
         and cl.dissolved_at is null
        where c.id = $1::uuid
-         and (c.user_id = $2::uuid or exists (
-           select 1 from public.user_opened_curricula o
-           where o.curriculum_id = c.id and o.user_id = $2::uuid
-         ))
          and not exists (
            select 1 from public.user_hidden_curricula h
-           where h.user_id = $2::uuid and h.curriculum_id = c.id
+           where h.user_id = cs.teacher_id and h.curriculum_id = c.id
          )
        on conflict (class_id, teacher_id, subject_id, curriculum_id) do nothing`,
-      [curriculumId, teacherId, subjectIds, gradeIds]
+      [curriculumId, subjectIds, gradeIds]
     )
   } catch (e) {
     console.error('[class-teacher-curricula] syncCurriculumIntoMatchingClasses', e)
   }
 }
 
-/** Ghi vào lớp các giáo trình cô đã tạo hoặc đã mở, đúng môn và đúng khối của lớp đó. */
+/** Ghi vào lớp toàn bộ giáo trình đúng môn và đúng khối từ kho DB dùng chung (ưu tiên của GV trước, bỏ qua bài đã ẩn). */
 export async function syncTeacherSubjectCurriculaIntoClass(opts: {
   classId: string
   teacherId: string
@@ -99,14 +94,20 @@ export async function syncTeacherSubjectCurriculaIntoClass(opts: {
   if (!subjectId || subjectIds.length === 0 || gradeIds.length === 0) return
   await pgQuery(
     `insert into public.class_teacher_curricula (class_id, teacher_id, subject_id, curriculum_id)
-     select $1::uuid, $2::uuid, $3::text, c.id
-     from public.worksheet_curricula c
-     left join public.user_opened_curricula o
-       on o.curriculum_id = c.id and o.user_id = $2::uuid
-     where (c.user_id = $2::uuid or o.user_id is not null)
-       and c.subject_id = any($4::text[])
-       and c.grade_level_id = any($5::text[])
-       and ${HIDDEN_SQL}
+     select $1::uuid, $2::uuid, $3::text, picked.id
+     from (
+       select c.id
+       from public.worksheet_curricula c
+       left join public.user_opened_curricula o
+         on o.curriculum_id = c.id and o.user_id = $2::uuid
+       where c.subject_id = any($4::text[])
+         and c.grade_level_id = any($5::text[])
+         and ${HIDDEN_SQL}
+       order by
+         case when c.user_id = $2::uuid or o.user_id is not null then 0 else 1 end,
+         coalesce(o.opened_at, c.created_at) desc
+       limit 80
+     ) picked
      on conflict (class_id, teacher_id, subject_id, curriculum_id) do nothing`,
     [opts.classId, opts.teacherId, subjectId, subjectIds, gradeIds]
   )

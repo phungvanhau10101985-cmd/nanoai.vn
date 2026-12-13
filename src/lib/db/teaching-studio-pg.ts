@@ -1,4 +1,9 @@
-import { inferGradeLevelIdFromClassName, SUBJECTS } from '@/app/tao-giao-trinh/lib/curriculum-subjects'
+import {
+  equivalentGradeLevelIds,
+  inferGradeLevelIdFromClassName,
+  SUBJECTS,
+} from '@/app/tao-giao-trinh/lib/curriculum-subjects'
+import { equivalentSubjectIds } from '@/lib/lop/class-subject'
 import { pgQuery, pgQueryOne } from '@/lib/db/pg-query'
 import { isPgConfigured } from '@/lib/db/pool'
 
@@ -11,6 +16,8 @@ export type StudioClassOption = {
   subjectId: string
   subjectLabel: string
   gradeLevelId: string
+  studentCount?: number
+  joinCode?: string
 }
 
 export type StudioCurriculumOption = {
@@ -24,6 +31,7 @@ export type StudioCurriculumOption = {
 }
 
 export type StudioBootstrapPayload = {
+  teacherId: string
   classes: StudioClassOption[]
   curricula: StudioCurriculumOption[]
   sampleCurriculum: StudioCurriculumOption | null
@@ -67,7 +75,7 @@ function mapCurriculumRow(row: {
  */
 export async function loadTeacherStudioBootstrapPg(userId: string): Promise<StudioBootstrapPayload> {
   if (!isPgConfigured() || !userId.trim()) {
-    return { classes: [], curricula: [], sampleCurriculum: null }
+    return { teacherId: userId.trim(), classes: [], curricula: [], sampleCurriculum: null }
   }
 
   const [classRows, curriculumRows] = await Promise.all([
@@ -78,13 +86,22 @@ export async function loadTeacherStudioBootstrapPg(userId: string): Promise<Stud
       subject_id: string | null
       subject_label: string | null
       school_name: string | null
+      join_code: string | null
+      student_count: number | string | null
     }>(
       `select c.id::text as class_id,
               c.name as class_name,
               c.grade_level_id,
               cs.subject_id,
               cs.subject_label,
-              sch.name as school_name
+              sch.name as school_name,
+              c.join_code,
+              (
+                select count(*)::int
+                from public.class_members m
+                where m.class_id = c.id
+                  and m.user_id <> c.teacher_id
+              ) as student_count
        from public.class_subjects cs
        join public.classes c on c.id = cs.class_id
        left join public.schools sch on sch.id = c.school_id
@@ -143,6 +160,7 @@ export async function loadTeacherStudioBootstrapPg(userId: string): Promise<Stud
     const subjectId = String(row.subject_id ?? '').trim()
     const storedGrade = String(row.grade_level_id ?? '').trim()
     const gradeLevelId = storedGrade || inferGradeLevelIdFromClassName(className)
+    const parsedStudents = Number(row.student_count ?? 0)
     return {
       key: `${row.class_id}::${subjectId}`,
       classId: row.class_id,
@@ -151,13 +169,67 @@ export async function loadTeacherStudioBootstrapPg(userId: string): Promise<Stud
       subjectId,
       subjectLabel: subjectLabelFallback(subjectId, row.subject_label),
       gradeLevelId,
+      studentCount: Number.isFinite(parsedStudents) && parsedStudents >= 0 ? Math.floor(parsedStudents) : 0,
+      joinCode: String(row.join_code ?? '').trim(),
     }
   })
 
-  const curricula = curriculumRows.map(mapCurriculumRow)
+  const ownCurricula = curriculumRows.map(mapCurriculumRow)
+
+  // Nạp thêm giáo trình từ kho cache DB dùng chung đúng môn & khối của các lớp giáo viên đang dạy
+  const sharedSubjectIds = new Set<string>()
+  const sharedGradeIds = new Set<string>()
+  for (const cls of classes) {
+    if (!cls.subjectId || !cls.gradeLevelId) continue
+    for (const s of equivalentSubjectIds(cls.subjectId)) sharedSubjectIds.add(s)
+    for (const g of equivalentGradeLevelIds(cls.gradeLevelId)) sharedGradeIds.add(g)
+  }
+
+  let sharedCurricula: StudioCurriculumOption[] = []
+  if (sharedSubjectIds.size > 0 && sharedGradeIds.size > 0) {
+    const sharedRows = await pgQuery<{
+      id: string
+      topic: string | null
+      subject_id: string | null
+      grade_level_id: string | null
+      num_lessons: number | string | null
+      lesson_number: number | string | null
+      updated_at: string | null
+    }>(
+      `select c.id::text as id,
+              c.topic,
+              c.subject_id,
+              c.grade_level_id,
+              c.num_lessons,
+              c.lesson_number::float as lesson_number,
+              c.created_at::text as updated_at
+       from public.worksheet_curricula c
+       where c.subject_id = any($2::text[])
+         and c.grade_level_id = any($3::text[])
+         and not exists (
+           select 1 from public.user_hidden_curricula h
+           where h.user_id = $1::uuid and h.curriculum_id = c.id
+         )
+       order by c.created_at desc
+       limit 100`,
+      [userId, Array.from(sharedSubjectIds), Array.from(sharedGradeIds)]
+    ).catch((err) => {
+      console.error('[teaching-studio] load shared curricula', err)
+      return []
+    })
+    sharedCurricula = sharedRows.map(mapCurriculumRow)
+  }
+
+  const seenCurrIds = new Set<string>()
+  const curricula: StudioCurriculumOption[] = []
+  for (const item of [...ownCurricula, ...sharedCurricula]) {
+    if (seenCurrIds.has(item.id)) continue
+    seenCurrIds.add(item.id)
+    curricula.push(item)
+  }
 
   if (curricula.length > 0) {
-    return { classes, curricula, sampleCurriculum: null }
+    return { teacherId: userId, classes, curricula, sampleCurriculum: null }
   }
 
   // Giáo viên chưa có giáo trình nào: chọn 1 giáo trình mẫu đã có sẵn slide tiết 1 (ưu tiên bản có sẵn ảnh trợ giảng)
@@ -214,6 +286,7 @@ export async function loadTeacherStudioBootstrapPg(userId: string): Promise<Stud
   }
 
   return {
+    teacherId: userId,
     classes,
     curricula: [],
     sampleCurriculum: sampleRow ? mapCurriculumRow(sampleRow) : null,

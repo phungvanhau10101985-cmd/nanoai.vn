@@ -6,6 +6,8 @@ import {
   fetchExamSessionsMineForTeacherPg,
 } from '@/lib/db/exam-session-pg'
 import { isPgConfigured } from '@/lib/db/pool'
+import { pgQueryOne } from '@/lib/db/pg-query'
+import { recordHiddenExamLineageForClassPg } from '@/lib/db/subject-grade-auto-sync-pg'
 import { defaultPublicOrigin } from '@/lib/public-app-origin'
 import { phonePublicHref } from '@/lib/curriculum/phone-remote-public-origin'
 
@@ -119,6 +121,17 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Chưa cấu hình cơ sở dữ liệu.' }, { status: 503 })
     }
 
+    const metaBeforeDelete = await pgQueryOne<{
+      class_id: string | null
+      lineage_root_id: string
+    }>(
+      `select class_id::text, coalesce(exam_lineage_root_id, id)::text as lineage_root_id
+       from public.exam_sessions
+       where code = $1 and teacher_id = $2::uuid
+       limit 1`,
+      [code, user.id]
+    ).catch(() => null)
+
     const del = await deleteExamSessionByCodeForTeacherPg(code, user.id)
     if (del === null) {
       return NextResponse.json({ error: 'Không xóa được bài thi.' }, { status: 500 })
@@ -128,6 +141,14 @@ export async function DELETE(req: NextRequest) {
     }
     if (del === 'forbidden') {
       return NextResponse.json({ error: 'Bạn không có quyền xóa bài thi này.' }, { status: 403 })
+    }
+
+    if (metaBeforeDelete?.class_id && metaBeforeDelete.lineage_root_id) {
+      await recordHiddenExamLineageForClassPg({
+        classId: metaBeforeDelete.class_id,
+        teacherId: user.id,
+        lineageRootId: metaBeforeDelete.lineage_root_id,
+      })
     }
 
     return NextResponse.json({ success: true })

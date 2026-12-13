@@ -5,6 +5,7 @@ import { normalizeTopicForSearch } from './lib/topic-normalize'
 import { normalizeCurriculumInput, parseCurriculumLessonNumber } from './lib/curriculum-input-normalize'
 import { enqueueOfficialQuestionBankSeed } from '@/lib/db/official-question-bank-pg'
 import { enqueueLessonMaterialJobs } from '@/lib/db/prepare-lesson-materials-pg'
+import { ensureSharedLearningPathForLessonServer } from '@/lib/learning/generate-lesson-path-server'
 import { gradeLevelLabel } from './lib/curriculum-subjects'
 import { isValidBookIsbn, normalizeBookIsbn } from './lib/book-isbn'
 import {
@@ -3129,6 +3130,13 @@ export async function ensureCurriculumLessonSlidesPrepared(curriculumId: string,
     })
     if (personalSave.error) return { error: personalSave.error }
   }
+
+  // Chạy ngầm tạo sẵn bài ôn + bộ câu hỏi trò chơi vào cache dùng chung ngay khi tiết đã có slide (0 credit)
+  void ensureSharedLearningPathForLessonServer({
+    curriculumId,
+    lessonNo: safeLessonNo,
+    actorUserId: user.id,
+  }).catch((err) => console.warn('[ensureCurriculumLessonSlidesPrepared] auto review/game path', err))
 
   return { success: true, lessonNo: safeLessonNo }
 }

@@ -330,6 +330,63 @@ export type ClassLearningAssignmentRow = {
   pathId: string | null
   openAt: string
   dueAt: string | null
+  teacherReviewedAt?: string | null
+}
+
+let reviewColReadyPromise: Promise<boolean> | null = null
+
+/** Đảm bảo cột `teacher_reviewed_at` tồn tại (tự nâng cấp schema idempotent). */
+export async function ensureClassLearningAssignmentReviewColPg(): Promise<boolean> {
+  if (!isPgConfigured()) return false
+  if (!reviewColReadyPromise) {
+    reviewColReadyPromise = pgQuery(
+      `alter table public.class_learning_assignments
+         add column if not exists teacher_reviewed_at timestamptz`
+    )
+      .then(() => true)
+      .catch((err) => {
+        console.error('[learning-path-pg] ensure teacher_reviewed_at col', err)
+        reviewColReadyPromise = null
+        return false
+      })
+  }
+  return reviewColReadyPromise
+}
+
+/** Đánh dấu giáo viên đã duyệt bài ôn cho các lớp đã gắn dạy tiết này. */
+export async function markClassLearningAssignmentReviewedPg(input: {
+  teacherId: string
+  curriculumId: string
+  lessonNo: number
+  pathId?: string | null
+}): Promise<boolean> {
+  if (
+    !isPgConfigured() ||
+    !UUID_RE.test(input.teacherId) ||
+    !UUID_RE.test(input.curriculumId)
+  ) {
+    return false
+  }
+  const ready = await ensureClassLearningAssignmentReviewColPg()
+  if (!ready) return false
+  const lesson = Math.floor(input.lessonNo)
+  const resolvedPathId = input.pathId && UUID_RE.test(input.pathId) ? input.pathId : null
+  try {
+    await pgQuery(
+      `update public.class_learning_assignments
+          set teacher_reviewed_at = now(),
+              path_id = coalesce($4::uuid, path_id)
+        where teacher_id = $1::uuid
+          and curriculum_id = $2::uuid
+          and lesson_no = $3::int
+          and kind = 'review'`,
+      [input.teacherId, input.curriculumId, lesson, resolvedPathId]
+    )
+    return true
+  } catch (err) {
+    console.error('[learning-path-pg] markClassLearningAssignmentReviewedPg', err)
+    return false
+  }
 }
 
 /**
@@ -352,6 +409,7 @@ export async function ensureReviewAssignmentForTaughtLessonPg(input: {
   ) {
     return null
   }
+  await ensureClassLearningAssignmentReviewColPg()
   const lesson = Math.floor(input.lessonNo)
   let resolvedPathId = input.pathId ?? null
   if (!resolvedPathId) {
@@ -369,6 +427,7 @@ export async function ensureReviewAssignmentForTaughtLessonPg(input: {
     path_id: string | null
     open_at: string
     due_at: string | null
+    teacher_reviewed_at: string | null
   }>(
     `insert into public.class_learning_assignments
        (class_id, teacher_id, subject_id, curriculum_id, lesson_no, kind, path_id)
@@ -376,7 +435,8 @@ export async function ensureReviewAssignmentForTaughtLessonPg(input: {
      on conflict (class_id, teacher_id, subject_id, curriculum_id, lesson_no, kind)
      do update set path_id = coalesce(excluded.path_id, public.class_learning_assignments.path_id)
      returning id::text, class_id::text, teacher_id::text, subject_id,
-               curriculum_id::text, lesson_no, kind, path_id::text, open_at::text, due_at::text`,
+               curriculum_id::text, lesson_no, kind, path_id::text, open_at::text, due_at::text,
+               teacher_reviewed_at::text`,
     [input.classId, input.teacherId, input.subjectId.trim(), input.curriculumId, lesson, resolvedPathId]
   )
   if (!row) return null
@@ -391,6 +451,7 @@ export async function ensureReviewAssignmentForTaughtLessonPg(input: {
     pathId: row.path_id,
     openAt: String(row.open_at ?? ''),
     dueAt: row.due_at ? String(row.due_at) : null,
+    teacherReviewedAt: row.teacher_reviewed_at ? String(row.teacher_reviewed_at) : null,
   }
 }
 

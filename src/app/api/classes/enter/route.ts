@@ -10,7 +10,7 @@ import {
   schoolExistsByIdPg,
   upsertTeacherSchoolSettingsMinePg,
 } from '@/lib/db/classes-pg'
-import { syncTeacherSubjectCurriculaIntoClass } from '@/lib/db/class-teacher-curricula-pg'
+import { syncAllClassSubjectResourcesPg } from '@/lib/db/subject-grade-auto-sync-pg'
 import { isSelectableGradeLevelId } from '@/app/tao-giao-trinh/lib/curriculum-subjects'
 import { fetchTeacherIdentity } from '@/lib/db/teacher-identity-pg'
 import { isPgConfigured } from '@/lib/db/pool'
@@ -138,14 +138,14 @@ export async function POST(req: NextRequest) {
 
   if (!createdClass) await fillClassGradeLevelIfEmptyPg(classId, gradeLevelId)
   try {
-    await syncTeacherSubjectCurriculaIntoClass({
+    await syncAllClassSubjectResourcesPg({
       classId,
       teacherId: user.id,
       subjectId,
       gradeLevelId,
     })
   } catch (e) {
-    console.error('[classes/enter] sync curricula', e)
+    console.error('[classes/enter] sync class subject resources', e)
   }
 
   const status = createdClass ? 'created' : subjectResult === 'inserted' ? 'attached' : 'already'

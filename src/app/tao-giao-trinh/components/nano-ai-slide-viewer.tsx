@@ -4558,20 +4558,34 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
 
   const slidesLengthForNavRef = useRef(slides.length)
   slidesLengthForNavRef.current = slides.length
+  const slidesForNavRef = useRef(slides)
+  slidesForNavRef.current = slides
+  const currentIndexForNavRef = useRef(currentIndex)
+  currentIndexForNavRef.current = currentIndex
+  const activeBlockIndexForNavRef = useRef(activeBlockIndex)
+  activeBlockIndexForNavRef.current = activeBlockIndex
   useEffect(() => {
     const handleNavData = (data: Record<string, unknown> | null | undefined) => {
       if (!data) return
       const slideCount = slidesLengthForNavRef.current
-      if (data.type === 'slide-prev') {
+      if (data.type === 'slide-prev' || data.type === 'slide-next') {
+        const dir = data.type === 'slide-next' ? 1 : -1
         setAutoPlay(false)
-        setTransitionDirection('prev')
-        setActiveBlockIndex(0)
-        setCurrentIndex((i) => Math.max(i - 1, 0))
-      } else if (data.type === 'slide-next') {
-        setAutoPlay(false)
-        setTransitionDirection('next')
-        setActiveBlockIndex(0)
-        setCurrentIndex((i) => Math.min(i + 1, Math.max(0, slideCount - 1)))
+        setTransitionDirection(dir > 0 ? 'next' : 'prev')
+        if (!worksheetPresentation && curriculumId) {
+          const counts = slidesForNavRef.current.map((s) => presentationBeatCount(s))
+          const stepped = stepPresentationBeat(
+            currentIndexForNavRef.current,
+            activeBlockIndexForNavRef.current,
+            dir,
+            counts
+          )
+          setActiveBlockIndex(stepped.blockIndex)
+          setCurrentIndex(stepped.index)
+        } else {
+          setActiveBlockIndex(0)
+          setCurrentIndex((i) => (dir > 0 ? Math.min(i + 1, Math.max(0, slideCount - 1)) : Math.max(i - 1, 0)))
+        }
       } else if (data.type === 'slide-go' && typeof data.index === 'number') {
         const slideWire = data.wireId
         if (typeof slideWire === 'string' && slideWire) {
@@ -4622,7 +4636,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       }
     }
     return () => window.removeEventListener('message', handler)
-  }, [isTeacherView, presentationBroadcastChannelName])
+  }, [isTeacherView, presentationBroadcastChannelName, worksheetPresentation, curriculumId])
 
   useEffect(() => {
     const pending = pendingSlideGoIndexRef.current
@@ -6938,8 +6952,8 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                                     <AnimatedCharReveal
                                       text={headerLabel}
                                       visibleCount={headerSplit.headerVisible}
-                                      liveKey={typeHeaders ? wsKey : null}
-                                      livePhase={typeHeaders ? `${wsKey}:header` : null}
+                                      liveKey={!openedEarlier && typeHeaders ? wsKey : null}
+                                      livePhase={!openedEarlier && typeHeaders ? `${wsKey}:header` : null}
                                       showCursor={mdChainLiveTyping && headerIsLeader}
                                       penWhenEmpty={mdChainLiveTyping && headerIsLeader}
                                     />
@@ -6958,7 +6972,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                                     tr={tr}
                                     hideQuiz
                                     visibleSegmentCount={visibleForBlock}
-                                    revealKey={typingOpts.typingOn ? wsKey : null}
+                                    revealKey={!openedEarlier && typingOpts.typingOn ? wsKey : null}
                                     headerSegments={typeHeaders ? headerSplit.headerTotal : 0}
                                     suppressTypingPenAtZero={false}
                                     allowTypingPenAtRevealStart={contentIsLeader}

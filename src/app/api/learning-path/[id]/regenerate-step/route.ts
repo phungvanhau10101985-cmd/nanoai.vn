@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { GoogleGenerativeAI } from '@google/generative-ai'
 import { getUserForAction } from '@/lib/auth'
@@ -7,6 +8,13 @@ import { fetchLearningPathByIdPg } from '@/lib/db/learning-path-pg'
 import { reviewMarkdownFromSlides, reviewSlidesFromStoredJson } from '@/lib/lop/review-lesson-slides'
 import { GEMINI_25_FLASH_NO_THINKING } from '@/lib/gemini-config'
 import { bindCurriculumApiCost, trackFromUsageMetadata } from '@/lib/track-ai-usage'
+import { CURRICULUM_UI_CREDITS } from '@/app/tao-giao-trinh/lib/curriculum-credit-costs'
+import {
+  CURRICULUM_AI_CHARGE_TYPES,
+  isCurriculumAiCreditsDisabled,
+  readUserCreditBalance,
+} from '@/lib/curriculum-ai-credits'
+import { chargeCurriculumFullPrice } from '@/lib/curriculum-ai-charge-policy'
 import { buildSingleStepRegeneratePrompt } from '@/lib/learning/generate-path-prompt'
 import {
   LEARNING_STEP_TYPES,
@@ -56,6 +64,23 @@ export async function POST(
       return NextResponse.json({ error: 'Thiếu GOOGLE_API_KEY.' }, { status: 500 })
     }
 
+    // Giáo viên chủ động sinh lại 1 bước bằng AI luôn kiểm tra & trừ credit (chỉ trừ sau khi AI sinh thành công)
+    const stepCost = CURRICULUM_UI_CREDITS.learningPathRegenerateStep
+    if (!isCurriculumAiCreditsDisabled()) {
+      const balance = await readUserCreditBalance(auth.user.id)
+      if (balance + 1e-9 < stepCost) {
+        return NextResponse.json(
+          {
+            error: `Không đủ credit để sinh lại bước bằng AI (cần ${stepCost} credit).`,
+            code: 'INSUFFICIENT_CREDITS',
+            balance,
+            required: stepCost,
+          },
+          { status: 402 }
+        )
+      }
+    }
+
     bindCurriculumApiCost(existing.curriculumId)
     const storedSlides = await fetchReviewSlidesJsonPg(existing.curriculumId, existing.lessonNo)
     const slides = reviewSlidesFromStoredJson(storedSlides.slidesJson)
@@ -95,7 +120,40 @@ export async function POST(
       return NextResponse.json({ error: 'AI chưa tạo được bước hợp lệ. Thử lại nhé.' }, { status: 502 })
     }
 
-    return NextResponse.json({ step: nextStep })
+    const chargeResult = await chargeCurriculumFullPrice({
+      userId: auth.user.id,
+      amount: stepCost,
+      chargeType: CURRICULUM_AI_CHARGE_TYPES.learningPathRegenerateStep,
+      eventKey: randomUUID(),
+      metadata: {
+        curriculumId: existing.curriculumId,
+        lessonNo: existing.lessonNo,
+        pathId: existing.id,
+        stepId: currentStep.id,
+        targetType,
+      },
+    })
+    if (!chargeResult.ok) {
+      return NextResponse.json(
+        {
+          error:
+            chargeResult.code === 'INSUFFICIENT_CREDITS'
+              ? `Không đủ credit để sinh lại bước bằng AI (cần ${stepCost} credit).`
+              : chargeResult.error,
+          code: chargeResult.code,
+          balance: chargeResult.balance,
+          required: chargeResult.required,
+        },
+        { status: 402 }
+      )
+    }
+
+    return NextResponse.json({
+      step: nextStep,
+      creditsCharged: chargeResult.creditsCharged,
+      chargeAmount: chargeResult.amount,
+      newBalance: chargeResult.newBalance,
+    })
   } catch (e) {
     console.error('[learning-path/[id]/regenerate-step] POST', e)
     return NextResponse.json({ error: 'Lỗi khi sinh lại bước.' }, { status: 500 })

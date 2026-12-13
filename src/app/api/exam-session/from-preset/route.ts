@@ -12,6 +12,7 @@ import {
   insertExamSessionAttachWithoutLineagePg,
 } from '@/lib/db/exam-session-admin-pg'
 import { fetchExamPresetSourcePg, findTeacherExamCopyPg } from '@/lib/db/exam-preset-pg'
+import { fanOutExamSessionToMatchingClassesPg } from '@/lib/db/subject-grade-auto-sync-pg'
 import { defaultPublicOrigin } from '@/lib/public-app-origin'
 import { phonePublicHref } from '@/lib/curriculum/phone-remote-public-origin'
 import { notifyClassStudentsOfAssignment } from '@/lib/lop/notify-class-assignment'
@@ -75,11 +76,13 @@ export async function POST(req: NextRequest) {
     if (src === null) return NextResponse.json({ error: 'Không thể đọc đề.' }, { status: 503 })
     if (src === 'not_found') return NextResponse.json({ error: 'Không tìm thấy đề.' }, { status: 404 })
 
+    const practiceHomework = Boolean(src.is_practice_homework)
     const lineageRootId = String(src.exam_lineage_root_id ?? src.id ?? sourceSessionId).trim()
     const existing = await findTeacherExamCopyPg({
       teacherId: user.id,
       classId,
       lineageRootId,
+      practiceHomework,
     })
     const schoolId =
       cls.class_kind === 'tutoring' ? null : cls.school_id ? String(cls.school_id) : requestedSchoolId || null
@@ -131,7 +134,7 @@ export async function POST(req: NextRequest) {
       durationMinutes: Math.max(1, Math.round(numOr(src.duration_minutes, 15))),
       minutesPerQuestion: Math.max(0.1, Math.round(numOr(src.minutes_per_question, 1) * 10) / 10),
       config: nextConfig,
-      practiceHomework: false,
+      practiceHomework,
     }
 
     const firstIns = await insertExamSessionAttachPg({ ...baseParams, lineageRootId })
@@ -156,8 +159,25 @@ export async function POST(req: NextRequest) {
       sessionId: newSessionId,
       title,
       code,
-      homework: false,
+      homework: practiceHomework,
     }).catch((error) => console.warn('[exam-session/from-preset] notify students', error))
+
+    const autoAttachedClasses = await fanOutExamSessionToMatchingClassesPg({
+      sourceSessionId: newSessionId,
+      lineageRootId,
+      teacherId: user.id,
+      subjectId: baseParams.subjectId,
+      gradeLevelId: baseParams.gradeLevelId,
+      title,
+      examType,
+      durationMinutes: baseParams.durationMinutes,
+      minutesPerQuestion: baseParams.minutesPerQuestion,
+      config: nextConfig,
+      practiceHomework,
+      excludeClassId: classId,
+      notifyStudents: true,
+    }).catch(() => [])
+
     return NextResponse.json({
       success: true,
       reused: false,
@@ -171,6 +191,7 @@ export async function POST(req: NextRequest) {
       schoolId,
       className: String(cls.name ?? ''),
       schoolName: String(cls.school_name ?? ''),
+      autoAttachedClasses,
     })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)

@@ -13,6 +13,7 @@ import { isPgConfigured } from '@/lib/db/pool'
 import { pgQuery, pgQueryOne } from '@/lib/db/pg-query'
 import { parseExamGradingMeta } from '@/lib/exam-feedback'
 import type { ClassTuitionView } from '@/lib/lop/class-tuition'
+import { syncCachedExamsAndHomeworksIntoClassPg } from '@/lib/db/subject-grade-auto-sync-pg'
 
 export type ClassMemberPayload = {
   userId: string
@@ -52,6 +53,8 @@ export type ExamSessionPayload = {
   subjectId: string
   gradeLevelId: string
   durationMinutes: number
+  /** Đề/bài tập tự đồng bộ nền từ kho cache dùng chung (chưa giao chính thức vào Việc cần làm của HS). */
+  autoSyncedPending?: boolean
 }
 
 export type ClassDetailPayload = {
@@ -271,6 +274,23 @@ export async function loadClassDetailPayload(
     let initialExamSessions: ExamSessionPayload[] = []
 
     if (isTeacher) {
+      const effectiveGradeId = String(cls.grade_level_id ?? '').trim()
+      if (effectiveGradeId) {
+        const mySubjects = classSubjects.filter((s) => s.teacher_id === userId)
+        if (mySubjects.length > 0) {
+          await Promise.all(
+            mySubjects.map((s) =>
+              syncCachedExamsAndHomeworksIntoClassPg({
+                classId,
+                teacherId: userId,
+                subjectId: s.subject_id,
+                gradeLevelId: effectiveGradeId,
+              })
+            )
+          ).catch((err) => console.error('[load-class-detail-payload] auto-sync exams/homeworks', err))
+        }
+      }
+
       const examSessions = await pgQuery<{
         id: string
         code: string | null
@@ -281,9 +301,10 @@ export async function loadClassDetailPayload(
         subject_id: string | null
         grade_level_id: string | null
         duration_minutes: number | null
+        config: unknown
       }>(
         `select id::text, code, title, created_at, is_practice_homework, teacher_id::text, subject_id,
-                grade_level_id, duration_minutes
+                grade_level_id, duration_minutes, config
          from public.exam_sessions
          where class_id = $1::uuid and teacher_id = $2::uuid
          order by created_at desc
@@ -301,6 +322,11 @@ export async function loadClassDetailPayload(
         subjectId: String(x.subject_id ?? ''),
         gradeLevelId: String(x.grade_level_id ?? ''),
         durationMinutes: Number(x.duration_minutes) > 0 ? Number(x.duration_minutes) : 0,
+        autoSyncedPending: Boolean(
+          x.config &&
+            typeof x.config === 'object' &&
+            (x.config as Record<string, unknown>).autoSyncedPending === true
+        ),
       }))
 
       const sessionIds = examSessions.map((x) => x.id)
@@ -411,9 +437,10 @@ export async function loadClassDetailPayload(
         subject_id: string | null
         grade_level_id: string | null
         duration_minutes: number | null
+        config: unknown
       }>(
         `select id::text, code, title, created_at, status::text, is_practice_homework,
-                teacher_id::text, subject_id, grade_level_id, duration_minutes
+                teacher_id::text, subject_id, grade_level_id, duration_minutes, config
          from public.exam_sessions
          where class_id = $1::uuid
          order by created_at desc
@@ -432,6 +459,11 @@ export async function loadClassDetailPayload(
         subjectId: String(x.subject_id ?? ''),
         gradeLevelId: String(x.grade_level_id ?? ''),
         durationMinutes: Number(x.duration_minutes) > 0 ? Number(x.duration_minutes) : 0,
+        autoSyncedPending: Boolean(
+          x.config &&
+            typeof x.config === 'object' &&
+            (x.config as Record<string, unknown>).autoSyncedPending === true
+        ),
       }))
 
       const sessionIds = sessionsForStudent.map((x) => x.id)

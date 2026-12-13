@@ -40,6 +40,7 @@ import {
 import { runStepByStep } from '../src/lib/worksheet-job/step-by-step-handler'
 import { notifyWorksheetJobOutcome } from '../src/lib/notifications/notify-job-events'
 import { notifyTeacherCurriculumMaterialsComplete } from '../src/lib/notifications/notify-curriculum-materials-complete'
+import { ensureSharedLearningPathForLessonServer } from '../src/lib/learning/generate-lesson-path-server'
 
 const POLL_INTERVAL_MS = 5000
 const JOB_TIMEOUT_MS = 30 * 60 * 1000 // 30 phút
@@ -164,6 +165,29 @@ async function processJob(job: { id: string; user_id: string; type: string; para
         }
       } catch (imageQueueError) {
         console.error('[worksheet-worker] queue slide images', imageQueueError)
+      }
+      // Tự động tạo sẵn bài ôn tương tác + bộ câu hỏi trò chơi lưu cache dùng chung (0 credit)
+      try {
+        const reviewPath = await ensureSharedLearningPathForLessonServer({
+          curriculumId,
+          lessonNo,
+          actorUserId: userId,
+        })
+        if (reviewPath.ok) {
+          console.log('[worksheet-worker] shared review/game path ready', {
+            curriculumId,
+            lessonNo,
+            generatedNow: reviewPath.generatedNow,
+          })
+        } else {
+          console.warn('[worksheet-worker] shared review/game path skipped', {
+            curriculumId,
+            lessonNo,
+            reason: reviewPath.reason,
+          })
+        }
+      } catch (pathError) {
+        console.error('[worksheet-worker] ensure shared review/game path', pathError)
       }
       await notifyTeacherCurriculumMaterialsComplete(curriculumId)
     } else if (type === 'lesson_slide_images') {

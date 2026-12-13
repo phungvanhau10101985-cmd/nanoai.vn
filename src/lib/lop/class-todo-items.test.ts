@@ -216,3 +216,108 @@ test('buildTeacherClassTodoItems collects ungraded essays, review drafts, and we
   assert.match(items[0].subtitle, /1 bài tự luận/)
   assert.match(items[2].subtitle, /4 HS chưa vững/)
 })
+
+test('autoSyncedPending exams/homeworks stay out of student to-do until assigned', () => {
+  const items = buildStudentClassTodoItems({
+    classId: 'cls-1',
+    viewerUserId: 'stu-1',
+    focusSubject: null,
+    subjectLabelByKey: { 'toan:t1': 'Toán học' },
+    examSessions: [
+      {
+        id: 'ex-cached',
+        code: 'CACHED',
+        title: 'Đề đồng bộ nền từ kho',
+        createdAt: null,
+        practiceHomework: false,
+        teacherId: 't1',
+        subjectId: 'toan',
+        gradeLevelId: '12',
+        durationMinutes: 45,
+        autoSyncedPending: true,
+      },
+      {
+        id: 'ex-assigned',
+        code: 'ASSGN',
+        title: 'Đề giáo viên vừa giao',
+        createdAt: null,
+        practiceHomework: false,
+        teacherId: 't1',
+        subjectId: 'toan',
+        gradeLevelId: '12',
+        durationMinutes: 15,
+        autoSyncedPending: false,
+      },
+    ],
+    examAttempts: [],
+    taughtLessons: [],
+  })
+
+  assert.equal(items.length, 1)
+  assert.equal(items[0].id, 'exam:ex-assigned')
+})
+
+test('taught lesson with auto-published review still asks teacher to review until teacherReviewed=true', () => {
+  const pendingItems = buildTeacherClassTodoItems({
+    classId: 'cls-1',
+    teacherId: 't1',
+    focusSubject: null,
+    subjectLabelByKey: { 'toan:t1': 'Toán học' },
+    examSessions: [],
+    examAttempts: [],
+    taughtLessons: [
+      {
+        subjectId: 'toan',
+        teacherId: 't1',
+        curriculumId: 'cur-1',
+        lessonNo: 1,
+        title: 'Khoảng biến thiên',
+        topic: 'Toán 12',
+        hasPublishedPath: true,
+        hasDraftPersonalPath: false,
+        teacherReviewed: false,
+        stepCount: 10,
+        studentCompleted: false,
+        studentCurrentStep: 0,
+        needsSupportCount: 0,
+        completedCount: 0,
+        totalStudents: 22,
+      },
+    ],
+  })
+
+  assert.equal(pendingItems.length, 1)
+  assert.equal(pendingItems[0].kind, 'review_draft')
+  assert.equal(pendingItems[0].ctaLabel, 'Duyệt bài ôn')
+  assert.match(pendingItems[0].subtitle, /Cần giáo viên duyệt bài ôn/)
+
+  const approvedItems = buildTeacherClassTodoItems({
+    classId: 'cls-1',
+    teacherId: 't1',
+    focusSubject: null,
+    subjectLabelByKey: { 'toan:t1': 'Toán học' },
+    examSessions: [],
+    examAttempts: [],
+    taughtLessons: [
+      {
+        subjectId: 'toan',
+        teacherId: 't1',
+        curriculumId: 'cur-1',
+        lessonNo: 1,
+        title: 'Khoảng biến thiên',
+        topic: 'Toán 12',
+        hasPublishedPath: true,
+        hasDraftPersonalPath: false,
+        teacherReviewed: true,
+        stepCount: 10,
+        studentCompleted: false,
+        studentCurrentStep: 0,
+        needsSupportCount: 0,
+        completedCount: 0,
+        totalStudents: 22,
+      },
+    ],
+  })
+
+  assert.equal(approvedItems.length, 0)
+})

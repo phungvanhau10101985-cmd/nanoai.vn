@@ -4,15 +4,31 @@ import type { ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { resolveBackNavigationTarget } from './parent-route-resolver'
 
-/** Về trang vừa mở. Chỉ khi tab không có lịch sử mới dùng đường dẫn dự phòng. */
+/**
+ * Quay lại trang cha (cấp trên trực tiếp) của trang hiện tại — KHÔNG dùng `window.history.back()`
+ * để tránh nhảy ngược về trang vừa truy cập trước đó.
+ */
 export function goToPreviousPage(fallbackHref?: string) {
   if (typeof window === 'undefined') return
-  if (window.history.length > 1) {
-    window.history.back()
+  const search = window.location.search || ''
+  const params = new URLSearchParams(search)
+  const isStudioEmbed = params.get('embed') === '1' && window.self !== window.top
+
+  const resolution = resolveBackNavigationTarget({
+    currentPathname: window.location.pathname || '/',
+    currentSearch: search,
+    explicitParentHref: fallbackHref,
+    isStudioEmbed,
+  })
+
+  if (resolution.kind === 'close-studio-overlay') {
+    window.parent.postMessage({ type: 'studio-close-overlay' }, window.location.origin)
     return
   }
-  if (fallbackHref) window.location.assign(fallbackHref)
+
+  window.location.assign(resolution.href)
 }
 
 /** Nút outline + mũi tên — cùng style với shell công cụ tạo ảnh. */
@@ -42,7 +58,7 @@ export function BrowserBackButton({
   )
 }
 
-/** Kiểu liên kết văn bản (vd. « Về danh sách) — gọi lịch sử trình duyệt. */
+/** Kiểu liên kết văn bản (vd. « Quay lại) — điều hướng lên trang cha của trang hiện tại. */
 export function BrowserBackTextButton({
   children,
   className,

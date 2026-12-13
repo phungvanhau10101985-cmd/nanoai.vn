@@ -25,6 +25,8 @@ export const CURRICULUM_AI_CHARGE_TYPES = {
   worksheetSgkExtract: 'curriculum_worksheet_sgk_extract',
   /** Tạo / tạo lại lộ trình ôn tập tương tác cho tiết học. */
   learningPathGenerate: 'curriculum_learning_path_generate',
+  /** Sinh lại 1 bước trong lộ trình ôn tập bằng AI. */
+  learningPathRegenerateStep: 'curriculum_learning_path_regenerate_step',
 } as const
 
 /** Tắt trừ credit (local / debug): CURRICULUM_AI_CREDITS_DISABLED=1 */

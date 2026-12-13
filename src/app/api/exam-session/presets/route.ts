@@ -14,18 +14,20 @@ export async function GET(req: NextRequest) {
     const subjectId = String(url.searchParams.get('subjectId') ?? '').trim()
     const gradeLevelId = String(url.searchParams.get('gradeLevelId') ?? '').trim()
     const durationMinutes = Math.floor(Number(url.searchParams.get('durationMinutes') ?? 0))
+    const practiceHomework = url.searchParams.get('practiceHomework') === '1' || url.searchParams.get('practiceHomework') === 'true'
     const topics = String(url.searchParams.get('topics') ?? '')
       .split('\n')
       .map((x) => x.trim())
       .filter(Boolean)
-    if (!subjectId || !gradeLevelId || durationMinutes <= 0 || topics.length === 0) {
+    if (!subjectId || !gradeLevelId) {
       return NextResponse.json({ items: [] })
     }
     const items = await listMatchingExamPresetsPg({
       subjectId,
       gradeLevelId,
-      durationMinutes,
+      durationMinutes: durationMinutes > 0 ? durationMinutes : undefined,
       topics,
+      practiceHomework,
     })
     if (items === null) {
       return NextResponse.json({ error: 'Không đọc được đề dựng sẵn.' }, { status: 500 })

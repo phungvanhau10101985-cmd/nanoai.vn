@@ -2,12 +2,23 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { Check, KeyRound, Link2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useToast } from '@/hooks/use-toast'
 import type { Dictionary } from '@/lib/i18n/dictionaries'
 import { fillAnswerCardText } from '@/lib/lop/answer-card'
 import { phoneOpenableUrl } from '@/app/tao-giao-trinh/lib/phone-remote-client'
 
-export function RosterEntryLink({ path, t }: { path: string; t: Dictionary['classes'] }) {
+export function RosterEntryLink({
+  path,
+  t,
+  compact = false,
+}: {
+  path: string
+  t: Dictionary['classes']
+  compact?: boolean
+}) {
+  const { toast } = useToast()
   const [copied, setCopied] = useState(false)
   const [href, setHref] = useState(path)
   useEffect(() => {
@@ -25,9 +36,29 @@ export function RosterEntryLink({ path, t }: { path: string; t: Dictionary['clas
     try {
       await navigator.clipboard.writeText(url)
       setCopied(true)
+      if (compact) {
+        toast({ description: `${t.entryLinkCopied}: ${url}` })
+        window.setTimeout(() => setCopied(false), 2200)
+      }
     } catch {
       setCopied(false)
     }
+  }
+
+  if (compact) {
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-8 gap-1.5 px-2.5 text-xs"
+        title={`${t.entryLinkTitle}: ${href}`}
+        onClick={() => void copy()}
+      >
+        {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden /> : <Link2 className="h-3.5 w-3.5" aria-hidden />}
+        <span>{copied ? t.entryLinkCopied : t.entryLinkCopy}</span>
+      </Button>
+    )
   }
 
   return (
@@ -47,13 +78,18 @@ export function RosterReissueButton({
   studentCode,
   name,
   t,
+  compact = false,
+  onReissued,
 }: {
   classId: string
   studentCode: string
   name: string
   t: Dictionary['classes']
+  compact?: boolean
+  onReissued?: (loginCode: string) => void
 }) {
   const router = useRouter()
+  const { toast } = useToast()
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -70,16 +106,41 @@ export function RosterReissueButton({
       })
       const data = await res.json().catch(() => null)
       if (!res.ok || typeof data?.loginCode !== 'string') {
-        setError(t.entryReissueFailed)
+        if (compact) toast({ variant: 'destructive', description: t.entryReissueFailed })
+        else setError(t.entryReissueFailed)
         return
       }
-      setMessage(fillAnswerCardText(t.entryReissueDone, { code: data.loginCode, name }))
+      const doneText = fillAnswerCardText(t.entryReissueDone, { code: data.loginCode, name })
+      onReissued?.(data.loginCode)
+      if (compact) {
+        toast({ description: doneText })
+      } else {
+        setMessage(doneText)
+      }
       router.refresh()
     } catch {
-      setError(t.entryReissueFailed)
+      if (compact) toast({ variant: 'destructive', description: t.entryReissueFailed })
+      else setError(t.entryReissueFailed)
     } finally {
       setBusy(false)
     }
+  }
+
+  if (compact) {
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        title={t.entryReissue}
+        className="h-7 gap-1 px-2 text-xs shrink-0"
+        disabled={busy}
+        onClick={() => void reissue()}
+      >
+        <KeyRound className="h-3.5 w-3.5 shrink-0" aria-hidden />
+        <span>{busy ? '…' : 'Đổi MK'}</span>
+      </Button>
+    )
   }
 
   return (

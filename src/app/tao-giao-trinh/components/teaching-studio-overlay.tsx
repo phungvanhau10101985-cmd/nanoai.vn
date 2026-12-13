@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useEffect, useState } from 'react'
-import { ExternalLink, Loader2, X } from 'lucide-react'
+import { Loader2, X } from 'lucide-react'
 
 export type StudioOverlaySelectCurriculumPayload = {
   curriculumId: string
@@ -17,17 +17,6 @@ export type TeachingStudioOverlayProps = {
   url: string
   onClose: () => void
   onSelectCurriculum?: (payload: StudioOverlaySelectCurriculumPayload) => void
-}
-
-function stripEmbedParam(rawUrl: string): string {
-  try {
-    const u = new URL(rawUrl, typeof window !== 'undefined' ? window.location.origin : 'https://nanoai.vn')
-    u.searchParams.delete('embed')
-    const qs = u.searchParams.toString()
-    return qs ? `${u.pathname}?${qs}${u.hash}` : `${u.pathname}${u.hash}`
-  } catch {
-    return rawUrl.replace(/[?&]embed=1\b/g, '')
-  }
 }
 
 /**
@@ -81,8 +70,6 @@ export function TeachingStudioOverlay({
 
   if (!open || !url) return null
 
-  const externalHref = stripEmbedParam(url)
-
   return (
     <div
       className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/75 p-1.5 backdrop-blur-sm sm:p-4"
@@ -102,16 +89,6 @@ export function TeachingStudioOverlay({
             ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <a
-              href={externalHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hidden items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700 sm:inline-flex"
-              title="Mở trang này ở tab trình duyệt riêng"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              <span>Mở tab riêng</span>
-            </a>
             <button
               type="button"
               onClick={onClose}

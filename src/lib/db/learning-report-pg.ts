@@ -1,5 +1,6 @@
 import { pgQuery } from '@/lib/db/pg-query'
 import { isPgConfigured } from '@/lib/db/pool'
+import { ensureClassLearningAssignmentReviewColPg } from '@/lib/db/learning-path-pg'
 import {
   classifyStudentMastery,
   type ReportAttemptInput,
@@ -561,6 +562,7 @@ export async function fetchClassTaughtLessonsForTodoPg(input: {
     topic: string
     hasPublishedPath: boolean
     hasDraftPersonalPath: boolean
+    teacherReviewed: boolean
     stepCount: number
     studentCompleted: boolean
     studentCurrentStep: number
@@ -616,6 +618,8 @@ export async function fetchClassTaughtLessonsForTodoPg(input: {
 
   if (taughtRows.length === 0) return []
 
+  await ensureClassLearningAssignmentReviewColPg()
+
   const curriculumIds = Array.from(new Set(taughtRows.map((r) => r.curriculum_id)))
   const validStudentIds = input.studentUserIds.filter((id) => UUID_RE.test(id))
   const totalStudents = Math.max(input.totalStudents, validStudentIds.length)
@@ -642,8 +646,10 @@ export async function fetchClassTaughtLessonsForTodoPg(input: {
       curriculum_id: string
       lesson_no: number
       due_at: string | null
+      teacher_reviewed_at: string | null
     }>(
-      `select id::text, subject_id, teacher_id::text, curriculum_id::text, lesson_no, due_at::text
+      `select id::text, subject_id, teacher_id::text, curriculum_id::text, lesson_no,
+              due_at::text, teacher_reviewed_at::text
        from public.class_learning_assignments
        where class_id = $1::uuid
          and kind = 'review'
@@ -660,6 +666,12 @@ export async function fetchClassTaughtLessonsForTodoPg(input: {
     assignRows.map((a) => [
       `${a.subject_id}:${a.teacher_id}:${a.curriculum_id}:${a.lesson_no}`,
       a.due_at ? String(a.due_at) : null,
+    ])
+  )
+  const teacherReviewedByKey = new Map(
+    assignRows.map((a) => [
+      `${a.subject_id}:${a.teacher_id}:${a.curriculum_id}:${a.lesson_no}`,
+      Boolean(a.teacher_reviewed_at),
     ])
   )
 
@@ -770,6 +782,7 @@ export async function fetchClassTaughtLessonsForTodoPg(input: {
       }
     }
 
+    const assignKey = `${row.subject_id}:${row.teacher_id}:${row.curriculum_id}:${lessonNo}`
     return {
       subjectId: row.subject_id,
       teacherId: row.teacher_id,
@@ -779,13 +792,14 @@ export async function fetchClassTaughtLessonsForTodoPg(input: {
       topic: String(row.topic ?? '').trim(),
       hasPublishedPath: Boolean(active),
       hasDraftPersonalPath: Boolean(personalDraft),
+      teacherReviewed: Boolean(teacherReviewedByKey.get(assignKey)),
       stepCount: active?.step_count ?? personalDraft?.step_count ?? 0,
       studentCompleted,
       studentCurrentStep,
       needsSupportCount,
       completedCount,
       totalStudents,
-      dueAt: dueAtByKey.get(`${row.subject_id}:${row.teacher_id}:${row.curriculum_id}:${lessonNo}`) ?? null,
+      dueAt: dueAtByKey.get(assignKey) ?? null,
     }
   })
 }

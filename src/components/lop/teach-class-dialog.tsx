@@ -14,6 +14,7 @@ export function TeachClassDialog({
   labels,
   onPick,
   onSkip,
+  onDismiss,
 }: {
   open: boolean
   loading: boolean
@@ -24,14 +25,16 @@ export function TeachClassDialog({
     lead: string
     autoReviewNote?: string
     loading: string
+    empty?: string
     skip: string
   }
   onPick: (classId: string) => void
   onSkip: () => void
+  onDismiss?: () => void
 }) {
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next) onSkip() }}>
-      <DialogContent className="sm:max-w-lg">
+    <Dialog open={open} onOpenChange={(next) => { if (!next) (onDismiss ?? onSkip)() }}>
+      <DialogContent className="z-[150] sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{labels.title}</DialogTitle>
         </DialogHeader>
@@ -43,6 +46,11 @@ export function TeachClassDialog({
           </div>
         ) : null}
         {loading ? <p className="text-sm text-muted-foreground">{labels.loading}</p> : null}
+        {!loading && classes.length === 0 && labels.empty ? (
+          <p className="rounded-xl border border-dashed border-border bg-muted/30 px-3 py-2.5 text-xs text-muted-foreground">
+            {labels.empty}
+          </p>
+        ) : null}
         <div className="max-h-[50vh] space-y-2 overflow-y-auto">
           {classes.map((row) => (
             <Button

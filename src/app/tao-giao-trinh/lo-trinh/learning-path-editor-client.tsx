@@ -238,7 +238,11 @@ export function LearningPathEditorClient({
   const [saving, setSaving] = useState(false)
   const [regenStepId, setRegenStepId] = useState<string | null>(null)
   const [previewMode, setPreviewMode] = useState(false)
-  const [statusMessage, setStatusMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
+  const [statusMessage, setStatusMessage] = useState<{
+    kind: 'ok' | 'err'
+    text: string
+    insufficientCredits?: boolean
+  } | null>(null)
   const [newStepType, setNewStepType] = useState<LearningStepType>('mcq')
   const [expandedStepIds, setExpandedStepIds] = useState<Record<string, boolean>>({})
   const [conceptsOpen, setConceptsOpen] = useState(false)
@@ -295,6 +299,7 @@ export function LearningPathEditorClient({
         setStatusMessage({
           kind: 'err',
           text: data?.error || 'Không tạo được lộ trình bằng AI.',
+          insufficientCredits: res.status === 402 || data?.code === 'INSUFFICIENT_CREDITS',
         })
         return
       }
@@ -307,7 +312,9 @@ export function LearningPathEditorClient({
         kind: 'ok',
         text: data.fromCache
           ? 'Đã tải lộ trình có sẵn của tiết học.'
-          : 'Đã tạo xong lộ trình ôn tập tương tác! Chạm từng bước để xem hoặc chỉnh sửa.',
+          : data.creditsCharged
+            ? 'Đã tạo lại lộ trình ôn tập & bộ câu hỏi game mới bằng AI (đã trừ 0,5 credit).'
+            : 'Đã tạo xong lộ trình ôn tập tương tác! Chạm từng bước để xem hoặc chỉnh sửa.',
       })
     } catch {
       setStatusMessage({ kind: 'err', text: 'Lỗi kết nối khi gọi AI.' })
@@ -320,11 +327,12 @@ export function LearningPathEditorClient({
     if (!storedRow || !draft) return
     setSaving(true)
     setStatusMessage(null)
+    const approveOnly = status === 'published' && !dirty && storedRow.status === 'published'
     try {
       const res = await fetch(`/api/learning-path/${encodeURIComponent(storedRow.id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pathJson: draft, status }),
+        body: JSON.stringify({ pathJson: draft, status, approveOnly }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
@@ -337,9 +345,10 @@ export function LearningPathEditorClient({
       setDirty(false)
       setStatusMessage({
         kind: 'ok',
-        text:
-          status === 'published'
-            ? 'Đã lưu và xuất bản cho lớp của thầy cô!'
+        text: approveOnly
+          ? 'Đã duyệt bài ôn cho lớp (hoàn tất mục Duyệt bài ôn).'
+          : status === 'published'
+            ? 'Đã lưu, duyệt và xuất bản bài ôn cho lớp của thầy cô!'
             : 'Đã lưu bản nháp riêng của thầy cô.',
       })
     } catch {
@@ -351,6 +360,9 @@ export function LearningPathEditorClient({
 
   const handleRegenerateStep = async (step: LearningStep) => {
     if (!storedRow || !draft || regenStepId) return
+    if (!window.confirm('Sinh lại bước này bằng AI? (Phí 0,2 credit)')) {
+      return
+    }
     setRegenStepId(step.id)
     setStatusMessage(null)
     try {
@@ -364,7 +376,11 @@ export function LearningPathEditorClient({
       )
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data?.step) {
-        setStatusMessage({ kind: 'err', text: data?.error || 'Chưa sinh lại được bước này.' })
+        setStatusMessage({
+          kind: 'err',
+          text: data?.error || 'Chưa sinh lại được bước này.',
+          insufficientCredits: res.status === 402 || data?.code === 'INSUFFICIENT_CREDITS',
+        })
         return
       }
       const nextStep = data.step as LearningStep
@@ -373,7 +389,12 @@ export function LearningPathEditorClient({
         steps: prev.steps.map((s) => (s.id === step.id ? nextStep : s)),
       }))
       setExpandedStepIds((prev) => ({ ...prev, [step.id]: true }))
-      setStatusMessage({ kind: 'ok', text: 'Đã sinh lại bước mới. Nhớ bấm Xuất bản để lưu!' })
+      setStatusMessage({
+        kind: 'ok',
+        text: data.creditsCharged
+          ? 'Đã sinh lại bước mới (đã trừ 0,2 credit). Nhớ bấm Lưu & Xuất bản để cập nhật!'
+          : 'Đã sinh lại bước mới. Nhớ bấm Lưu & Xuất bản để cập nhật!',
+      })
     } catch {
       setStatusMessage({ kind: 'err', text: 'Lỗi mạng khi sinh lại bước.' })
     } finally {
@@ -550,14 +571,24 @@ export function LearningPathEditorClient({
 
       {statusMessage ? (
         <div
-          className={`mb-5 flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-medium ${
+          className={`mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 text-sm font-medium ${
             statusMessage.kind === 'ok'
               ? 'border-emerald-300 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100'
               : 'border-rose-300 bg-rose-50 text-rose-950 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-100'
           }`}
         >
-          {statusMessage.kind === 'ok' ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : null}
-          <span>{statusMessage.text}</span>
+          <span className="flex items-center gap-2">
+            {statusMessage.kind === 'ok' ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : null}
+            <span>{statusMessage.text}</span>
+          </span>
+          {statusMessage.insufficientCredits ? (
+            <Link
+              href="/nap-credit"
+              className="shrink-0 rounded-lg bg-rose-600 px-3 py-1 text-xs font-bold text-white hover:bg-rose-700"
+            >
+              Nạp thêm credit →
+            </Link>
+          ) : null}
         </div>
       ) : null}
 
@@ -645,7 +676,7 @@ export function LearningPathEditorClient({
                 ) : (
                   <CheckCircle2 className="h-3.5 w-3.5" />
                 )}
-                {dirty ? 'Lưu & Xuất bản' : 'Xuất bản'}
+                {dirty ? 'Lưu & Xuất bản' : storedRow?.status === 'published' ? 'Duyệt bài ôn' : 'Xuất bản'}
               </button>
             </div>
           </div>
@@ -908,7 +939,7 @@ function StepEditorCard({
             type="button"
             disabled={regenerating}
             onClick={onRegenerate}
-            title="Sinh lại bước này bằng AI (miễn phí)"
+            title="Sinh lại bước này bằng AI (0,2 credit)"
             className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-40"
           >
             {regenerating ? (
@@ -916,7 +947,7 @@ function StepEditorCard({
             ) : (
               <Wand2 className="h-3.5 w-3.5" />
             )}
-            <span className="hidden sm:inline">Sinh lại</span>
+            <span className="hidden sm:inline">Sinh lại (0,2 cr)</span>
           </button>
           <button
             type="button"
