@@ -84,6 +84,13 @@ module.exports = {
         NODE_ENV: 'production',
         NODE_OPTIONS: '--max-old-space-size=1024',
         NANOAI_SHOP_CRON_WORKER: '1',
+        // Autofill sheet «Hàng Đặt Mới» (chạy độc lập phía NanoAI, cùng file với 188.com.vn).
+        // Có thể ghi đè tắt bằng GOOGLE_SHEETS_HANG_DAT_MOI_AUTOFILL_ENABLED=false trong .env.local.
+        GOOGLE_SHEETS_HANG_DAT_MOI_AUTOFILL_ENABLED: 'true',
+        GOOGLE_SHEETS_HANG_DAT_MOI_SPREADSHEET_ID: '1oO9uvoKKrD1jzvfCg9ZxxnoJT843lJ0oZM75077nQOI',
+        GOOGLE_SHEETS_HANG_DAT_MOI_SHEET_GID: '303565523',
+        GOOGLE_SHEETS_HANG_DAT_MOI_HEADER_ROWS: '1',
+        GOOGLE_SHEETS_HANG_DAT_MOI_POLL_SECONDS: '2',
       },
     },
   ],

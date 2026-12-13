@@ -43,3 +43,65 @@ export function getOrCreatePresentationSyncId(scope = 'default'): string {
     return createPresentationSyncId()
   }
 }
+
+const SYNC_SNAPSHOT_PREFIX = 'tao-giao-trinh:sync-snap:'
+const SYNC_SNAPSHOT_MAX_BYTES = 900_000
+const SYNC_SNAPSHOT_TTL_MS = 2 * 60 * 60 * 1000
+
+/**
+ * Lưu nhanh bản chụp payload đồng bộ mới nhất theo `syncId` trong localStorage (cùng trình duyệt)
+ * để cửa sổ học sinh mở/reload lên là hiển thị slide ngay lập tức (<16ms), không bị kẹt màn chờ.
+ */
+export function savePresentationSyncSnapshot(
+  syncId: string | null | undefined,
+  payload: Record<string, unknown>
+): void {
+  if (typeof window === 'undefined') return
+  const safeId = typeof syncId === 'string' ? syncId.trim() : ''
+  if (!safeId) return
+  try {
+    const raw = JSON.stringify({ savedAt: Date.now(), payload })
+    if (raw.length > SYNC_SNAPSHOT_MAX_BYTES) return
+    const key = `${SYNC_SNAPSHOT_PREFIX}${safeId}`
+    window.localStorage.setItem(key, raw)
+    // Dọn snapshot cũ quá hạn để không đầy localStorage
+    const now = Date.now()
+    for (let i = window.localStorage.length - 1; i >= 0; i -= 1) {
+      const k = window.localStorage.key(i)
+      if (!k || !k.startsWith(SYNC_SNAPSHOT_PREFIX) || k === key) continue
+      try {
+        const parsed = JSON.parse(window.localStorage.getItem(k) || '') as { savedAt?: number }
+        if (!parsed?.savedAt || now - parsed.savedAt > SYNC_SNAPSHOT_TTL_MS) {
+          window.localStorage.removeItem(k)
+        }
+      } catch {
+        window.localStorage.removeItem(k)
+      }
+    }
+  } catch {
+    /* bỏ qua khi trình duyệt chặn storage hoặc hết quota */
+  }
+}
+
+/** Đọc bản chụp đồng bộ gần nhất cho cửa sổ học sinh (nếu còn hạn). */
+export function readPresentationSyncSnapshot<T = Record<string, unknown>>(
+  syncId: string | null | undefined,
+  maxAgeMs = SYNC_SNAPSHOT_TTL_MS
+): T | null {
+  if (typeof window === 'undefined') return null
+  const safeId = typeof syncId === 'string' ? syncId.trim() : ''
+  if (!safeId) return null
+  try {
+    const raw = window.localStorage.getItem(`${SYNC_SNAPSHOT_PREFIX}${safeId}`)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { savedAt?: number; payload?: T }
+    if (!parsed?.payload || typeof parsed.payload !== 'object') return null
+    if (typeof parsed.savedAt === 'number' && Date.now() - parsed.savedAt > maxAgeMs) {
+      window.localStorage.removeItem(`${SYNC_SNAPSHOT_PREFIX}${safeId}`)
+      return null
+    }
+    return parsed.payload
+  } catch {
+    return null
+  }
+}

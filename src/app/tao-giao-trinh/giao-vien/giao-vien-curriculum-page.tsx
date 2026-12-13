@@ -5,7 +5,7 @@ import { markExamTeacher } from '@/lib/exam-teacher-mark'
 
 import React, { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { RotateCcw, Sparkles, Edit3, Plus, Save, FileText, FileEdit, History, Maximize2, MonitorPlay, X, ClipboardList, ClipboardCheck, Flag, Presentation, MoreVertical, Trash2, Eye, EyeOff, Keyboard, KeyboardOff, Pause, Play, Target, ChevronLeft, ChevronRight, ChevronDown, Tv, FolderOpen, Loader2, Check } from 'lucide-react'
+import { RotateCcw, Sparkles, Edit3, Plus, Save, FileText, FileEdit, History, Maximize2, MonitorPlay, X, ClipboardList, ClipboardCheck, Flag, Presentation, MoreVertical, Trash2, Eye, EyeOff, Keyboard, KeyboardOff, Pause, Play, Target, ChevronLeft, ChevronRight, ChevronDown, Tv, FolderOpen, Loader2, Check, Languages } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { splitContentWithEmbeds, parseQuizData, parseContentEmbeds, ContentEmbed, type EmbedType } from '../components/content-embed'
 import { parseContentToBlocks } from '../lib/curriculum-to-slides'
@@ -39,6 +39,10 @@ import {
 import { createPhoneCommandQueue, phoneOpenableUrl } from '../lib/phone-remote-client'
 import { AnimatedCharReveal } from '../components/animated-char-reveal'
 import { CurriculumBlockContentWithEmbeds } from '../components/curriculum-block-content-with-embeds'
+import { SlideEnglishAssistProvider } from '../components/slide-english-assist'
+import { slidesHaveNativeBilingual, stripBilingualEnglishFromSlides } from '../lib/slide-bilingual-lines'
+import { isEnglishCurriculumSubject } from '@/lib/english-coach/standard-english-voices'
+import type { TeacherGender } from '@/lib/lop/teacher-public-name'
 import { WorksheetAnswerTypedBody } from '../components/worksheet-answer-typed-body'
 import {
   POINTER_PROSE_ROOT_ATTR,
@@ -77,7 +81,11 @@ import {
   worksheetAnswerSegmentCount,
 } from '@/app/tao-giao-trinh/lib/worksheet-answer-segments'
 import { typingRevealBus } from '@/app/tao-giao-trinh/lib/typing-reveal-bus'
-import { getOrCreatePresentationSyncId, getPresentationBroadcastChannelName } from '../lib/presentation-broadcast'
+import {
+  getOrCreatePresentationSyncId,
+  getPresentationBroadcastChannelName,
+  savePresentationSyncSnapshot,
+} from '../lib/presentation-broadcast'
 import { getStudentSlideWindowConfig, isPathMatchingStudentSlideKind, onlyOneDisplayConnected, openStudentSlidePopup, openStudentUrlPopup, placeStudentWindowOnDisplay, shareStudentWindowOnExternalDisplay, warmDisplayPermission, STUDENT_WINDOW_NAME_CURRICULUM, STUDENT_WINDOW_TO_TV, STUDENT_WINDOW_TO_TV_RESULT, studentSlideUrlWithSync, studentTvCommandIsLive } from '../lib/student-slide-window'
 import { TEACHER_SLIDE_WINDOW_TARGET_NAME } from '@/lib/tao-giao-trinh/teacher-slide-window'
 import { QuizPopupDialog } from '../components/quiz-popup-dialog'
@@ -1070,6 +1078,7 @@ function sessionCommandReachesOtherTeacher(type: string): boolean {
     type === 'infographic-draw-sync' ||
     type === 'quiz-popup-open' ||
     type === 'quiz-session-reset-slide' ||
+    type === 'english-word-lookup-sync' ||
     type === 'mouse-pos' ||
     type === 'mouse-click' ||
     type === 'chain-pane-scroll' ||
@@ -1210,6 +1219,14 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
   const [content, setContent] = useState('')
   const [fullCurriculumMarkdown, setFullCurriculumMarkdown] = useState('')
   const [lessonSubjectId, setLessonSubjectId] = useState('')
+  const [teacherVoiceGender, setTeacherVoiceGender] = useState<TeacherGender | null>(null)
+  const teacherVoiceGenderRef = useRef<TeacherGender | null>(null)
+  const [bilingualMode, setBilingualMode] = useState(false)
+  const bilingualModeRef = useRef(false)
+  const [bilingualLoading, setBilingualLoading] = useState(false)
+  const vietnameseSlidesBeforeBilingualRef = useRef<SlideItem[] | null>(null)
+  const nativeBilingualSlidesRef = useRef<SlideItem[] | null>(null)
+  const hasNativeBilingualRef = useRef(false)
   const [lessonGradeLevelId, setLessonGradeLevelId] = useState('')
   const [exampleReviewOpen, setExampleReviewOpen] = useState(false)
   const [lessonReviewDone, setLessonReviewDone] = useState(false)
@@ -1229,6 +1246,11 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
   const blockNavRef = useRef(false)
   const [slideTitles, setSlideTitles] = useState<string[]>([])
   const [slides, setSlides] = useState<SlideItem[]>([])
+  const hasNativeBilingual = useMemo(
+    () => !worksheetId && !bilingualMode && slidesHaveNativeBilingual(slides),
+    [bilingualMode, slides, worksheetId]
+  )
+  hasNativeBilingualRef.current = hasNativeBilingual
   /** Một ảnh infographic cho cả giáo trình (không gắn từng slide) */
   const [curriculumInfographic, setCurriculumInfographic] = useState<SlideInfographic | undefined>(undefined)
   const [lessonInfographic, setLessonInfographic] = useState<SlideInfographic | undefined>(undefined)
@@ -3522,6 +3544,9 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       currentIndex: Math.max(0, Math.min(idx, compactedSlides.length - 1)),
       blockIndex: activeBlockIndexRef.current,
       curriculumId: curriculumId ?? null,
+      subjectId: lessonSubjectId || null,
+      teacherGender: teacherVoiceGenderRef.current,
+      englishAssistEnabled: bilingualModeRef.current || hasNativeBilingualRef.current,
       gradeLevelId: lessonGradeLevelId || null,
       slideMode: slideMode ?? null,
       personalViewSubMode,
@@ -3544,6 +3569,9 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       ...(!worksheetId && lessonInfographic ? { lessonInfographic } : {}),
       slideInkPen: inkFrameRef.current,
     }
+    if (!worksheetId) {
+      savePresentationSyncSnapshot(presentationSyncId, payload)
+    }
     const slideDigestKey = wireSlides.map((s) => slideWireDigest(s)).join(',')
     const payloadKey = [
       idx,
@@ -3565,6 +3593,9 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       fastHashText(String(lessonInfographic?.imageUrl ?? '')),
       fastHashText(slideGalleryUrls.join('\n')),
       fastHashText(lessonGradeLevelId),
+      fastHashText(lessonSubjectId),
+      fastHashText(String(teacherVoiceGenderRef.current ?? '')),
+      bilingualModeRef.current || hasNativeBilingualRef.current ? 1 : 0,
       slideDigestKey,
     ].join('|')
     if (lastStudentWirePayloadRef.current === payloadKey) return
@@ -4859,6 +4890,9 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       currentIndex,
       blockIndex: activeBlockIndexRef.current,
       curriculumId: curriculumId ?? null,
+      subjectId: lessonSubjectId || null,
+      teacherGender: teacherVoiceGenderRef.current,
+      englishAssistEnabled: bilingualModeRef.current || hasNativeBilingualRef.current,
       gradeLevelId: lessonGradeLevelId || null,
       slideMode: slideMode ?? null,
       personalViewSubMode,
@@ -5186,6 +5220,37 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       const el = document.querySelector('[data-quiz-popup]')
       return el ? (el as HTMLElement).getBoundingClientRect() : null
     }
+    const readWordLookupPopupPointer = (clientX: number, clientY: number) => {
+      const popup = document.querySelector('[data-word-lookup-popup]') as HTMLElement | null
+      if (!popup) return null
+      const rect = popup.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0) return null
+      if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) {
+        return { outside: true as const }
+      }
+      const anchorEl = (document.elementsFromPoint(clientX, clientY) as HTMLElement[])
+        .map((el) => el.closest('[data-word-lookup-anchor]') as HTMLElement | null)
+        .find((el): el is HTMLElement => !!el && popup.contains(el))
+      if (anchorEl) {
+        const ar = anchorEl.getBoundingClientRect()
+        const anchorId = anchorEl.getAttribute('data-word-lookup-anchor') || ''
+        if (anchorId && ar.width > 0 && ar.height > 0) {
+          return {
+            outside: false as const,
+            wordLookupPopup: true as const,
+            anchorId,
+            relX: Math.max(0, Math.min(1, (clientX - ar.left) / ar.width)),
+            relY: Math.max(0, Math.min(1, (clientY - ar.top) / ar.height)),
+          }
+        }
+      }
+      return {
+        outside: false as const,
+        wordLookupPopup: true as const,
+        relX: Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)),
+        relY: Math.max(0, Math.min(1, (clientY - rect.top) / rect.height)),
+      }
+    }
     const readEarlierChainPointer = (clientX: number, clientY: number, scrollEl: HTMLElement) => {
       const prose = (document.elementsFromPoint(clientX, clientY) as HTMLElement[])
         .map((el) => el.closest('[data-pointer-prose-root]') as HTMLElement | null)
@@ -5335,6 +5400,19 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
         const hit = e.target as HTMLElement | null
         if (hit?.closest?.('[data-teacher-chrome]')) return
       } catch { /* ignore */ }
+      const wordPopupPtr = readWordLookupPopupPointer(e.clientX, e.clientY)
+      if (wordPopupPtr) {
+        if (!wordPopupPtr.outside) {
+          sendToStudentView({
+            type: 'mouse-pos',
+            wordLookupPopup: true,
+            ...('anchorId' in wordPopupPtr ? { anchorId: wordPopupPtr.anchorId } : {}),
+            relX: wordPopupPtr.relX,
+            relY: wordPopupPtr.relY,
+          })
+        }
+        return
+      }
       if (quizPopupOpen && quizPopupMirrorsStudentRef.current) {
         const rect = getQuizPopupRect()
         if (rect && e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
@@ -5686,6 +5764,19 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       if (clickTarget?.closest('[data-control="xem-học-sinh"]')) return
       if (clickTarget?.closest('[data-teacher-chrome]')) return
       if (clickTarget?.closest('[data-pointer-sync-id]')) return
+      const wordPopupClick = readWordLookupPopupPointer(e.clientX, e.clientY)
+      if (wordPopupClick) {
+        if (!wordPopupClick.outside) {
+          sendToStudentView({
+            type: 'mouse-click',
+            wordLookupPopup: true,
+            ...('anchorId' in wordPopupClick ? { anchorId: wordPopupClick.anchorId } : {}),
+            relX: wordPopupClick.relX,
+            relY: wordPopupClick.relY,
+          })
+        }
+        return
+      }
       if (quizPopupOpen && quizPopupMirrorsStudentRef.current) {
         const rect = getQuizPopupRect()
         if (rect && e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
@@ -6821,6 +6912,13 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
   }, [])
 
   const updateSlideBlocksAndPersist = useCallback((slideIndex: number, newBlocks: Array<{ header?: string; content?: string }>, contentOverride?: string) => {
+    if (bilingualModeRef.current) {
+      toast({
+        title: tr('Hãy tắt chế độ Song ngữ để chỉnh sửa bản gốc Tiếng Việt.', 'Turn off Bilingual mode before editing the original Vietnamese slide.', '请先关闭双语模式再编辑越南语原稿。', 'ベトナム語原稿を編集するにはバイリンガル表示をオフにしてください。', '원본 베트남어 슬라이드를 편집하려면 이중 언어 모드를 꺼주세요.'),
+        duration: 2500,
+      })
+      return
+    }
     const updated = slides.map((sl, i) =>
       i === slideIndex ? { ...sl, blocks: newBlocks, ...(contentOverride !== undefined ? { content: contentOverride } : {}) } : sl
     )
@@ -6828,7 +6926,110 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     if (curriculumId) void persistSlidesRef.current(updated)
     sendUpdateSlideBlocks(slideIndex, newBlocks)
     sendCurriculumDataToStudent(updated)
-  }, [slides, curriculumId, sendUpdateSlideBlocks, sendCurriculumDataToStudent])
+  }, [slides, curriculumId, sendUpdateSlideBlocks, sendCurriculumDataToStudent, toast, tr])
+
+  const handleToggleBilingualMode = useCallback(async () => {
+    if (worksheetId || bilingualLoading || isEnglishCurriculumSubject(lessonSubjectId)) return
+    const currentlyShowingBilingual = bilingualModeRef.current || hasNativeBilingualRef.current
+    if (currentlyShowingBilingual) {
+      // Tắt Song ngữ: nếu là slide cũ đã bật bổ sung -> khôi phục bản gốc; nếu là slide mới có sẵn -> ẩn phần tiếng Anh.
+      if (bilingualModeRef.current && vietnameseSlidesBeforeBilingualRef.current) {
+        const original = vietnameseSlidesBeforeBilingualRef.current
+        bilingualModeRef.current = false
+        setBilingualMode(false)
+        vietnameseSlidesBeforeBilingualRef.current = null
+        setSlides(original)
+        sendCurriculumDataToStudent(original)
+        return
+      }
+      const currentBilingual = slidesRef.current
+      if (currentBilingual && currentBilingual.length > 0) {
+        nativeBilingualSlidesRef.current = currentBilingual
+        const viOnly = stripBilingualEnglishFromSlides(currentBilingual)
+        bilingualModeRef.current = false
+        hasNativeBilingualRef.current = false
+        setBilingualMode(false)
+        setSlides(viOnly)
+        sendCurriculumDataToStudent(viOnly)
+      }
+      return
+    }
+
+    // Bật Song ngữ: nếu slide mới đã có sẵn bản song ngữ trong ref -> bật lại ngay không cần gọi API.
+    if (nativeBilingualSlidesRef.current && nativeBilingualSlidesRef.current.length > 0) {
+      const restored = nativeBilingualSlidesRef.current
+      nativeBilingualSlidesRef.current = null
+      bilingualModeRef.current = true
+      hasNativeBilingualRef.current = true
+      setBilingualMode(true)
+      setSlides(restored)
+      sendCurriculumDataToStudent(restored)
+      return
+    }
+
+    // Slide cũ chưa có song ngữ -> kiểm tra DB cache hoặc tự sinh bổ sung & lưu DB dùng chung.
+    const baseSlides = slidesRef.current
+    if (!baseSlides || baseSlides.length === 0) return
+    setBilingualLoading(true)
+    try {
+      const res = await fetch('/api/curriculum-english/bilingual-slides', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          curriculumId: curriculumId ?? null,
+          lessonNo: activeLessonNo && activeLessonNo >= 1 ? activeLessonNo : 1,
+          subjectId: lessonSubjectId || null,
+          gradeLevelId: lessonGradeLevelId || null,
+          topic,
+          slides: baseSlides,
+        }),
+      })
+      const data = (await res.json().catch(() => ({}))) as {
+        slides?: SlideItem[]
+        cached?: boolean
+        persisted?: boolean
+        error?: string
+      }
+      if (!res.ok || !Array.isArray(data.slides) || data.slides.length === 0) {
+        toast({
+          title: data.error || tr('Không chuyển được sang Song ngữ Việt Anh.', 'Unable to switch to Bilingual Vietnamese–English.', '无法切换为越英双语。', 'ベトナム語・英語バイリンガルに切替できません。', '베트남어-영어 이중 언어로 전환할 수 없습니다.'),
+          variant: 'destructive',
+          duration: 3000,
+        })
+        return
+      }
+      vietnameseSlidesBeforeBilingualRef.current = baseSlides
+      bilingualModeRef.current = true
+      setBilingualMode(true)
+      setSlides(data.slides)
+      sendCurriculumDataToStudent(data.slides)
+      toast({
+        title: data.cached
+          ? tr('Đã bật Song ngữ Việt Anh (từ kho dùng chung)', 'Bilingual mode enabled (from shared cache)', '已开启越英双语（来自共享缓存）', 'バイリンガル表示オン（共有キャッシュ）', '이중 언어 모드 켜짐(공유 캐시)')
+          : tr('Đã bật & lưu Song ngữ Việt Anh vào kho dùng chung', 'Bilingual slides saved to shared cache', '已开启并保存双语课件至共享库', 'バイリンガル版を共有DBに保存しました', '이중 언어 슬라이드 공유 DB 저장 완료'),
+        duration: 2400,
+      })
+    } catch {
+      toast({
+        title: tr('Lỗi kết nối khi bật Song ngữ Việt Anh.', 'Network error while enabling bilingual slides.', '开启双语课件时网络出错。', 'バイリンガル切替中に通信エラーが発生しました。', '이중 언어 전환 중 네트워크 오류.'),
+        variant: 'destructive',
+        duration: 3000,
+      })
+    } finally {
+      setBilingualLoading(false)
+    }
+  }, [
+    activeLessonNo,
+    bilingualLoading,
+    curriculumId,
+    lessonGradeLevelId,
+    lessonSubjectId,
+    sendCurriculumDataToStudent,
+    toast,
+    topic,
+    tr,
+    worksheetId,
+  ])
 
   const handleRemoveEmbed = useCallback((slideIndex: number, blockIndex: number, rawMarker: string) => {
     const s = slides[slideIndex]
@@ -7249,6 +7450,9 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
               currentIndex,
               blockIndex: activeBlockIndexRef.current,
               curriculumId: curriculumId ?? null,
+              subjectId: lessonSubjectId || null,
+              teacherGender: teacherVoiceGenderRef.current,
+              englishAssistEnabled: bilingualModeRef.current || hasNativeBilingualRef.current,
               gradeLevelId: lessonGradeLevelId || null,
               slideMode: slideMode ?? null,
               personalViewSubMode,
@@ -8480,6 +8684,8 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     } else if (type === 'infographic-fullscreen-close') {
       setInfographicFullscreenOpen(false)
       relayStudent()
+    } else if (type === 'english-word-lookup-sync') {
+      relayStudent()
     } else if (type === 'infographic-draw-start') {
       const stroke = readInfographicStroke(msg.stroke)
       if (typeof msg.slideIndex === 'number' && stroke) {
@@ -9615,6 +9821,10 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       opts?: { samplePreview?: boolean }
     ) => {
       if (!targetCurriculumId || targetLessonNo < 1) return
+      bilingualModeRef.current = false
+      setBilingualMode(false)
+      vietnameseSlidesBeforeBilingualRef.current = null
+      nativeBilingualSlidesRef.current = null
       const reqSeq = ++lessonLoadSeqRef.current
       const samplePreview = Boolean(opts?.samplePreview)
       const isInitialEmpty = slidesRef.current.length === 0
@@ -9886,6 +10096,35 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
   }, [])
 
   return (
+    <SlideEnglishAssistProvider
+      subjectId={lessonSubjectId}
+      curriculumId={curriculumId}
+      disabled={!!worksheetId}
+      forceEnable={bilingualMode || hasNativeBilingual}
+      initialTeacherGender={teacherVoiceGender}
+      onTeacherGenderChange={(gender) => {
+        teacherVoiceGenderRef.current = gender
+        setTeacherVoiceGender(gender)
+      }}
+      onWordLookupSync={(state) => {
+        sendToStudentViewRef.current({
+          type: 'english-word-lookup-sync',
+          wordLookup: state,
+        })
+      }}
+      onWordHoverSync={(hover) => {
+        sendToStudentViewRef.current({
+          type: 'english-word-hover-sync',
+          wordHover: hover,
+        })
+      }}
+      onAudioStateSync={(audioState) => {
+        sendToStudentViewRef.current({
+          type: 'english-audio-state-sync',
+          audioState,
+        })
+      }}
+    >
     <div key={apple.ios ? 'apple-ios' : apple.mac ? 'apple-mac' : 'win'} {...apple.shellProps} className={cn('fixed inset-0 z-50 flex w-screen flex-col items-stretch overflow-x-hidden bg-slate-950 text-white', narrowTeacherLayout ? '!bottom-auto !h-dvh !max-h-dvh overflow-hidden' : 'h-screen', !narrowTeacherLayout && (apple.mac ? 'overflow-hidden' : 'overflow-y-auto'))}>
       {studioProps?.topChrome ?? null}
       {studioProps?.emptyFallback && !studioTargetCurriculumId && slides.length === 0 && !directLessonLoading ? (
@@ -10278,6 +10517,56 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
         >
         <div className={cn('flex items-center gap-2 md:gap-3 w-max min-w-full', narrowTeacherLayout ? 'flex-nowrap justify-start' : 'flex-nowrap justify-end')}>
           <div className={cn('flex items-center gap-2 md:gap-3 shrink-0 min-w-max', narrowTeacherLayout ? 'flex-nowrap' : 'flex-wrap md:flex-nowrap landscape:flex-nowrap')}>
+            {!worksheetId && slides.length > 0 && !isEnglishCurriculumSubject(lessonSubjectId) ? (() => {
+              const bilingualSwitchOn = bilingualMode || hasNativeBilingual
+              return (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={bilingualSwitchOn}
+                  data-teacher-chrome
+                  disabled={bilingualLoading}
+                  onClick={() => void handleToggleBilingualMode()}
+                  title={
+                    bilingualSwitchOn
+                      ? tr('Gạt tắt để chỉ hiện Tiếng Việt', 'Turn off to show Vietnamese only', '关闭仅显示越南语', 'オフにしてベトナム語のみ表示', '꺼서 베트남어만 표시')
+                      : tr('Gạt bật Song ngữ Việt Anh (tự động dùng kho chung + nghe Anh-Anh & tra từ)', 'Turn on Bilingual Vietnamese–English (shared cache + British English audio & lookup)', '开启越英双语（共享库+英式朗读与查词）', 'バイリンガルをオン（共有キャッシュ＋英式音声・辞書）', '이중 언어 켜기(공유 캐시 + 영국식 발음/사전)')
+                  }
+                  className={cn(
+                    'inline-flex shrink-0 items-center gap-2 rounded-lg border font-semibold whitespace-nowrap transition-colors disabled:opacity-60',
+                    narrowTeacherLayout ? 'h-7 px-2 text-[11px]' : 'h-8 px-2.5 text-xs',
+                    bilingualSwitchOn
+                      ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30'
+                      : 'border-slate-500/70 bg-slate-800/70 text-slate-200 hover:bg-slate-700/80'
+                  )}
+                >
+                  {bilingualLoading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <Languages className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span>
+                    {bilingualLoading
+                      ? tr('Đang bật Song ngữ...', 'Enabling bilingual...', '开启双语中...', 'バイリンガル切替中...', '이중 언어 전환 중...')
+                      : tr('Song ngữ Việt Anh', 'Bilingual VI–EN', '越英双语', 'バイリンガル', '이중 언어')}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors',
+                      bilingualSwitchOn ? 'bg-emerald-400' : 'bg-slate-600'
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform',
+                        bilingualSwitchOn ? 'translate-x-3.5' : 'translate-x-0.5'
+                      )}
+                    />
+                  </span>
+                </button>
+              )
+            })() : null}
             {narrowTeacherLayout && !worksheetId ? (
               <div ref={phoneImageActionsRef} className="flex shrink-0 items-center overflow-hidden rounded-lg border border-slate-500/70 bg-slate-800/50">
                 <button
@@ -12615,6 +12904,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       </button>
       )}
     </div>
+    </SlideEnglishAssistProvider>
   )
 }
 

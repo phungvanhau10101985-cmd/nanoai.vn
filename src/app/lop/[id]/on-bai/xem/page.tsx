@@ -5,6 +5,17 @@ import { getLopViewer } from '@/lib/lop/lop-viewer'
 import { buildMetadata } from '@/lib/seo'
 import { getServerDictionary } from '@/lib/i18n/server'
 import { fetchReviewSlidesJsonPg, lessonIsAvailableInClassPg } from '@/lib/db/class-taught-lessons-pg'
+import { fetchTeacherIdentity } from '@/lib/db/teacher-identity-pg'
+import {
+  computeSlidesTextSourceHash,
+  fetchCurriculumSlideVariantPg,
+} from '@/lib/db/curriculum-slide-variants-pg'
+import {
+  BILINGUAL_VARIANT_CODE,
+  mergeBilingualTextIntoSlides,
+  normalizeStoredVariantSlides,
+} from '@/app/tao-giao-trinh/lib/slide-bilingual-variant'
+import { isEnglishCurriculumSubject } from '@/lib/english-coach/standard-english-voices'
 import { loadClassReviewAccess } from '@/lib/lop/class-review-access'
 import { reviewMarkdownFromSlides, reviewSlidesFromStoredJson } from '@/lib/lop/review-lesson-slides'
 import { markSubjectItemOpenedForUser } from '@/lib/lop/class-subject-item-opens'
@@ -65,8 +76,27 @@ export default async function ClassReviewSlidePage({
     })
   }
 
-  const stored = await fetchReviewSlidesJsonPg(curriculumId, lessonNo)
+  const [stored, teacherIdentity] = await Promise.all([
+    fetchReviewSlidesJsonPg(curriculumId, lessonNo),
+    fetchTeacherIdentity(focus.teacherId),
+  ])
   const slides = reviewSlidesFromStoredJson(stored.slidesJson)
+  let initialBilingualSlides = null as typeof slides | null
+  if (slides.length > 0 && !isEnglishCurriculumSubject(focus.subjectId)) {
+    const sourceHash = computeSlidesTextSourceHash(slides)
+    const cachedVariant = await fetchCurriculumSlideVariantPg({
+      curriculumId,
+      lessonNo,
+      variantCode: BILINGUAL_VARIANT_CODE,
+      sourceHash,
+    })
+    if (cachedVariant) {
+      const storedTextSlides = normalizeStoredVariantSlides(cachedVariant.slides_json)
+      if (storedTextSlides.length === slides.length) {
+        initialBilingualSlides = mergeBilingualTextIntoSlides(slides, storedTextSlides)
+      }
+    }
+  }
   const { t, locale } = getServerDictionary()
   const listHref = `/lop/${classId}/on-bai?subject=${encodeURIComponent(focus.subjectId)}&teacher=${encodeURIComponent(focus.teacherId)}`
   const topic = stored.lessonTitle || stored.topic || t.classes.classReviewLesson.replace('{n}', String(lessonNo))
@@ -87,10 +117,16 @@ export default async function ClassReviewSlidePage({
   return (
     <ReviewSlideClient
       slides={slides}
+      initialBilingualSlides={initialBilingualSlides}
       markdown={reviewMarkdownFromSlides(slides)}
       topic={topic}
       backHref={listHref}
       locale={locale}
+      subjectId={focus.subjectId}
+      gradeLevelId={access.payload.cls.grade_level_id ?? undefined}
+      curriculumId={curriculumId}
+      lessonNo={lessonNo}
+      teacherGender={teacherIdentity.gender}
     />
   )
 }

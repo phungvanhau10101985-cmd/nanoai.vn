@@ -48,20 +48,20 @@ const OUTPUT_LANGUAGE_NAME = {
 } as const
 
 const FLASH_INSTRUCTION = `You are an assistant for teachers. Given the full lesson / curriculum text (all slides combined), output ONLY valid JSON (no markdown fences) with keys:
-- "summary": string, KEY KNOWLEDGE only, in the OUTPUT_LANGUAGE specified by the user. 4–8 very short lines separated by newline. Each line is one formula or one concept name (about 2–8 words) a student must remember. Do not write learning objectives, lesson goals, "students will be able to", teaching advice, checklists, or long sentences. Do not translate into English when OUTPUT_LANGUAGE is not English.
-- "mermaid": string, valid Mermaid diagram code (prefer flowchart TD). Max ~900 characters. No HTML. Node labels are short concept names or formulas in the same OUTPUT_LANGUAGE as the summary (2–6 words). Do not put learning objectives, paragraphs, or checklist text in nodes. Do not use English headings when OUTPUT_LANGUAGE is Vietnamese.
+- "summary": string, KEY KNOWLEDGE only. 4–8 very short lines separated by newline. Each line is one formula or one concept name (about 2–8 words) a student must remember. When OUTPUT_LANGUAGE is Vietnamese (vi), EVERY title and concept line MUST be BILINGUAL with Vietnamese PRIMARY first and concise British English (en-GB) SECONDARY right after in parentheses or after " / " (for example: "Tọa độ trung điểm / Midpoint Coordinates", "Quang hợp (Photosynthesis)"). Do not write learning objectives, lesson goals, "students will be able to", teaching advice, checklists, or long sentences.
+- "mermaid": string, valid Mermaid diagram code (prefer flowchart TD). Max ~900 characters. No HTML. Node labels are short concept names or formulas (2–6 words); when OUTPUT_LANGUAGE is Vietnamese (vi), format each node label bilingually with Vietnamese primary + short British English secondary (e.g. "Trung điểm / Midpoint"). Do not put learning objectives, paragraphs, or checklist text in nodes.
 
 The diagram maps the main formulas and how they relate across the whole lesson. Keep mathematical notation as symbols.`
 
 const SLIDE_FLASH_INSTRUCTION = `You are an assistant for teachers. Given ONE slide (one idea only), output ONLY valid JSON (no markdown fences) with keys:
-- "summary": string, in the OUTPUT_LANGUAGE. These are the main points a teaching-assistant picture will write on the illustration. Line 1 is the slide title, copied character for character. Each following line is one main point of THIS slide only: a short rule, a formula, or the key names and numbers, about 2–12 words. Use the slide's own words. Do not copy a full sentence, a spoken line such as "các em nhìn ảnh", or a paragraph. Do not invent a title, a formula, a point, or a result the slide does not state. If the slide asks and does not give the answer, list the given data, not a solved answer.
-- "mermaid": string, a tiny flowchart or one comparison, max ~400 characters. Node labels are the same main points, in the same OUTPUT_LANGUAGE, 2–6 words. Do not invent facts that are not in the slide.`
+- "summary": string. These are the main points a teaching-assistant picture will write on the illustration. When OUTPUT_LANGUAGE is Vietnamese (vi), EVERY readable title and label MUST be BILINGUAL with VIETNAMESE as the PRIMARY text (first) and concise BRITISH ENGLISH (en-GB) as the SECONDARY text (right after " / " or in parentheses, e.g. "Trung điểm / Midpoint"). Line 1 is the bilingual slide title. Each following line is one main point of THIS slide only: a short rule, a formula, or the key names and numbers, about 2–12 words. Use the slide's own words. Do not copy a full sentence, a spoken line such as "các em nhìn ảnh", or a paragraph. Do not invent a title, a formula, a point, or a result the slide does not state. If the slide asks and does not give the answer, list the given data, not a solved answer.
+- "mermaid": string, a tiny flowchart or one comparison, max ~400 characters. Node labels are the same concise main points (bilingual Vietnamese primary + short British English secondary when OUTPUT_LANGUAGE is vi), 2–6 words. Do not invent facts that are not in the slide.`
 
-const SLIDE_IMAGE_INSTRUCTION_PREFIX = `Create ONE teaching-assistant picture (16:9) for this one slide. The student reads the slide beside it. This picture helps that slide: an illustration combined with the main points of the same slide.
+const SLIDE_IMAGE_INSTRUCTION_PREFIX = `Create ONE bilingual teaching-assistant picture (16:9) for this one slide. The student reads the slide beside it. This picture helps that slide: an illustration combined with the main points of the same slide.
 
 COMBINE in one frame:
 - One illustration of what the slide is teaching: the people, objects, number line, axes, table, groups, or marks in the example. Make the illustration large.
-- The main points written on that same illustration: the title, the short rule or formula, and the label of each point or vector the slide states, placed beside that point or arrow.
+- The main points written on that same illustration in TWO LANGUAGES (Vietnamese PRIMARY in larger bold type + concise British English SECONDARY subtitle right underneath or in parentheses): the title, the short rule or formula, and the label of each point or vector the slide states, placed beside that point or arrow.
 ${SLIDE_IMAGE_FLAT_2D_AXES}
 ${SLIDE_IMAGE_SPATIAL_AXES}
 - Large type, high contrast. No watermark.
@@ -76,11 +76,11 @@ ${SLIDE_IMAGE_FLAT_2D_FORBID}
 - No second scene, no second title, no objectives, no checklists, no fine print.
 - Do not render raw Mermaid code or syntax as text.`
 
-const IMAGE_INSTRUCTION_PREFIX = `Create ONE student knowledge-summary poster (16:9, classroom projection). It is a visual cheat-sheet: a student should understand the lesson's core ideas at a glance and read every word easily from a seat.
+const IMAGE_INSTRUCTION_PREFIX = `Create ONE bilingual student knowledge-summary poster (16:9, classroom projection). It is a visual cheat-sheet: a student should understand the lesson's core ideas at a glance and read every word easily from a seat.
 
 LAYOUT:
-- One large title.
-- 3 to 5 big cards. Each card has a short heading, one large formula or a simple diagram, and at most one short label.
+- One large bilingual title (Vietnamese primary, larger bold; concise British English secondary subtitle directly underneath).
+- 3 to 5 big cards. Each card has a short bilingual heading (Vietnamese primary + concise English secondary), one large formula or a simple diagram, and at most one short bilingual label.
 - Generous whitespace, high contrast, large type. Harmonious colors, clean modern look. No watermark.
 
 DO NOT INCLUDE:
@@ -89,8 +89,11 @@ DO NOT INCLUDE:
 - Do not render raw Mermaid code or syntax as text.`
 
 function imageTextLanguageLock(locale: keyof typeof OUTPUT_LANGUAGE_NAME): string {
+  if (locale === 'vi') {
+    return `TEXT ON THE IMAGE (mandatory — BILINGUAL VIETNAMESE PRIMARY + ENGLISH SECONDARY): Every readable title, card heading, and diagram label MUST display BOTH languages with clear visual hierarchy: VIETNAMESE is PRIMARY (larger, bold, first/on top) and concise BRITISH ENGLISH (en-GB) is SECONDARY (slightly smaller clean subtitle right underneath or in parentheses, e.g. "Trung điểm" above "Midpoint"). Never omit either language on titles or key concept labels. Keep mathematical notation as symbols (variables, coordinates, formulas, arrows). Keep every bilingual label concise, large, high-contrast, and easy to read from a classroom seat. Do not print Mermaid syntax, code, objectives panels, or small body text.`
+  }
   const name = OUTPUT_LANGUAGE_NAME[locale]
-  return `TEXT ON THE IMAGE (mandatory): Every readable word — the title, short headings, and formula labels — must be written in ${name}, in large type a student can read. Do not translate those words into English or any other language. Keep mathematical notation as symbols (variables, coordinates, formulas, arrows). Do not print Mermaid syntax, code, or English section names when the required language is not English. Do not add an objectives panel or any small body text.`
+  return `TEXT ON THE IMAGE (mandatory): Every readable word — the title, short headings, and formula labels — must be written in ${name} (with concise British English secondary terms where appropriate), in large type a student can read. Keep mathematical notation as symbols (variables, coordinates, formulas, arrows). Do not print Mermaid syntax or code. Do not add an objectives panel or any small body text.`
 }
 
 const SHARP_READ = { sequentialRead: true, limitInputPixels: 32_000_000 } as const

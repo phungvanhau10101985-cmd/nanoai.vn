@@ -45,7 +45,7 @@ Do not sound like a textbook reading or a grammar explanation.`
   return ''
 }
 
-/** Giọng đọc của thầy. Tiếng Anh khóa nam Anh, trầm và ấm. */
+/** Giọng đọc của thầy/cô. Tiếng Anh Anh-Anh (en-GB) chuẩn: 1 giọng nam, 1 giọng nữ. */
 export function teacherVoiceStyle(input: { gender?: string; locale?: string; languageLabel?: string }): string {
   const gender = String(input.gender || '').trim().toLowerCase()
   const locale = String(input.locale || '').trim().toLowerCase()
@@ -53,6 +53,9 @@ export function teacherVoiceStyle(input: { gender?: string; locale?: string; lan
   const english = locale === 'en-gb' || locale === 'en-us' || /^english\b/i.test(label)
   if (gender === 'male' && english) {
     return 'Speak as a deep, warm British man. Low baritone, calm, kind, and unhurried. Southern British English, not American.'
+  }
+  if (gender === 'female' && english && locale === 'en-gb') {
+    return 'Speak as a warm, clear British woman English teacher. Natural Southern British English, not American. Calm, articulate, and friendly.'
   }
   if (gender === 'male') {
     return `Speak with a deep, warm masculine native ${label} teacher voice. Low pitch, calm, and natural.`

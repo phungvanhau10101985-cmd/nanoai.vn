@@ -79,6 +79,9 @@ export default function XemSlideStudentCurriculumClient() {
       onClose={handleClose}
       aiSlides={aiSlides}
       curriculumId={data.curriculumId}
+      subjectId={data.subjectId ?? undefined}
+      initialTeacherGender={data.teacherGender ?? null}
+      forceEnglishAssist={Boolean(data.englishAssistEnabled)}
       gradeLevelId={data.gradeLevelId ?? undefined}
       tr={trForLocale}
       slideMode={data.slideMode ?? undefined}

@@ -94,3 +94,46 @@ export async function saveTeacherIdentity(opts: {
     return { ok: false, error: e instanceof Error ? e.message : String(e) }
   }
 }
+
+/** Lưu giới tính giáo viên vào profiles.gender (giữ nguyên họ tên, đồng bộ danh xưng lớp nếu đã có họ tên). */
+export async function saveTeacherGenderOnly(opts: {
+  userId: string
+  gender: TeacherGender
+}): Promise<{ ok: true; gender: TeacherGender } | { ok: false; error: string }> {
+  if (!isPgConfigured()) return { ok: false, error: 'database_not_configured' }
+  try {
+    const existing = await pgQueryOne<{ full_name: string | null }>(
+      `select full_name from public.profiles where id = $1::uuid limit 1`,
+      [opts.userId]
+    )
+    const givenName = stripTeacherHonorific(String(existing?.full_name ?? '')).slice(0, 80)
+    await pgQuery(
+      `insert into public.profiles (id, gender, updated_at)
+       values ($1::uuid, $2, now())
+       on conflict (id) do update set
+         gender = excluded.gender,
+         updated_at = now()`,
+      [opts.userId, opts.gender]
+    )
+    if (givenName) {
+      const publicName = formatTeacherPublicName(givenName, opts.gender, 'vi')
+      if (publicName) {
+        await pgQuery(
+          `update public.class_subjects set teacher_display_name = $2 where teacher_id = $1::uuid`,
+          [opts.userId, publicName]
+        )
+        await pgQuery(
+          `update public.classes set teacher_display_name = $2 where teacher_id = $1::uuid`,
+          [opts.userId, publicName]
+        )
+        await pgQuery(
+          `update public.teacher_school_settings set teacher_display_name = $2 where teacher_id = $1::uuid`,
+          [opts.userId, publicName]
+        )
+      }
+    }
+    return { ok: true, gender: opts.gender }
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) }
+  }
+}

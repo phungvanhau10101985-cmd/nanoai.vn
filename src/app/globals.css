@@ -575,3 +575,19 @@
 ::highlight(pw-untyped) {
   color: transparent;
 }
+
+/* Đổi màu chính xác từ tiếng Anh đang di chuột khi bật chế độ Tra từ (không sửa DOM chữ). */
+::highlight(en-word-hover-light) {
+  color: #0369a1;
+  background-color: rgba(56, 189, 248, 0.28);
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: #0284c7;
+}
+::highlight(en-word-hover-dark) {
+  color: #fde047;
+  background-color: rgba(250, 204, 21, 0.22);
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: #fde047;
+}

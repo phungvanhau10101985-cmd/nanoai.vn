@@ -5,6 +5,11 @@ import { ContentEmbed, splitContentWithEmbeds, type EmbedType } from './content-
 import { AnimatedCharReveal } from './animated-char-reveal'
 import { slideMarkdownToHtml } from './slide-markdown-to-html'
 import { POINTER_PROSE_ROOT_ATTR, SLIDE_SYNC_MARKDOWN_CLASS } from './slide-sync-markdown-classes'
+import {
+  BilingualProseRenderer,
+  SlideEnglishBlockAudioStrip,
+  useSlideEnglishAssist,
+} from './slide-english-assist'
 import { cn } from '@/lib/utils'
 
 function getTextSegmentCount(text: string): number {
@@ -49,6 +54,8 @@ export function CurriculumBlockContentWithEmbeds({
   pointerSyncBlockIndex,
 }: CurriculumBlockContentWithEmbedsProps) {
   const parts = splitContentWithEmbeds(content)
+  const englishAssist = useSlideEnglishAssist()
+  const isDarkTone = Boolean(className?.includes('text-slate-50') || className?.includes('text-white'))
   let consumed = 0
   const pointerAttrs =
     pointerSyncSlideIndex != null && pointerSyncBlockIndex != null
@@ -59,7 +66,13 @@ export function CurriculumBlockContentWithEmbeds({
         } as const)
       : {}
   return (
-    <div {...pointerAttrs} className={cn(SLIDE_SYNC_MARKDOWN_CLASS, 'text-slate-950', className)}>
+    <>
+    <div
+      {...pointerAttrs}
+      onClick={englishAssist?.enabled ? englishAssist.handleProseClick : undefined}
+      title={englishAssist?.enabled ? 'Bấm vào từ tiếng Anh để tra nghĩa' : undefined}
+      className={cn(SLIDE_SYNC_MARKDOWN_CLASS, 'text-slate-950', className)}
+    >
       {parts.map((p, i) => {
         if (p.type === 'text') {
           const partLen = getTextSegmentCount(p.value)
@@ -69,6 +82,19 @@ export function CurriculumBlockContentWithEmbeds({
           if (animateReveal) {
             if (visibleCountInBlock != null) {
               const cursorHere = showCount > 0 && showCount < partLen
+              if (englishAssist?.enabled) {
+                return (
+                  <div key={i} className="min-w-0 max-w-full">
+                    <BilingualProseRenderer
+                      text={p.value}
+                      tone={isDarkTone ? 'dark' : 'light'}
+                      visibleCount={showCount}
+                      showCursor={cursorHere}
+                      viClassName={isDarkTone ? 'text-slate-50' : 'text-slate-950'}
+                    />
+                  </div>
+                )
+              }
               return (
                 <div key={i} className="[&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-1">
                   <AnimatedCharReveal text={p.value} visibleCount={showCount} showCursor={cursorHere} />
@@ -82,6 +108,16 @@ export function CurriculumBlockContentWithEmbeds({
                 </div>
               )
             }
+          }
+          if (englishAssist?.enabled) {
+            return (
+              <BilingualProseRenderer
+                key={i}
+                text={p.value}
+                tone={isDarkTone ? 'dark' : 'light'}
+                viClassName={isDarkTone ? 'text-slate-50' : 'text-slate-950'}
+              />
+            )
           }
           return (
             <div
@@ -121,5 +157,9 @@ export function CurriculumBlockContentWithEmbeds({
         )
       })}
     </div>
+    {englishAssist?.enabled ? (
+      <SlideEnglishBlockAudioStrip content={content} tone={isDarkTone ? 'dark' : 'light'} />
+    ) : null}
+    </>
   )
 }

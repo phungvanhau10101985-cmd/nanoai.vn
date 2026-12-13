@@ -18,6 +18,11 @@ import {
   type WorksheetAnswerPart,
 } from '@/app/tao-giao-trinh/lib/worksheet-answer-segments'
 import { POINTER_PROSE_ROOT_ATTR, SLIDE_SYNC_MARKDOWN_CLASS } from './slide-sync-markdown-classes'
+import {
+  BilingualProseRenderer,
+  SlideEnglishBlockAudioStrip,
+  useSlideEnglishAssist,
+} from './slide-english-assist'
 
 export type WorksheetAnswerTypedBodyProps = {
   content: string
@@ -239,6 +244,8 @@ export function WorksheetAnswerTypedBody({
     onRemoveEmbed,
   }
 
+  const englishAssist = useSlideEnglishAssist()
+  const englishActive = !worksheetId && Boolean(englishAssist?.enabled)
   const proseOpts = { ...renderOpts, skipQuiz: true as const }
   let typedConsumed = 0
   const stableNodes = showSplit
@@ -251,6 +258,21 @@ export function WorksheetAnswerTypedBody({
           if (!p.value) return null
           const count = Math.max(0, Math.min(len, revealN - start))
           const penHere = showCursor && revealN >= start && revealN < start + len
+          if (englishActive) {
+            return (
+              <div key={key} className="min-w-0 max-w-full">
+                <BilingualProseRenderer
+                  text={p.value}
+                  tone="dark"
+                  visibleCount={count}
+                  showCursor={penHere}
+                  penWhenEmpty={penHere && count === 0}
+                  pendingClassName="text-slate-500/75"
+                  viClassName="text-emerald-200"
+                />
+              </div>
+            )
+          }
           return (
             <div key={key} className="min-w-0 max-w-full text-emerald-300/95">
               <AnimatedCharReveal
@@ -281,16 +303,30 @@ export function WorksheetAnswerTypedBody({
         {...{ [POINTER_PROSE_ROOT_ATTR]: '' }}
         data-slide-index={slideIndex}
         data-block-index={blockIndex}
+        onClick={englishActive ? englishAssist?.handleProseClick : undefined}
         className={SLIDE_SYNC_MARKDOWN_CLASS}
       >
         {!showSplit ? (
-          <div className="min-w-0 max-w-full text-slate-50 [&_p:last-child]:mb-0">
-            {renderPartNodes(parts, 'all', proseOpts)}
-          </div>
+          englishActive ? (
+            <div className="min-w-0 max-w-full">
+              {parts.map((p, j) =>
+                p.type === 'text' ? (
+                  <BilingualProseRenderer key={`bi-all-${j}`} text={p.value} tone="dark" viClassName="text-slate-50" />
+                ) : (
+                  <div key={`bi-emb-${j}`}>{renderPartNodes([p], `bi-emb-${j}`, proseOpts)}</div>
+                )
+              )}
+            </div>
+          ) : (
+            <div className="min-w-0 max-w-full text-slate-50 [&_p:last-child]:mb-0">
+              {renderPartNodes(parts, 'all', proseOpts)}
+            </div>
+          )
         ) : (
           <div className="min-w-0 max-w-full text-emerald-300/95 [&_p:last-child]:mb-0">{stableNodes}</div>
         )}
       </div>
+      {englishActive ? <SlideEnglishBlockAudioStrip content={content} tone="dark" /> : null}
       {showTeacherActionRow ? (
       <div
         data-teacher-chrome

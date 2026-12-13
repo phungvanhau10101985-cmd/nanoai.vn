@@ -1,46 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createHash } from 'crypto'
 import { isPgConfigured } from '@/lib/db/pool'
 import { fetchTtsCacheAudioPg } from '@/lib/db/language-coach-tts-pg'
+import { buildTtsCacheKey, normalizeTextForTts } from '@/lib/english-coach/tts-cache-key'
 
 type Payload = {
   text?: string
   voiceName?: string
   locale?: string
   delivery?: string
-}
-
-function normalizeTextForTts(input: string): string {
-  return input
-    .replace(/\*\*/g, '')
-    .replace(/[_`#>]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-function normalizeTextForTtsCacheKey(input: string): string {
-  return String(input || '')
-    .normalize('NFKC')
-    .replace(/[“”]/g, '"')
-    .replace(/[‘’]/g, "'")
-    .replace(/[‐‑‒–—]/g, '-')
-    .replace(/…/g, '...')
-    .replace(/\s+/g, ' ')
-    .replace(/\s+([,.;:!?])/g, '$1')
-    .replace(/([([{])\s+/g, '$1')
-    .replace(/\s+([)\]}])/g, '$1')
-    .trim()
-}
-
-function toTtsCacheKey(text: string, voiceName: string, locale: string, delivery?: string): string {
-  const textHash = createHash('sha256').update(text).digest('hex')
-  const tone = ['explain', 'model', 'reply'].includes(String(delivery || '').trim())
-    ? String(delivery || '').trim()
-    : ''
-  const keyRaw = tone
-    ? `${textHash}::${voiceName}::${locale || 'en-US'}::${tone}`
-    : `${textHash}::${voiceName}::${locale || 'en-US'}`
-  return createHash('sha256').update(keyRaw).digest('hex')
 }
 
 export async function POST(request: NextRequest) {
@@ -52,7 +19,12 @@ export async function POST(request: NextRequest) {
     const locale = String(payload.locale || 'en-US').trim() || 'en-US'
     if (!text) return NextResponse.json({ found: false }, { status: 200 })
 
-    const cacheKey = toTtsCacheKey(normalizeTextForTtsCacheKey(text), voiceName, locale, payload.delivery)
+    const { cacheKey } = buildTtsCacheKey({
+      text,
+      voiceName,
+      locale,
+      delivery: payload.delivery,
+    })
     if (!isPgConfigured()) {
       return NextResponse.json({ found: false }, { status: 200 })
     }

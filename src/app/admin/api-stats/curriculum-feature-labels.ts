@@ -16,6 +16,9 @@ export const CURRICULUM_API_STATS_FEATURE_LABELS: Record<string, string> = {
   'curriculum-slide-infographic': 'Infographic cho slide giáo trình',
   'curriculum-slide-deepseek-verify': 'Duyệt sửa slide — DeepSeek (song song Pro)',
   'curriculum-from-image-openai-fallback': 'Tạo giáo trình từ ảnh — fallback OpenAI',
+  'curriculum-english-tts-openai': 'Đọc câu tiếng Anh trên slide (OpenAI TTS)',
+  'curriculum-english-tts-gemini': 'Đọc câu tiếng Anh trên slide (Gemini TTS)',
+  'curriculum-bilingual-slides-generate': 'Chuyển slide sang Song ngữ Việt–Anh (Mức 2, Flash)',
 }
 
 export function buildCurriculumFeatureLabelsForLogs(features: Iterable<string>): Record<string, string> {

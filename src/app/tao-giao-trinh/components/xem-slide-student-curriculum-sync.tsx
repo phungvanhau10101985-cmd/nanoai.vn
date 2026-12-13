@@ -2,7 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { getPresentationBroadcastChannelName, PRESENTATION_SYNC_QUERY_KEY } from '../lib/presentation-broadcast'
+import {
+  getPresentationBroadcastChannelName,
+  PRESENTATION_SYNC_QUERY_KEY,
+  readPresentationSyncSnapshot,
+} from '../lib/presentation-broadcast'
 import type { SlideInfographic } from '../lib/slide-infographic'
 import { healSequentialReveal, runTypingClockTick, typingCursorPhase } from '../lib/worksheet-answer-segments'
 import { typingRevealBus } from '../lib/typing-reveal-bus'
@@ -20,6 +24,9 @@ export type CurriculumStudentViewData = {
   /** Đoạn đang chiếu trong slide hiện tại. */
   activeBlockIndex?: number
   curriculumId: string | null
+  subjectId?: string | null
+  teacherGender?: 'male' | 'female' | null
+  englishAssistEnabled?: boolean
   /** Cùng bậc chữ với giáo viên. */
   gradeLevelId?: string | null
   slideMode: 'original' | 'shared' | 'personal' | null
@@ -62,6 +69,9 @@ type WirePayload = {
   currentIndex?: number
   blockIndex?: number
   curriculumId?: string
+  subjectId?: string | null
+  teacherGender?: 'male' | 'female' | null
+  englishAssistEnabled?: boolean
   gradeLevelId?: string
   slideMode?: string
   worksheetAnswerReveal?: Record<string, number>
@@ -342,6 +352,17 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
           ? Math.max(0, Math.floor(e.blockIndex))
           : (prev?.activeBlockIndex ?? 0)
         const nextCurriculumId = typeof e.curriculumId === 'string' ? e.curriculumId : null
+        const nextSubjectId = typeof e.subjectId === 'string' && e.subjectId.trim()
+          ? e.subjectId.trim()
+          : (prev?.subjectId ?? null)
+        const nextTeacherGender: 'male' | 'female' | null =
+          e.teacherGender === 'male' || e.teacherGender === 'female'
+            ? e.teacherGender
+            : (prev?.teacherGender ?? null)
+        const nextEnglishAssistEnabled =
+          typeof e.englishAssistEnabled === 'boolean'
+            ? e.englishAssistEnabled
+            : Boolean(prev?.englishAssistEnabled)
         const nextGradeLevelId = typeof e.gradeLevelId === 'string' && e.gradeLevelId.trim()
           ? e.gradeLevelId.trim()
           : (prev?.gradeLevelId ?? null)
@@ -369,6 +390,9 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
           prev.currentIndex === incomingIndex &&
           (prev.activeBlockIndex ?? 0) === nextActiveBlockIndex &&
           prev.curriculumId === nextCurriculumId &&
+          (prev.subjectId ?? null) === nextSubjectId &&
+          (prev.teacherGender ?? null) === nextTeacherGender &&
+          Boolean(prev.englishAssistEnabled) === nextEnglishAssistEnabled &&
           (prev.gradeLevelId ?? null) === nextGradeLevelId &&
           prev.slideMode === nextSlideMode &&
           prev.slides === nextSlides &&
@@ -388,6 +412,9 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
           currentIndex: incomingIndex,
           activeBlockIndex: nextActiveBlockIndex,
           curriculumId: nextCurriculumId,
+          subjectId: nextSubjectId,
+          teacherGender: nextTeacherGender,
+          englishAssistEnabled: nextEnglishAssistEnabled,
           gradeLevelId: nextGradeLevelId,
           slideMode: nextSlideMode,
           slides: nextSlides,
@@ -570,19 +597,30 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
     }
 
     window.addEventListener('message', handler)
-    let askedOpener = false
-    try {
-      if (window.opener && !window.opener.closed) {
-        window.opener.postMessage({ type: 'request-curriculum' }, window.location.origin)
-        askedOpener = true
+
+    // Nạp ngay bản chụp đồng bộ gần nhất của cùng syncId (nếu có) để hiển thị slide tức thì (<16ms)
+    if (presentationBroadcastSyncId && !dataRef.current) {
+      const snap = readPresentationSyncSnapshot<WirePayload>(presentationBroadcastSyncId)
+      if (snap && snap.type === 'curriculum-data') {
+        applyCurriculumPayload({ data: { ...snap, wireId: undefined } as WirePayload })
       }
-    } catch {
-      askedOpener = false
+    }
+
+    const requestFromOpener = () => {
+      try {
+        if (window.opener && !window.opener.closed) {
+          window.opener.postMessage({ type: 'request-curriculum' }, window.location.origin)
+          return true
+        }
+      } catch {
+        /* ignore */
+      }
+      return false
     }
 
     const channelName = getPresentationBroadcastChannelName(presentationBroadcastSyncId)
     let channel: BroadcastChannel | null = null
-    let fallbackReqTimer: number | null = null
+    const retryTimers: number[] = []
     if (typeof BroadcastChannel !== 'undefined') {
       channel = new BroadcastChannel(channelName)
       channel.addEventListener('message', (event) => {
@@ -596,17 +634,25 @@ export function useCurriculumStudentSlideSync(locale: 'vi' | 'en' | 'zh' | 'ja' 
         } else if (event.data?.type === 'worksheet-answer-reveal') applyAnswerRevealOnly(event.data)
         else applyCurriculumPayload(event)
       })
-      if (!askedOpener) {
-        channel.postMessage({ type: 'request-curriculum' })
-      } else {
-        fallbackReqTimer = window.setTimeout(() => {
-          if (!dataRef.current) channel?.postMessage({ type: 'request-curriculum' })
-        }, 250)
-      }
+    }
+
+    // Gửi yêu cầu đồng bộ tức thì qua cả opener và BroadcastChannel để không mất nhịp 250ms đầu
+    const askNow = () => {
+      requestFromOpener()
+      channel?.postMessage({ type: 'request-curriculum' })
+    }
+    askNow()
+
+    // Nếu tab GV vừa reload hoặc đang tải bài nên chưa kịp phản hồi, tự thử lại vài nhịp ngắn rồi dừng ngay khi có dữ liệu
+    for (const delayMs of [180, 500, 1200, 2500]) {
+      const tid = window.setTimeout(() => {
+        if (!dataRef.current) askNow()
+      }, delayMs)
+      retryTimers.push(tid)
     }
 
     return () => {
-      if (fallbackReqTimer != null) window.clearTimeout(fallbackReqTimer)
+      for (const tid of retryTimers) window.clearTimeout(tid)
       window.removeEventListener('message', handler)
       channel?.close()
     }

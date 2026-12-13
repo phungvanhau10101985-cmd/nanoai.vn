@@ -8,6 +8,11 @@ import { AnimatedCharReveal } from './animated-char-reveal'
 import { worksheetAnswerDisplaySegmentCount } from '../lib/worksheet-answer-segments'
 import { useLiveCount, useLivePhase } from '../lib/typing-reveal-bus'
 import { POINTER_PROSE_ROOT_ATTR, SLIDE_SYNC_MARKDOWN_CLASS } from './slide-sync-markdown-classes'
+import {
+  BilingualProseRenderer,
+  SlideEnglishBlockAudioStrip,
+  useSlideEnglishAssist,
+} from './slide-english-assist'
 import { cn } from '@/lib/utils'
 
 function getTextSegmentCount(text: string): number {
@@ -116,6 +121,8 @@ export function WorksheetBlockContentWithEmbeds({
     shownSegments < displaySegmentTotal &&
     (shownSegments > 0 || (!suppressTypingPenAtZero && penAtStart))
 
+  const englishAssist = useSlideEnglishAssist()
+  const englishActive = Boolean(englishAssist?.enabled)
   let consumed = 0
   let textRevealIndex = 0
   const pointerAttrs =
@@ -128,7 +135,12 @@ export function WorksheetBlockContentWithEmbeds({
       : {}
 
   return (
-    <div {...pointerAttrs} className={cn(SLIDE_SYNC_MARKDOWN_CLASS, 'text-slate-950')}>
+    <>
+    <div
+      {...pointerAttrs}
+      onClick={englishActive ? englishAssist?.handleProseClick : undefined}
+      className={cn(SLIDE_SYNC_MARKDOWN_CLASS, 'text-slate-950')}
+    >
       {parts.map((p, i) => {
         if (p.type === 'text') {
           const partLen = getTextSegmentCount(p.value)
@@ -136,6 +148,9 @@ export function WorksheetBlockContentWithEmbeds({
           if (p.value) textRevealIndex += 1
           if (shownSegments == null && !(breaks && breaks.length > 0)) {
             consumed += partLen
+            if (englishActive) {
+              return <BilingualProseRenderer key={i} text={p.value} tone="light" />
+            }
             return <div key={i} dangerouslySetInnerHTML={{ __html: slideMarkdownToHtml(p.value) }} />
           }
           const segmentStart = consumed
@@ -146,6 +161,19 @@ export function WorksheetBlockContentWithEmbeds({
             shownSegments != null &&
             penFollowsSegment(showTypingPen, shownSegments, segmentStart, partLen)
           if (!p.value && !penHere) return null
+          if (englishActive) {
+            return (
+              <div key={i} className="min-w-0 max-w-full">
+                <BilingualProseRenderer
+                  text={p.value}
+                  tone="light"
+                  visibleCount={showCount}
+                  showCursor={penHere}
+                  penWhenEmpty={penHere && showCount === 0}
+                />
+              </div>
+            )
+          }
           return (
             <div key={i} className="min-w-0 max-w-full text-slate-950">
               <AnimatedCharReveal
@@ -207,5 +235,7 @@ export function WorksheetBlockContentWithEmbeds({
         )
       })}
     </div>
+    {englishActive ? <SlideEnglishBlockAudioStrip content={content} tone="light" /> : null}
+    </>
   )
 }

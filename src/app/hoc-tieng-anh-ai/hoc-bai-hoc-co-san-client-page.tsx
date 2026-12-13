@@ -3069,8 +3069,8 @@ export default function HocBaiHocCoSanClientPage() {
   )
   const activeTeacher = sessionTeacher || selectedTeacher
   const selectedVoice = activeTeacher.gender === 'male'
-    ? activeTeacher.voiceName
-    : FIXED_TTS_VOICE_BY_GENDER.male
+    ? FIXED_TTS_VOICE_BY_GENDER.male
+    : FIXED_TTS_VOICE_BY_GENDER.female
   const teacherLabel = activeTeacher.label
   const teacherRoleLabel = useMemo(() => {
     if (uiLocale === 'vi') return activeTeacher.gender === 'male' ? 'Thầy' : 'Cô'

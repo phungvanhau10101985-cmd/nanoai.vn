@@ -171,12 +171,34 @@ async function clockTick(): Promise<void> {
   }
 }
 
+async function startHangDatMoiAutofillPollerIfEnabled(): Promise<void> {
+  const mod = await import('../src/lib/messaging/google-sheets-hang-dat-moi-autofill')
+  if (!mod.isHangDatMoiAutofillEnabled()) return
+  const pollMs = mod.getHangDatMoiPollMs()
+  console.log(`[shop-cron] hang-dat-moi-autofill enabled poll=${pollMs}ms`)
+  const tick = async () => {
+    try {
+      await mod.processHangDatMoiAutofillFromNanoai()
+    } catch (e) {
+      console.error(
+        '[shop-cron] hang-dat-moi-autofill failed',
+        e instanceof Error ? e.message : e
+      )
+    }
+  }
+  setTimeout(() => {
+    void tick()
+    setInterval(() => void tick(), pollMs)
+  }, 5_000)
+}
+
 async function main(): Promise<void> {
   const { installAiFetchGuard } = await import('../src/lib/ai/install-ai-fetch-guard')
   installAiFetchGuard()
   const { primeShopHostPressure } = await import('../src/lib/cron/shop-host-pressure')
   await primeShopHostPressure()
   console.log('[shop-cron] start', new Date().toISOString())
+  void startHangDatMoiAutofillPollerIfEnabled()
   await fastTick()
   await minuteTick()
   await clockTick()

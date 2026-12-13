@@ -18,6 +18,14 @@ import { buildSpatialGeoGebraUrl } from '../lib/geogebra-spatial'
 import { ContentEmbed, parseContentEmbeds } from './content-embed'
 import { AnimatedCharReveal } from './animated-char-reveal'
 import { CurriculumBlockContentWithEmbeds } from './curriculum-block-content-with-embeds'
+import {
+  SlideEnglishAssistProvider,
+  type SyncedAudioPlaybackState,
+  type SyncedWordHoverState,
+  type SyncedWordLookupState,
+} from './slide-english-assist'
+import { slidesHaveNativeBilingual } from '../lib/slide-bilingual-lines'
+import type { TeacherGender } from '@/lib/lop/teacher-public-name'
 import { WorksheetBlockContentWithEmbeds } from './worksheet-block-content-with-embeds'
 import { EmbedInsertDialog } from './embed-insert-dialog'
 import { PresentationControlBar } from './presentation-control-bar'
@@ -933,6 +941,10 @@ interface NanoAISlideViewerProps {
   scanExamCode?: string | null
   scanWorksheetId?: string | null
   subjectId?: string
+  /** Giới tính giáo viên cho phát âm Tiếng Anh (Nam/Nữ Anh-Anh chuẩn). */
+  initialTeacherGender?: TeacherGender | null
+  /** Bật hỗ trợ nghe + tra từ tiếng Anh ngay cả khi môn không phải Tiếng Anh (chế độ Song ngữ Việt–Anh). */
+  forceEnglishAssist?: boolean
   gradeLevelId?: string
   tr: (vi: string, en: string, zh: string, ja: string, ko: string) => string
   /** Gọi khi lưu thành công – để parent refetch slides */
@@ -1458,7 +1470,7 @@ function slideProseClientPoint(data: {
   })
 }
 
-export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides, curriculumId, subjectId, gradeLevelId, tr, onSlidesSaved, slideMode, originalSlides, initialSlideIndex, syncedActiveBlockIndex = null, isTeacherView = true, onOpenStudentView: onOpenStudentViewProp, worksheetPresentation = false, worksheetAnswerReveal, worksheetAnswerTypingEnabled, presentationBroadcastSyncId = null, syncedStudentCurriculumRightMode = null, syncedStudentCurriculumLeftPane = null, curriculumInfographic: curriculumInfographicProp, slideGalleryUrls: slideGalleryUrlsProp, syncedFullSlide = null }: NanoAISlideViewerProps) {
+export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides, curriculumId, subjectId, initialTeacherGender = null, forceEnglishAssist = false, gradeLevelId, tr, onSlidesSaved, slideMode, originalSlides, initialSlideIndex, syncedActiveBlockIndex = null, isTeacherView = true, onOpenStudentView: onOpenStudentViewProp, worksheetPresentation = false, worksheetAnswerReveal, worksheetAnswerTypingEnabled, presentationBroadcastSyncId = null, syncedStudentCurriculumRightMode = null, syncedStudentCurriculumLeftPane = null, curriculumInfographic: curriculumInfographicProp, slideGalleryUrls: slideGalleryUrlsProp, syncedFullSlide = null }: NanoAISlideViewerProps) {
   const { toast } = useToast()
   const [memoryDebugEnabled, setMemoryDebugEnabled] = useState(false)
   const curriculumPayloadStatsRef = useRef<{
@@ -1481,6 +1493,9 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
   /** Hiện overlay xác nhận trên cửa sổ HS khi GV bấm "Trình chiếu HS" mà fullscreen API bị chặn vì thiếu user gesture. */
   const [projectorPromptVisible, setProjectorPromptVisible] = useState(false)
   const [studentDisplayShare, setStudentDisplayShare] = useState<StudentTvNotice | null>(null)
+  const [syncedWordLookup, setSyncedWordLookup] = useState<SyncedWordLookupState | null>(null)
+  const [syncedWordHover, setSyncedWordHover] = useState<SyncedWordHoverState>(null)
+  const [syncedAudioState, setSyncedAudioState] = useState<SyncedAudioPlaybackState | null>(null)
   /** Snapshot trạng thái HS để khôi phục đúng slide/mode/cột sau khi auto-reload do RAM. */
   const memoryReloadStateRef = useRef<{
     currentIndex: number
@@ -3585,6 +3600,30 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
         if (sinceLocalOpen < 800) return
         closeInfographicFullscreenRef.current({ fromMessage: true })
       }
+      else if (t === 'english-word-lookup-sync') {
+        const wl = e.data?.wordLookup
+        if (wl && typeof wl === 'object') {
+          setSyncedWordLookup(wl as SyncedWordLookupState)
+        } else {
+          setSyncedWordLookup(null)
+        }
+      }
+      else if (t === 'english-word-hover-sync') {
+        const wh = e.data?.wordHover
+        if (wh && typeof wh === 'object') {
+          setSyncedWordHover(wh as SyncedWordHoverState)
+        } else {
+          setSyncedWordHover(null)
+        }
+      }
+      else if (t === 'english-audio-state-sync') {
+        const as = e.data?.audioState
+        if (as && typeof as === 'object') {
+          setSyncedAudioState(as as SyncedAudioPlaybackState)
+        } else {
+          setSyncedAudioState(null)
+        }
+      }
       else if ((t === 'mouse-pos' || t === 'mouse-click') && e.data?.whiteboard === true) {
         if (e.data.hide === true) {
           virtualMouseRef.current?.hide()
@@ -3626,6 +3665,20 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
           const el = resolveStudentPointerSyncEl(anchorId)
           const r = el?.getBoundingClientRect()
           if (r && r.width > 0 && r.height > 0) {
+            px = r.left + relX * r.width
+            py = r.top + relY * r.height
+          } else return
+        } else if (e.data?.wordLookupPopup && typeof e.data?.relX === 'number' && typeof e.data?.relY === 'number') {
+          const relX = Math.max(0, Math.min(1, Number(e.data.relX)))
+          const relY = Math.max(0, Math.min(1, Number(e.data.relY)))
+          const anchorId = typeof e.data?.anchorId === 'string' ? e.data.anchorId : ''
+          const popupEl = document.querySelector('[data-word-lookup-popup]') as HTMLElement | null
+          if (!popupEl) return
+          const targetEl = anchorId
+            ? (popupEl.querySelector(`[data-word-lookup-anchor="${CSS.escape(anchorId)}"]`) as HTMLElement | null) ?? popupEl
+            : popupEl
+          const r = targetEl.getBoundingClientRect()
+          if (r.width > 0 && r.height > 0) {
             px = r.left + relX * r.width
             py = r.top + relY * r.height
           } else return
@@ -3920,6 +3973,20 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
             px = r.left + relX * r.width
             py = r.top + relY * r.height
           } else return
+        } else if (e.data?.wordLookupPopup && typeof e.data?.relX === 'number' && typeof e.data?.relY === 'number') {
+          const relX = Math.max(0, Math.min(1, Number(e.data.relX)))
+          const relY = Math.max(0, Math.min(1, Number(e.data.relY)))
+          const anchorId = typeof e.data?.anchorId === 'string' ? e.data.anchorId : ''
+          const popupEl = document.querySelector('[data-word-lookup-popup]') as HTMLElement | null
+          if (!popupEl) return
+          const targetEl = anchorId
+            ? (popupEl.querySelector(`[data-word-lookup-anchor="${CSS.escape(anchorId)}"]`) as HTMLElement | null) ?? popupEl
+            : popupEl
+          const r = targetEl.getBoundingClientRect()
+          if (r.width > 0 && r.height > 0) {
+            px = r.left + relX * r.width
+            py = r.top + relY * r.height
+          } else return
         } else if (e.data?.quizPopup && typeof e.data?.relX === 'number' && typeof e.data?.relY === 'number') {
           const el = document.querySelector('[data-quiz-popup]')
           const rect = el ? (el as HTMLElement).getBoundingClientRect() : null
@@ -4171,10 +4238,14 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
         px = clickKept.x
         py = clickKept.y
         virtualMouseRef.current?.pulseClick(px, py)
+        // Popup tra từ & các nút nghe tiếng Anh đã xử lý trực tiếp trên máy giáo viên (đồng bộ trạng thái qua event riêng),
+        // không mô phỏng click DOM sang cửa sổ học sinh để tránh phát tiếng đúp cả 2 bên.
+        if (e.data?.wordLookupPopup) return
         // Mô phỏng click DOM để chuột ảo (từ giáo viên) có thể điều khiển nút, popup, radio, label...
         requestAnimationFrame(() => {
           const el = document.elementFromPoint(px, py)
           if (!el || el === document.body || el === document.documentElement) return
+          if (el.closest('[data-word-lookup-popup], [data-english-audio-strip], [data-english-audio-btn]')) return
           const clickable =
             el.closest('button') ||
             el.closest('a[href]') ||
@@ -4183,6 +4254,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
             el.closest('[role="button"]') ||
             (el.tagName === 'BUTTON' || el.tagName === 'A' || el.tagName === 'INPUT' || el.tagName === 'LABEL' ? el : null)
           if (clickable && typeof (clickable as HTMLElement).click === 'function') {
+            if ((clickable as HTMLElement).closest('[data-word-lookup-popup], [data-english-audio-strip], [data-english-audio-btn]')) return
             const syncId = (clickable as HTMLElement).closest('[data-pointer-sync-id]')?.getAttribute('data-pointer-sync-id') || ''
             if (syncId.startsWith('ctrl-')) return
             const ctrl = (clickable as HTMLElement).closest('[data-control]')?.getAttribute('data-control')
@@ -5415,6 +5487,11 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
     return () => window.clearInterval(id)
   }, [isTeacherView, autoPlay, slides, currentIndex, activeBlockIndex, autoPlayIntervalMs, publishStudentSlide, worksheetPresentation, curriculumId])
 
+  const hasNativeBilingual = useMemo(
+    () => !worksheetPresentation && slidesHaveNativeBilingual(slides),
+    [slides, worksheetPresentation]
+  )
+
   if (slides.length === 0) return null
 
   const gradient = DARK_GRADIENTS[studentSlideBadgeIndex % DARK_GRADIENTS.length]
@@ -5424,6 +5501,17 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
     : gradient
 
   return (
+    <SlideEnglishAssistProvider
+      subjectId={subjectId}
+      curriculumId={curriculumId}
+      disabled={worksheetPresentation}
+      forceEnable={forceEnglishAssist || hasNativeBilingual}
+      initialTeacherGender={initialTeacherGender}
+      syncedWordLookup={!isTeacherView ? syncedWordLookup : null}
+      syncedWordHover={!isTeacherView ? syncedWordHover : null}
+      syncedAudioState={!isTeacherView ? syncedAudioState : null}
+      isStudentProjector={!isTeacherView}
+    >
     <div key={apple.ios ? 'apple-ios' : apple.mac ? 'apple-mac' : 'win'} {...apple.shellProps} className={cn('fixed inset-0 z-[100] bg-black flex flex-col overflow-hidden', studentPhone && '!bottom-auto !h-dvh !max-h-dvh')}>
       {!isTeacherView ? (
         <StudentReturnCursorGuide ready={!projectorPromptVisible && slides.length > 0} tr={tr} />
@@ -7478,5 +7566,6 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
         })}
       </div>
     </div>
+    </SlideEnglishAssistProvider>
   )
 }

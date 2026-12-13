@@ -44,10 +44,13 @@ test('ba ý cùng một thầy nhưng khác ngữ điệu', () => {
   assert.match(reply, /您的航班号是多少？/)
 })
 
-test('tiếng Anh dùng giọng nam Anh trầm ấm', () => {
-  const style = teacherVoiceStyle({ gender: 'male', locale: 'en-GB', languageLabel: 'English' })
-  assert.match(style, /deep, warm British man/)
-  assert.match(style, /not American/)
+test('tiếng Anh dùng giọng nam và nữ Anh-Anh chuẩn', () => {
+  const maleStyle = teacherVoiceStyle({ gender: 'male', locale: 'en-GB', languageLabel: 'English' })
+  assert.match(maleStyle, /deep, warm British man/)
+  assert.match(maleStyle, /not American/)
+  const femaleStyle = teacherVoiceStyle({ gender: 'female', locale: 'en-GB', languageLabel: 'English' })
+  assert.match(femaleStyle, /British woman/)
+  assert.match(femaleStyle, /not American/)
   const other = teacherVoiceStyle({ gender: 'male', locale: 'ja-JP', languageLabel: 'Japanese' })
   assert.match(other, /native Japanese/)
   assert.doesNotMatch(other, /British/)

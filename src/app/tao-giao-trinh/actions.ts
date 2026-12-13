@@ -7,6 +7,7 @@ import { enqueueOfficialQuestionBankSeed } from '@/lib/db/official-question-bank
 import { enqueueLessonMaterialJobs } from '@/lib/db/prepare-lesson-materials-pg'
 import { ensureSharedLearningPathForLessonServer } from '@/lib/learning/generate-lesson-path-server'
 import { gradeLevelLabel } from './lib/curriculum-subjects'
+import { isEnglishCurriculumSubject } from '@/lib/english-coach/standard-english-voices'
 import { isValidBookIsbn, normalizeBookIsbn } from './lib/book-isbn'
 import {
   curriculumMarkdownIsOriginalBody,
@@ -468,6 +469,8 @@ function lessonSlideTextLength(slides: WorksheetSlideRow[]): number {
 async function generateSlidesForLessonByAI(params: {
   lessonTitle: string
   lessonMarkdown: string
+  subjectId?: string | null
+  gradeLevelId?: string | null
   userId?: string | null
 }): Promise<{
   slides: WorksheetSlideRow[]
@@ -480,19 +483,28 @@ async function generateSlidesForLessonByAI(params: {
     ...GEMINI_25_FLASH_NO_THINKING,
     generationConfig: { temperature: 0.2, responseMimeType: 'application/json' },
   })
+  const isEnglishSubject = isEnglishCurriculumSubject(params.subjectId)
+  const bilingualSlideRules = isEnglishSubject
+    ? `- Môn Tiếng Anh: giải thích quy tắc ngắn gọn bằng tiếng Việt (ngôn ngữ chính giúp học sinh hiểu nhanh) và đặt mỗi câu ví dụ / mẫu câu tiếng Anh Anh-Anh (en-GB) trên MỘT DÒNG RIÊNG rõ ràng để có nút nghe phát âm và bấm tra từ.`
+    : `- BẮT BUỘC TẠO SONG NGỮ VIỆT–ANH NGAY TỪ ĐẦU (Tiếng Việt là CHÍNH, Tiếng Anh Anh-Anh en-GB là PHỤ, phù hợp học sinh ${params.gradeLevelId ? gradeLevelLabel(params.gradeLevelId) : 'phổ thông'}):
+  + "title": viết dạng "Tiêu đề tiếng Việt — English Title".
+  + "header" của mỗi block: viết dạng "Quy tắc — Rule", "Ví dụ — Example" (Tiếng Việt — English).
+  + "content" của mỗi block: với MỖI câu / ý / bước giải tiếng Việt (ngôn ngữ chính, dễ hiểu, bám sát SGK), viết ngay câu dịch tiếng Anh Anh-Anh (en-GB, ngôn ngữ phụ, chuẩn thuật ngữ môn học) ở DÒNG KẾ TIẾP (luân phiên 1 dòng Tiếng Việt rồi 1 dòng Tiếng Anh tương ứng của chính câu đó, cách nhau bằng ký tự xuống dòng \\n).
+  + Giữ nguyên 100% số liệu, biến số, ký hiệu toán/lý/hóa và đáp án ở cả hai ngôn ngữ.`
   const slideCountRules = `- Tạo đúng ${LESSON_SLIDES_PER_LESSON} slide, không hơn không kém. Không cắt bớt slide và không bỏ slide.
 - ${LESSON_SLIDES_PER_LESSON} slide phải chứa đủ mọi ý của tiết, theo đúng thứ tự giáo trình. Không bỏ ý để vừa số lượng. Không cắt cụt một ý giữa chừng.
 - Nếu tiết có hơn ${LESSON_SLIDES_PER_LESSON} ý: gộp các ý liền nhau vào cùng một slide và viết đủ từng ý.
 - Nếu tiết có ít hơn ${LESSON_SLIDES_PER_LESSON} ý: tách ý dài thành các phần trọn (quy tắc, ví dụ, bước giải, luyện tập có trong tiết) để đủ ${LESSON_SLIDES_PER_LESSON} slide. Không bịa ý ngoài giáo trình.
-- Mỗi slide đủ để vẽ một ảnh trợ giảng và ra một câu hỏi tình huống từ ví dụ trên slide đó.`
+- Mỗi slide đủ để vẽ một ảnh trợ giảng song ngữ Việt–Anh và ra một câu hỏi tình huống từ ví dụ trên slide đó.`
   const prompt = `Tạo slide cho đúng MỘT TIẾT học từ markdown dưới đây.
 Trả JSON:
-{"slides":[{"title":"...","blocks":[{"header":"Quy tắc","content":"..."},{"header":"Ví dụ","content":"..."}],"teacherNotes":"Ngã rẽ: ...\\nVì sao: ..."}]}
+{"slides":[{"title":"Tiêu đề tiếng Việt — English Title","blocks":[{"header":"Quy tắc — Rule","content":"..."},{"header":"Ví dụ — Example","content":"..."}],"teacherNotes":"Ngã rẽ: ...\\nVì sao: ..."}]}
 
 Yêu cầu:
 ${slideCountRules}
+${bilingualSlideRules}
 - Bám mạch kiến thức của giáo trình tiết đã cho.
-- Slide chiếu cho học sinh: "Quy tắc" là một câu hoặc một công thức. "Ví dụ" là một tình huống hoặc một phép tính có số, lấy từ ví dụ giáo trình tự đặt. Nếu ví dụ đó có lời giải thì đưa đủ bước chính.
+- Slide chiếu cho học sinh: "Quy tắc — Rule" là một câu hoặc một công thức (có bản tiếng Anh ngay dòng dưới). "Ví dụ — Example" là một tình huống hoặc một phép tính có số, lấy từ ví dụ giáo trình tự đặt. Nếu ví dụ đó có lời giải thì đưa đủ bước chính (mỗi dòng tiếng Việt kèm 1 dòng tiếng Anh tương ứng ngay bên dưới).
 - teacherNotes chỉ để tạo câu hỏi và ảnh, không phải chữ chiếu: một lỗi học sinh hay mắc với đúng ví dụ đó, và một câu vì sao đáp án đúng.
 - Không thêm đề, số bài tập, số trang hay lời giải in trong sách.
 - Sắp xếp mạch nội dung theo đúng trình tự giáo trình (khởi động -> kiến thức -> luyện tập -> vận dụng nếu có).
@@ -509,13 +521,14 @@ Nội dung tiết:
 ${params.lessonMarkdown.slice(0, 90000)}
 ---`
   const retryPrompt = `Trả về JSON hợp lệ duy nhất theo schema sau:
-{"slides":[{"title":"...","blocks":[{"header":"Nội dung","content":"..."}]}]}
+{"slides":[{"title":"Tiêu đề tiếng Việt — English Title","blocks":[{"header":"Nội dung — Content","content":"..."}]}]}
 
 Ràng buộc:
 - Chỉ dùng dữ liệu của MỘT tiết bên dưới.
 - Không markdown code fence, không giải thích.
 ${slideCountRules}
-- Mỗi slide có block "Quy tắc", block "Ví dụ" có số hoặc tình huống, và teacherNotes dạng "Ngã rẽ: ...\\nVì sao: ...".
+${bilingualSlideRules}
+- Mỗi slide có block "Quy tắc — Rule", block "Ví dụ — Example" có số hoặc tình huống, và teacherNotes dạng "Ngã rẽ: ...\\nVì sao: ...".
 - Các ví dụ có lời giải phải giữ đủ bước lập luận chính.
 - Chỉ xuất nội dung phù hợp học sinh nhìn trên màn chiếu; loại bỏ toàn bộ nhãn điều phối tiết học cho giáo viên.
 - teacherNotes <= 280 ký tự.
@@ -2926,9 +2939,14 @@ async function loadOrGenerateLessonSlides(
       lessonNo: safeLessonNo,
       markdownLength: lesson.lesson_markdown.length,
     })
+    const curriculumMeta = await fetchWorksheetCurriculumRowByIdPg(curriculumId).catch(() => null)
+    const subjectIdForSlides = typeof curriculumMeta?.subject_id === 'string' ? curriculumMeta.subject_id : null
+    const gradeLevelIdForSlides = typeof curriculumMeta?.grade_level_id === 'string' ? curriculumMeta.grade_level_id : null
     const generated = await generateSlidesForLessonByAI({
       lessonTitle: lesson.lesson_title || `Tiết ${safeLessonNo}`,
       lessonMarkdown: curriculumMarkdownForStudents(lesson.lesson_markdown),
+      subjectId: subjectIdForSlides,
+      gradeLevelId: gradeLevelIdForSlides,
       userId: userId,
     })
     if (generated.slides.length > 0) {

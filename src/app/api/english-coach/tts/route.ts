@@ -7,10 +7,14 @@ import {
   touchTtsCachePg,
   upsertTtsCachePg,
 } from '@/lib/db/language-coach-tts-pg'
-import { createHash } from 'crypto'
 import { trackApiUsage } from '@/lib/track-ai-usage'
 import { getUserOrBypass } from '@/lib/auth'
 import { buildLessonTtsPrompt } from '@/lib/english-coach/lesson-tts-prompt'
+import {
+  buildTtsCacheKey,
+  normalizeTextForTts,
+  normalizeTtsDelivery,
+} from '@/lib/english-coach/tts-cache-key'
 
 type VoiceName =
   | 'Kore'
@@ -129,15 +133,6 @@ async function recordCacheMetric(metric: 'tts_hit' | 'tts_miss') {
   await incrementLanguageCoachCacheStatPg(metric)
 }
 
-function toTtsCacheKey(text: string, voiceName: VoiceName, locale: string, delivery?: string): string {
-  const textHash = createHash('sha256').update(text).digest('hex')
-  const tone = String(delivery || '').trim()
-  const keyRaw = tone
-    ? `${textHash}::${voiceName}::${locale || 'en-US'}::${tone}`
-    : `${textHash}::${voiceName}::${locale || 'en-US'}`
-  return createHash('sha256').update(keyRaw).digest('hex')
-}
-
 function logTtsCacheStats(requestId: string) {
   const total = ttsCacheStats.hit + ttsCacheStats.miss
   const hitRate = total > 0 ? ((ttsCacheStats.hit / total) * 100).toFixed(1) : '0.0'
@@ -182,29 +177,6 @@ function extractAudioFromResponse(response: unknown): TtsExtracted {
     }
   }
   return null
-}
-
-function normalizeTextForTts(input: string): string {
-  return input
-    .replace(/\*\*/g, '')
-    .replace(/[_`#>]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-// Normalize only for cache key; do not alter spoken text content.
-function normalizeTextForTtsCacheKey(input: string): string {
-  return String(input || '')
-    .normalize('NFKC')
-    .replace(/[“”]/g, '"')
-    .replace(/[‘’]/g, "'")
-    .replace(/[‐‑‒–—]/g, '-')
-    .replace(/…/g, '...')
-    .replace(/\s+/g, ' ')
-    .replace(/\s+([,.;:!?])/g, '$1')
-    .replace(/([([{])\s+/g, '$1')
-    .replace(/\s+([)\]}])/g, '$1')
-    .trim()
 }
 
 function clampTtsTextBySentence(input: string, maxChars = 1800, minBoundary = 220): { text: string; clipped: boolean } {
@@ -290,11 +262,7 @@ export async function POST(request: NextRequest) {
     const targetLanguage = String(payload.targetLanguage || '').trim()
     const nativeLanguage = String(payload.nativeLanguage || '').trim()
     const readingLanguage = String(payload.readingLanguage || '').trim()
-    const deliveryRaw = String(payload.delivery || '').trim()
-    const delivery: '' | 'explain' | 'model' | 'reply' =
-      deliveryRaw === 'explain' || deliveryRaw === 'model' || deliveryRaw === 'reply'
-        ? deliveryRaw
-        : ''
+    const delivery = normalizeTtsDelivery(payload.delivery)
     const requestedEngine =
       payload.forceEngine === 'gemini-only' || payload.forceEngine === 'openai-only'
         ? payload.forceEngine
@@ -308,9 +276,12 @@ export async function POST(request: NextRequest) {
     }
     const normalizedLocale = (locale || 'en-US').trim() || 'en-US'
     const skipCache = Boolean(payload.skipCache)
-    const cacheKeyText = normalizeTextForTtsCacheKey(speechInput.text)
-    const cacheKey = toTtsCacheKey(cacheKeyText, voiceName, normalizedLocale, delivery)
-    const textHash = createHash('sha256').update(cacheKeyText).digest('hex')
+    const { cacheKey, textHash } = buildTtsCacheKey({
+      text: speechInput.text,
+      voiceName,
+      locale: normalizedLocale,
+      delivery,
+    })
     console.info(
       `[TTS][${requestId}] start locale=${locale || 'n/a'} gender=${teacherGender || 'n/a'} voice=${voiceName} textLen=${text.length} spokenLen=${speechInput.text.length} delivery=${delivery || 'flat'} engine=${requestedEngine} skipCache=${skipCache}`
     )
