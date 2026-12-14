@@ -3365,7 +3365,7 @@ export function TeacherWhiteboardCanvas({
     window.addEventListener('resize', measureDock)
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => measureDock()) : null
     ro?.observe(el)
-    if (row) ro.observe(row)
+    if (row && ro) ro.observe(row)
     return () => {
       el.removeEventListener('scroll', onScroll)
       window.removeEventListener('resize', measureDock)
