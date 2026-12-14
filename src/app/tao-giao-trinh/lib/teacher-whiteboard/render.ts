@@ -689,6 +689,35 @@ export function drawObject(
     ctx.restore()
     return
   }
+  if (obj.kind === 'youtube') {
+    const a = worldToScreen({ x: obj.x, y: obj.y }, cam, w, h)
+    const b = worldToScreen({ x: obj.x + obj.w, y: obj.y + obj.h }, cam, w, h)
+    const bw = b.x - a.x
+    const bh = b.y - a.y
+    ctx.fillStyle = '#0f172a'
+    ctx.fillRect(a.x, a.y, bw, bh)
+    const badgeW = Math.min(54, Math.max(24, bw * 0.14))
+    const badgeH = badgeW * 0.7
+    const cx = a.x + bw / 2
+    const cy = a.y + bh / 2
+    ctx.fillStyle = '#dc2626'
+    ctx.fillRect(cx - badgeW / 2, cy - badgeH / 2, badgeW, badgeH)
+    ctx.fillStyle = '#ffffff'
+    ctx.beginPath()
+    ctx.moveTo(cx - badgeW * 0.14, cy - badgeH * 0.24)
+    ctx.lineTo(cx + badgeW * 0.22, cy)
+    ctx.lineTo(cx - badgeW * 0.14, cy + badgeH * 0.24)
+    ctx.closePath()
+    ctx.fill()
+    if (selected) {
+      ctx.setLineDash([5, 4])
+      ctx.strokeStyle = '#2563eb'
+      ctx.lineWidth = 1
+      ctx.strokeRect(a.x, a.y, bw, bh)
+    }
+    ctx.restore()
+    return
+  }
   if (obj.kind === 'figure') {
     drawWhiteboardFigure(ctx, obj, cam, w, h, figureClock(obj.params, simTime))
     if (selected) {
@@ -828,7 +857,7 @@ export function selectionBox(
     const a = worldToScreen({ x: box.minX, y: box.minY }, cam, w, h)
     const b = worldToScreen({ x: box.maxX, y: box.maxY }, cam, w, h)
     return { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y }
-  } else if (obj.kind === 'figure' || obj.kind === 'image') {
+  } else if (obj.kind === 'figure' || obj.kind === 'image' || obj.kind === 'youtube') {
     const a = worldToScreen({ x: obj.x, y: obj.y }, cam, w, h)
     const b = worldToScreen({ x: obj.x + obj.w, y: obj.y + obj.h }, cam, w, h)
     return { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y }
@@ -1288,6 +1317,8 @@ export function paintWhiteboard(
     height: number
     dpr: number
     simTime?: number
+    /** Đục ô trong suốt trên nền canvas tại vị trí video YouTube để lớp iframe phía dưới hiện xuyên qua, còn nét bút vẫn nằm đè lên trên. */
+    cutoutYoutube?: boolean
   },
 ) {
   const { width: w, height: h, dpr } = opts
@@ -1302,13 +1333,32 @@ export function paintWhiteboard(
   const labels = { blocked: coordinateLabelRects(ctx, opts.objects, opts.camera, w, h), taken: [] as ScreenRect[] }
   const live = opts.objects.map((obj) => resolveTriangleLine(obj, opts.objects))
   for (const obj of live) {
-    if (obj.kind === 'image') drawObject(ctx, obj, opts.camera, w, h, false, false, 0, opts.objects, opts.simTime ?? 0)
+    if (obj.kind === 'image') {
+      drawObject(ctx, obj, opts.camera, w, h, false, false, 0, opts.objects, opts.simTime ?? 0)
+    } else if (obj.kind === 'youtube') {
+      if (opts.cutoutYoutube) {
+        const a = worldToScreen({ x: obj.x, y: obj.y }, opts.camera, w, h)
+        const b = worldToScreen({ x: obj.x + obj.w, y: obj.y + obj.h }, opts.camera, w, h)
+        const bw = b.x - a.x
+        const bh = b.y - a.y
+        if (bw > 2 && bh > 2) {
+          ctx.clearRect(a.x, a.y, bw, bh)
+          ctx.save()
+          ctx.strokeStyle = '#94a3b8'
+          ctx.lineWidth = 1
+          ctx.strokeRect(a.x, a.y, bw, bh)
+          ctx.restore()
+        }
+      } else {
+        drawObject(ctx, obj, opts.camera, w, h, false, false, 0, opts.objects, opts.simTime ?? 0)
+      }
+    }
   }
   for (const obj of live) {
     if (obj.kind === 'shape' && obj.fillOnly) drawObject(target, obj, opts.camera, w, h, false, false, 0, opts.objects, opts.simTime ?? 0)
   }
   for (const obj of live) {
-    if (obj.kind === 'image') continue
+    if (obj.kind === 'image' || obj.kind === 'youtube') continue
     if (obj.kind === 'shape' && obj.fillOnly) continue
     if (obj.kind === 'dim') {
       drawWhiteboardDim(target, obj, opts.camera, w, h)

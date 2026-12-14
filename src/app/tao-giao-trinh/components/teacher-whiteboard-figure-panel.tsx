@@ -266,7 +266,7 @@ export function GraphPreview({
   return <canvas ref={ref} className="h-full min-h-[168px] w-full rounded-lg border border-slate-200 bg-slate-50" />
 }
 
-export function FigureMenu({ tr, onPick, onInsertImage, mathPlot, sheet = false, band = null, scope = 'all', onScope }: { tr: Tr; onPick: (id: string) => void; onInsertImage: () => void; mathPlot?: ReactNode; sheet?: boolean; band?: FigureBand | null; scope?: FigureScope; onScope?: (scope: FigureScope) => void }) {
+export function FigureMenu({ tr, onPick, onInsertImage, onInsertMap, onInsertYoutube, onClose, mathPlot, sheet = false, band = null, scope = 'all', onScope }: { tr: Tr; onPick: (id: string) => void; onInsertImage: () => void; onInsertMap?: () => void; onInsertYoutube?: () => void; onClose?: () => void; mathPlot?: ReactNode; sheet?: boolean; band?: FigureBand | null; scope?: FigureScope; onScope?: (scope: FigureScope) => void }) {
   const [subject, setSubject] = useState<FigureSubject>('math')
   const boxRef = useRef<HTMLDivElement>(null)
   const [maxH, setMaxH] = useState(320)
@@ -323,6 +323,20 @@ export function FigureMenu({ tr, onPick, onInsertImage, mathPlot, sheet = false,
       onPointerDown={(event) => event.stopPropagation()}
     >
       <div className="shrink-0 border-b border-slate-100 px-2 py-2">
+        {sheet && onClose ? (
+          <div className="mb-1.5 flex items-center justify-between px-0.5">
+            <span className="text-[12px] font-semibold text-slate-700">
+              {tr('Chèn vào bảng trắng', 'Insert onto whiteboard', '插入到白板', 'ホワイトボードに挿入', '화이트보드에 넣기')}
+            </span>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg bg-slate-100 px-2.5 py-1 text-[12px] font-medium text-slate-700 active:bg-slate-200"
+            >
+              {tr('Đóng', 'Close', '关闭', '閉じる', '닫기')}
+            </button>
+          </div>
+        ) : null}
         <div className="grid grid-cols-4 gap-1">
           {FIGURE_SUBJECTS.map((entry) => {
             const on = entry.id === subject
@@ -360,18 +374,46 @@ export function FigureMenu({ tr, onPick, onInsertImage, mathPlot, sheet = false,
             ))}
           </div>
         ) : null}
-        <button
-          type="button"
-          className={cn('mt-1 flex w-full items-center gap-1.5 rounded-md border border-slate-200 text-left font-semibold text-slate-800 hover:bg-sky-50', tap)}
-          onClick={onInsertImage}
-        >
-          <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-sky-700" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-            <rect x="4" y="5" width="16" height="14" rx="2" />
-            <circle cx="9" cy="10" r="1.4" fill="currentColor" stroke="none" />
-            <path d="M5 16 L10 12 L13 15 L16 12 L19 16" />
-          </svg>
-          <span>{tr('Chèn ảnh', 'Insert image', '插入图片', '画像を挿入', '이미지 넣기')}</span>
-        </button>
+        <div className={cn('mt-1 grid gap-1', onInsertMap && onInsertYoutube ? 'grid-cols-3' : onInsertMap || onInsertYoutube ? 'grid-cols-2' : 'grid-cols-1')}>
+          <button
+            type="button"
+            className={cn('flex w-full items-center gap-1.5 rounded-md border border-slate-200 text-left font-semibold text-slate-800 hover:bg-sky-50', tap)}
+            onClick={onInsertImage}
+          >
+            <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-sky-700" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
+              <rect x="4" y="5" width="16" height="14" rx="2" />
+              <circle cx="9" cy="10" r="1.4" fill="currentColor" stroke="none" />
+              <path d="M5 16 L10 12 L13 15 L16 12 L19 16" />
+            </svg>
+            <span className="truncate">{tr('Ảnh', 'Image', '图片', '画像', '이미지')}</span>
+          </button>
+          {onInsertMap ? (
+            <button
+              type="button"
+              className={cn('flex w-full items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50/50 text-left font-semibold text-emerald-900 hover:bg-emerald-50', tap)}
+              onClick={onInsertMap}
+            >
+              <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-emerald-700" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
+                <path d="M3 6.5 L9 4 L15 6.5 L21 4 V17.5 L15 20 L9 17.5 L3 20 Z" />
+                <path d="M9 4 V17.5 M15 6.5 V20" />
+              </svg>
+              <span className="truncate">{tr('Bản đồ', 'Map', '地图', '地図', '지도')}</span>
+            </button>
+          ) : null}
+          {onInsertYoutube ? (
+            <button
+              type="button"
+              className={cn('flex w-full items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50/60 text-left font-semibold text-rose-900 hover:bg-rose-50', tap)}
+              onClick={onInsertYoutube}
+            >
+              <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-rose-600" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
+                <rect x="3" y="5" width="18" height="14" rx="3.5" />
+                <path d="M10 9.2 L15.5 12 L10 14.8 Z" fill="currentColor" stroke="none" />
+              </svg>
+              <span className="truncate">YouTube</span>
+            </button>
+          ) : null}
+        </div>
       </div>
       {subject === 'math' && showPlot && mathPlot ? (
         <div className="shrink-0 p-2">

@@ -25,7 +25,7 @@ export function whiteboardLineDash(lineType: WhiteboardLineType | undefined, sca
 }
 
 export function stampLineType<T extends WhiteboardObject>(object: T, lineType: WhiteboardLineType): T {
-  if (object.kind === 'graph' || object.kind === 'dim' || object.kind === 'text' || object.kind === 'figure' || object.kind === 'image' || (object.kind === 'stroke' && object.tool === 'eraser')) return object
+  if (object.kind === 'graph' || object.kind === 'dim' || object.kind === 'text' || object.kind === 'figure' || object.kind === 'image' || object.kind === 'youtube' || (object.kind === 'stroke' && object.tool === 'eraser')) return object
   if (object.kind === 'shape' && object.shape === 'solid') return object
   // Tới đây chỉ còn nét bút hoặc hình có kiểu nét; TS không thu hẹp được generic T.
   const lined = object as T & (WhiteboardStroke | WhiteboardShape)

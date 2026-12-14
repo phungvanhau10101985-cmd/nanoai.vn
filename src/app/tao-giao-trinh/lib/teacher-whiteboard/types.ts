@@ -178,6 +178,20 @@ export type WhiteboardImage = {
   h: number
 }
 
+/** Video YouTube chèn trên bảng. Góc trên-trái và kích thước theo pixel thế giới (16:9). Nằm dưới nét vẽ. */
+export type WhiteboardYoutube = {
+  kind: 'youtube'
+  id: string
+  /** Mã video YouTube 11 ký tự. */
+  videoId: string
+  /** Mốc thời gian bắt đầu phát (giây, tuỳ chọn). */
+  startSeconds?: number
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
 /** Hình chèn: công thức hoặc sơ đồ. Góc trên-trái và kích thước theo pixel thế giới. */
 export type WhiteboardFigure = {
   kind: 'figure'
@@ -201,7 +215,7 @@ export type WhiteboardFigure = {
   }
 }
 
-export type WhiteboardObject = WhiteboardStroke | WhiteboardShape | WhiteboardGraph | WhiteboardDim | WhiteboardText | WhiteboardFigure | WhiteboardImage
+export type WhiteboardObject = WhiteboardStroke | WhiteboardShape | WhiteboardGraph | WhiteboardDim | WhiteboardText | WhiteboardFigure | WhiteboardImage | WhiteboardYoutube
 
 export type WhiteboardDraft = {
   id: string

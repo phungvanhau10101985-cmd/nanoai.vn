@@ -529,9 +529,6 @@ export function LearningPathEditorClient({
                 Chưa lưu thay đổi
               </span>
             ) : null}
-            <span className="rounded-full border border-border bg-muted/60 px-2.5 py-1 text-xs font-medium text-foreground">
-              {storedRow.mode === 'personal' ? 'Bản riêng' : 'Bản chung'}
-            </span>
             <span
               className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
                 storedRow.status === 'published'

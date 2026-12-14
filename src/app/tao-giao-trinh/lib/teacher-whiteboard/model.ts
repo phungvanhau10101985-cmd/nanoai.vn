@@ -3,6 +3,7 @@ import { parseWhiteboardLineType } from './line-type'
 import { solidCornerIndices } from './solid'
 import { figureClock, figureHandleAt, figureItem } from './figures'
 import { isWhiteboardImageSrc } from './image'
+import { isValidYoutubeVideoId } from './whiteboard-youtube'
 import { textWorldBox } from './text'
 import type {
   WhiteboardCamera,
@@ -268,6 +269,23 @@ export function sanitizeWhiteboardObject(raw: unknown): WhiteboardObject | null 
       h: Math.max(36, Math.min(900, num(o.h, 200))),
     }
   }
+  if (o.kind === 'youtube') {
+    if (!isValidYoutubeVideoId(o.videoId)) return null
+    const rawStart =
+      typeof o.startSeconds === 'number' && Number.isFinite(o.startSeconds)
+        ? Math.max(0, Math.min(86_400, Math.floor(o.startSeconds)))
+        : 0
+    return {
+      kind: 'youtube',
+      id,
+      videoId: o.videoId,
+      ...(rawStart > 0 ? { startSeconds: rawStart } : {}),
+      x: num(o.x),
+      y: num(o.y),
+      w: Math.max(160, Math.min(1200, num(o.w, 480))),
+      h: Math.max(90, Math.min(900, num(o.h, 270))),
+    }
+  }
   if (o.kind === 'graph') {
     const expr = typeof o.expr === 'string' ? o.expr.trim().slice(0, 180) : ''
     if (!expr) return null
@@ -359,7 +377,7 @@ export function objectPoints(obj: WhiteboardObject): WhiteboardPoint[] {
       { x: box.minX, y: box.maxY },
     ]
   }
-  if (obj.kind === 'figure' || obj.kind === 'image') {
+  if (obj.kind === 'figure' || obj.kind === 'image' || obj.kind === 'youtube') {
     return [
       { x: obj.x, y: obj.y },
       { x: obj.x + obj.w, y: obj.y },
@@ -453,7 +471,7 @@ export function objectWorldBounds(obj: WhiteboardObject): WorldBox | null {
     return { minX: obj.origin.x - u, minY: obj.origin.y - u, maxX: obj.origin.x + u, maxY: obj.origin.y + u }
   }
   if (obj.kind === 'text') return textWorldBox(obj)
-  if (obj.kind === 'figure' || obj.kind === 'image') return { minX: obj.x, minY: obj.y, maxX: obj.x + obj.w, maxY: obj.y + obj.h }
+  if (obj.kind === 'figure' || obj.kind === 'image' || obj.kind === 'youtube') return { minX: obj.x, minY: obj.y, maxX: obj.x + obj.w, maxY: obj.y + obj.h }
   if (obj.kind === 'shape' && obj.shape === 'circle' && obj.cx != null && obj.cy != null && obj.r != null) {
     return { minX: obj.cx - obj.r, minY: obj.cy - obj.r, maxX: obj.cx + obj.r, maxY: obj.cy + obj.r }
   }
@@ -602,7 +620,7 @@ export function pickObjectsInMarquee(
     const box = objectWorldBounds(obj)
     if (!box) continue
     const contained = boxInside(box, fence)
-    if (obj.kind === 'figure' || obj.kind === 'image') {
+    if (obj.kind === 'figure' || obj.kind === 'image' || obj.kind === 'youtube') {
       if (contained) ids.push(obj.id)
       continue
     }
@@ -630,7 +648,7 @@ export function objectCenter(obj: WhiteboardObject): WhiteboardPoint {
 
 export function translateObject(obj: WhiteboardObject, dx: number, dy: number): WhiteboardObject {
   if (obj.kind === 'text') return { ...obj, x: obj.x + dx, y: obj.y + dy }
-  if (obj.kind === 'figure' || obj.kind === 'image') return { ...obj, x: obj.x + dx, y: obj.y + dy }
+  if (obj.kind === 'figure' || obj.kind === 'image' || obj.kind === 'youtube') return { ...obj, x: obj.x + dx, y: obj.y + dy }
   if (obj.kind === 'stroke' || obj.kind === 'dim') return { ...obj, points: obj.points.map((p) => translatePoint(p, dx, dy)) }
   if (obj.kind === 'graph') return { ...obj, origin: translatePoint(obj.origin, dx, dy) }
   return {
@@ -657,6 +675,13 @@ export function scaleObject(obj: WhiteboardObject, origin: WhiteboardPoint, fact
     const far = scaleAround({ x: obj.x + obj.w, y: obj.y + obj.h }, origin, s, s)
     return { ...obj, x: p.x, y: p.y, w: Math.max(48, far.x - p.x), h: Math.max(36, far.y - p.y) }
   }
+  if (obj.kind === 'youtube') {
+    const p = scaleAround({ x: obj.x, y: obj.y }, origin, s, s)
+    const far = scaleAround({ x: obj.x + obj.w, y: obj.y + obj.h }, origin, s, s)
+    const nextW = Math.max(160, Math.min(1200, far.x - p.x))
+    const nextH = Math.max(90, Math.min(900, Math.round((nextW * 9) / 16)))
+    return { ...obj, x: p.x, y: p.y, w: nextW, h: nextH }
+  }
   if (obj.kind === 'stroke' || obj.kind === 'dim') return { ...obj, points: obj.points.map((p) => scaleAround(p, origin, s, s)) }
   if (obj.kind === 'graph') return { ...obj, origin: scaleAround(obj.origin, origin, s, s), unit: Math.max(8, obj.unit * s) }
   return {
@@ -671,7 +696,7 @@ export function scaleObject(obj: WhiteboardObject, origin: WhiteboardPoint, fact
 }
 
 export function rotateObject(obj: WhiteboardObject, origin: WhiteboardPoint, rad: number): WhiteboardObject {
-  if (obj.kind === 'text' || obj.kind === 'figure' || obj.kind === 'image') {
+  if (obj.kind === 'text' || obj.kind === 'figure' || obj.kind === 'image' || obj.kind === 'youtube') {
     const p = rotateAround({ x: obj.x, y: obj.y }, origin, rad)
     return { ...obj, x: p.x, y: p.y }
   }
@@ -768,7 +793,7 @@ export function hitTestObject(obj: WhiteboardObject, p: WhiteboardPoint, thresh:
     const box = textWorldBox(obj)
     return p.x >= box.minX - thresh && p.x <= box.maxX + thresh && p.y >= box.minY - thresh && p.y <= box.maxY + thresh
   }
-  if (obj.kind === 'figure' || obj.kind === 'image') {
+  if (obj.kind === 'figure' || obj.kind === 'image' || obj.kind === 'youtube') {
     return p.x >= obj.x - thresh && p.x <= obj.x + obj.w + thresh && p.y >= obj.y - thresh && p.y <= obj.y + obj.h + thresh
   }
   if (obj.kind === 'stroke') return hitStroke(obj, p, thresh)
@@ -790,7 +815,7 @@ export function hitTestTop(objects: WhiteboardObject[], p: WhiteboardPoint, thre
   let image: WhiteboardObject | null = null
   for (let i = objects.length - 1; i >= 0; i -= 1) {
     const obj = objects[i]
-    if (obj.kind === 'image') {
+    if (obj.kind === 'image' || obj.kind === 'youtube') {
       if (!image && hitTestObject(obj, p, thresh)) image = obj
       continue
     }
@@ -827,7 +852,7 @@ export function snapPointsOf(objects: WhiteboardObject[]): WhiteboardPoint[] {
   const out: WhiteboardPoint[] = []
   for (const obj of objects) {
     if (obj.kind === 'shape' && obj.fillOnly) continue
-    if (obj.kind === 'text' || obj.kind === 'figure' || obj.kind === 'image') continue
+    if (obj.kind === 'text' || obj.kind === 'figure' || obj.kind === 'image' || obj.kind === 'youtube') continue
     if (obj.kind === 'graph') {
       out.push(obj.origin)
       continue

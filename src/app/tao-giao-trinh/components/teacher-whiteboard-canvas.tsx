@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronDown, Cuboid, Eraser, Grid3x3, Hand, MousePointer2, Move, PaintBucket, PenLine, Ruler, RulerDimensionLine, Shapes, Trash2, Type, Undo2, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, Cuboid, Eraser, Grid3x3, Hand, MousePointer2, Move, PaintBucket, PenLine, Ruler, RulerDimensionLine, Shapes, Trash2, Type, Undo2, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { WhiteboardRulerGraphic, type RulerDragMode } from './teacher-whiteboard-ruler'
 import { FigureEditor, FigureMenu, GraphPreview } from './teacher-whiteboard-figure-panel'
+import { WhiteboardMapPicker } from './teacher-whiteboard-map-picker'
+import { WhiteboardYoutubePicker } from './teacher-whiteboard-youtube-picker'
 import { defaultFigureScope, figureBandOf, type FigureScope } from '../lib/teacher-whiteboard/figure-grade'
 import { captionIndexFromProbe, setFigureCaptionLocale } from '../lib/teacher-whiteboard/figure-caption'
 import { cn } from '@/lib/utils'
@@ -61,6 +63,7 @@ import {
   snapToGrid,
   snapToObjects,
   translateObject,
+  buildYoutubeEmbedUrl,
   type ComposedDim,
   type DimChain,
   type DimCirclePick,
@@ -73,6 +76,7 @@ import {
   type TriangleLineRole,
   type WhiteboardGraph,
   type WhiteboardObject,
+  type WhiteboardYoutube,
   type WhiteboardState,
   type WhiteboardTool,
   type WhiteboardWireMessage,
@@ -600,6 +604,9 @@ export function TeacherWhiteboardCanvas({
   const [imageError, setImageError] = useState('')
   const [imageTick, setImageTick] = useState(0)
   const [figurePick, setFigurePick] = useState<string | null>(null)
+  const [mapPickerOpen, setMapPickerOpen] = useState(false)
+  const [youtubePickerOpen, setYoutubePickerOpen] = useState(false)
+  const [interactiveYoutubeId, setInteractiveYoutubeId] = useState<string | null>(null)
   const [figureParams, setFigureParams] = useState<FigureParams>({ variant: '', liquid: '#7dd3fc', level: 62, label: '', equation: '', tune: [], run: false, clock: 0, shift: 0 })
   const [solidFields, setSolidFields] = useState<Partial<Record<keyof SolidMeasures, string>>>({})
   const [solidError, setSolidError] = useState('')
@@ -854,6 +861,7 @@ export function TeacherWhiteboardCanvas({
         height: h,
         dpr,
         simTime: simRef.current,
+        cutoutYoutube: true,
       })
       cache = {
         canvas: layer,
@@ -1270,9 +1278,16 @@ export function TeacherWhiteboardCanvas({
     restore?: WhiteboardObject[],
   ) => {
     for (const obj of restore ?? []) {
-      const kept = obj.kind === 'graph' || obj.kind === 'dim' || (obj.kind === 'stroke' && obj.tool === 'eraser')
-        ? obj
-        : { ...obj, lineType: ('lineType' in obj ? obj.lineType : undefined) ?? 'continuous' }
+      const kept =
+        obj.kind === 'graph' ||
+        obj.kind === 'dim' ||
+        obj.kind === 'text' ||
+        obj.kind === 'figure' ||
+        obj.kind === 'image' ||
+        obj.kind === 'youtube' ||
+        (obj.kind === 'stroke' && obj.tool === 'eraser')
+          ? obj
+          : { ...obj, lineType: ('lineType' in obj ? obj.lineType : undefined) ?? 'continuous' }
       commitObject(kept)
     }
     commitObject({
@@ -1578,6 +1593,7 @@ export function TeacherWhiteboardCanvas({
 
   const onPointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     if (readOnly) return
+    setInteractiveYoutubeId(null)
     setAxisMenu(false)
     setLineMenu(false)
     setDimMenu(false)
@@ -2466,6 +2482,8 @@ export function TeacherWhiteboardCanvas({
   const closeFigure = () => {
     setFigureMenu(false)
     setFigurePick(null)
+    setMapPickerOpen(false)
+    setYoutubePickerOpen(false)
   }
 
   const insertFigure = () => {
@@ -2519,6 +2537,84 @@ export function TeacherWhiteboardCanvas({
     setImageError('')
     setFigureMenu(false)
     setTool('select')
+  }
+
+  const insertMapBlob = async (blob: Blob) => {
+    const packed = await compressWhiteboardImage(blob, {
+      initialEdge: 920,
+      baseW: 520,
+      maxW: 560,
+      maxH: 380,
+    })
+    if (!packed) {
+      setImageError(tr('Không chèn được bản đồ này', 'This map could not be inserted', '无法插入该地图', 'この地図は挿入できません', '이 지도는 넣을 수 없습니다'))
+      return
+    }
+    const cam = stateRef.current.camera
+    const spot = placeWhiteboardImage(
+      stateRef.current.objects,
+      cam,
+      packed.w,
+      packed.h,
+      wrapRef.current?.clientWidth || 800,
+      wrapRef.current?.clientHeight || 600,
+    )
+    const id = newWhiteboardId()
+    commitObject({ kind: 'image', id, src: packed.src, x: spot.x, y: spot.y, w: packed.w, h: packed.h })
+    setSelectedIds([])
+    setImageError('')
+    setMapPickerOpen(false)
+    setFigureMenu(false)
+    setTool('pen')
+  }
+
+  const insertYoutubeVideo = ({ videoId, startSeconds }: { videoId: string; startSeconds?: number }) => {
+    const w = 480
+    const h = 270
+    const cam = stateRef.current.camera
+    const spot = placeWhiteboardImage(
+      stateRef.current.objects,
+      cam,
+      w,
+      h,
+      wrapRef.current?.clientWidth || 800,
+      wrapRef.current?.clientHeight || 600,
+    )
+    const id = newWhiteboardId()
+    commitObject({
+      kind: 'youtube',
+      id,
+      videoId,
+      ...(startSeconds ? { startSeconds } : {}),
+      x: spot.x,
+      y: spot.y,
+      w,
+      h,
+    })
+    setSelectedIds([])
+    setInteractiveYoutubeId(id)
+    setYoutubePickerOpen(false)
+    setFigureMenu(false)
+  }
+
+  const resizeYoutubeBy = (id: string, factor: number) => {
+    const target = stateRef.current.objects.find(
+      (item): item is WhiteboardYoutube => item.kind === 'youtube' && item.id === id,
+    )
+    if (!target) return
+    const centerPt = { x: target.x + target.w / 2, y: target.y + target.h / 2 }
+    const scaled = scaleObject(target, centerPt, factor)
+    commitObject(scaled)
+  }
+
+  const removeYoutubeById = (id: string) => {
+    const deleted = deleteWhiteboardSelection(stateRef.current.objects, [id])
+    if (deleted.removedIds.length === 0) return
+    const nextState = { ...stateRef.current, objects: deleted.objects }
+    stateRef.current = nextState
+    setState(nextState, { type: 'whiteboard-remove', ids: deleted.removedIds })
+    if (interactiveYoutubeId === id) setInteractiveYoutubeId(null)
+    setSelectedIds((prev) => prev.filter((item) => item !== id))
   }
 
   const keysRef = useRef({
@@ -3248,24 +3344,82 @@ export function TeacherWhiteboardCanvas({
     })
   }, [color])
 
+  const dockScrollRef = useRef<HTMLDivElement>(null)
+  const dockRowRef = useRef<HTMLDivElement>(null)
+  const [dockEdge, setDockEdge] = useState({ left: false, right: false })
+  const measureDock = useCallback(() => {
+    const el = dockScrollRef.current
+    if (!el) return
+    const overflow = el.scrollWidth - el.clientWidth > 8
+    const left = overflow && el.scrollLeft > 4
+    const right = overflow && el.scrollLeft + el.clientWidth < el.scrollWidth - 4
+    setDockEdge((prev) => (prev.left === left && prev.right === right ? prev : { left, right }))
+  }, [])
+  useEffect(() => {
+    const el = dockScrollRef.current
+    const row = dockRowRef.current
+    if (!el) return
+    measureDock()
+    const onScroll = () => measureDock()
+    el.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', measureDock)
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => measureDock()) : null
+    ro?.observe(el)
+    if (row) ro.observe(row)
+    return () => {
+      el.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', measureDock)
+      ro?.disconnect()
+    }
+  }, [measureDock, readOnly])
+  const scrollDock = (delta: number) => {
+    const el = dockScrollRef.current
+    if (!el) return
+    try {
+      el.scrollBy({ left: delta, behavior: 'smooth' })
+    } catch {
+      el.scrollLeft += delta
+    }
+  }
+
+  const closeAllFloatingMenus = () => {
+    setLineMenu(false)
+    setDimMenu(false)
+    setSolidMenu(false)
+    setRulerMenu(false)
+    setFigureMenu(false)
+    setAxisMenu(false)
+    setColorMenu(false)
+  }
+
   const btn = (on: boolean) => cn('shrink-0 touch-manipulation rounded px-2 py-1 text-[11px] max-md:px-2.5 max-md:py-2 max-md:text-[12px]', on ? 'bg-white/30' : 'hover:bg-white/15')
-  const iconBtn = (on: boolean) => cn('inline-flex h-7 w-7 shrink-0 flex-col touch-manipulation items-center justify-center gap-0 rounded leading-none max-md:h-8 max-md:w-8 max-md:[&_svg]:h-3.5 max-md:[&_svg]:w-3.5', on ? 'bg-white/30' : 'hover:bg-white/15')
+  const iconBtn = (on: boolean) => cn('inline-flex h-7 w-7 shrink-0 flex-col touch-manipulation items-center justify-center gap-0 rounded leading-none max-md:h-10 max-md:w-10 max-md:gap-0.5 max-md:rounded-lg max-md:[&_svg]:h-4 max-md:[&_svg]:w-4', on ? 'bg-white/30' : 'hover:bg-white/15')
   const cap = (label: string) => (
-    <span className="pointer-events-none block w-full truncate text-center text-[8px] font-medium leading-[11px] tracking-tight opacity-90 max-md:text-[8px] max-md:leading-[9px]">{label}</span>
+    <span className="pointer-events-none block w-full truncate text-center text-[8px] font-medium leading-[11px] tracking-tight opacity-90 max-md:text-[9px] max-md:leading-[10px]">{label}</span>
   )
-  const glyph = (node: ReactNode) => <span className="flex h-4 shrink-0 items-center justify-center max-md:h-3.5">{node}</span>
-  const dock = 'mx-auto flex w-max max-w-full flex-nowrap items-center justify-center gap-0.5 overflow-visible rounded-xl border border-white/25 bg-black/70 px-1.5 py-1 text-white shadow-lg backdrop-blur-sm max-md:w-full max-md:justify-start max-md:gap-0.5 max-md:overflow-x-auto max-md:overscroll-x-contain max-md:px-0.5 max-md:py-0.5 max-md:[scrollbar-width:none] max-md:[&::-webkit-scrollbar]:hidden'
+  const glyph = (node: ReactNode) => <span className="flex h-4 shrink-0 items-center justify-center max-md:h-4">{node}</span>
+  const dockScroller = 'mx-auto w-full max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-white/25 bg-black/75 text-white shadow-lg backdrop-blur-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
+  const dockRow = 'flex w-max flex-nowrap items-center gap-0.5 px-1.5 py-1 max-md:gap-1 max-md:px-1.5 max-md:py-1'
   const cornerCls = 'absolute z-30 h-8 w-8 touch-none rounded-sm border-2 border-sky-400/90 bg-white/85 shadow'
   const placeMenu = (node: ReactNode) => {
     if (!visibleFrame.narrow || typeof document === 'undefined') return node
     return createPortal(
       <div
-        className="fixed z-[90] overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white text-slate-900 shadow-2xl"
-        style={{ left: 8, right: 8, top: visibleFrame.top + 8, maxHeight: Math.max(220, visibleFrame.height - 16) }}
-        onPointerDown={(event) => event.stopPropagation()}
+        className="fixed inset-0 z-[90] bg-black/40 backdrop-blur-[1px]"
+        onPointerDown={(event) => {
+          event.stopPropagation()
+          if (event.target === event.currentTarget) closeAllFloatingMenus()
+        }}
         onClick={(event) => event.stopPropagation()}
       >
-        {node}
+        <div
+          className="fixed overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl"
+          style={{ left: 8, right: 8, top: visibleFrame.top + 8, maxHeight: Math.max(220, visibleFrame.height - 16) }}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => event.stopPropagation()}
+        >
+          {node}
+        </div>
       </div>,
       document.body,
     )
@@ -3386,10 +3540,127 @@ export function TeacherWhiteboardCanvas({
             if (file) void insertPickedImage(file)
           }}
         />
+        {/* Lớp video YouTube bám theo toạ độ thế giới: giữ nguyên DOM khi chuyển giữa Điều khiển video (z-15) và Vẽ đè lên video (z-5 dưới mặt kính canvas z-10) để video không bị tải lại */}
+        {state.objects
+          .filter((item): item is WhiteboardYoutube => item.kind === 'youtube')
+          .map((yt) => {
+            const viewW = wrapRef.current?.clientWidth || boardSize.w
+            const viewH = wrapRef.current?.clientHeight || boardSize.h
+            const a = worldToScreen({ x: yt.x, y: yt.y }, state.camera, viewW, viewH)
+            const b = worldToScreen({ x: yt.x + yt.w, y: yt.y + yt.h }, state.camera, viewW, viewH)
+            const boxW = Math.max(40, b.x - a.x)
+            const boxH = Math.max(24, b.y - a.y)
+            const isInteractive = interactiveYoutubeId === yt.id
+            const offscreen = b.x < -80 || b.y < -80 || a.x > viewW + 80 || a.y > viewH + 80
+            return (
+              <div key={yt.id}>
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: a.x,
+                    top: a.y,
+                    width: boxW,
+                    height: boxH,
+                    zIndex: isInteractive ? 15 : 5,
+                    pointerEvents: isInteractive ? 'auto' : 'none',
+                  }}
+                  className="overflow-hidden bg-slate-950"
+                >
+                  <iframe
+                    src={buildYoutubeEmbedUrl(yt.videoId, yt.startSeconds)}
+                    title={`YouTube ${yt.videoId}`}
+                    className="h-full w-full border-0"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    referrerPolicy="strict-origin-when-cross-origin"
+                    allowFullScreen
+                  />
+                </div>
+                {!offscreen ? (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: Math.max(4, Math.min(a.x, viewW - 236)),
+                      top: a.y >= 36 ? a.y - 34 : Math.min(viewH - 36, b.y + 4),
+                      zIndex: 20,
+                    }}
+                    className="pointer-events-auto flex items-center gap-1 rounded-full border border-slate-300/90 bg-white/95 px-1.5 py-0.5 text-[11px] text-slate-800 shadow-md backdrop-blur-sm max-md:gap-1.5 max-md:px-2 max-md:py-1 max-md:text-xs"
+                    onPointerDown={(event) => event.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isInteractive) {
+                          setInteractiveYoutubeId(null)
+                          if (!readOnly) setTool('pen')
+                        } else {
+                          setInteractiveYoutubeId(yt.id)
+                        }
+                      }}
+                      className={cn(
+                        'rounded-full px-2 py-0.5 font-semibold transition-colors max-md:px-2.5 max-md:py-1',
+                        isInteractive
+                          ? 'bg-sky-600 text-white hover:bg-sky-500'
+                          : 'bg-rose-600 text-white hover:bg-rose-500',
+                      )}
+                    >
+                      {isInteractive
+                        ? readOnly
+                          ? tr('Khoá khung', 'Lock frame', '锁定画面', '枠を固定', '화면 고정')
+                          : tr('✏️ Vẽ lên video', '✏️ Draw on video', '✏️ 在视频上画', '✏️ 動画の上に描く', '✏️ 영상 위에 그리기')
+                        : tr('▶ Điều khiển video', '▶ Control video', '▶ 控制视频', '▶ 動画を操作', '▶ 영상 조작')}
+                    </button>
+                    {!readOnly ? (
+                      <>
+                        <button
+                          type="button"
+                          aria-label={tr('Di chuyển video', 'Move video', '移动视频', '動画を移動', '영상 이동')}
+                          title={tr('Kéo để di chuyển video', 'Drag to move video', '拖动移动视频', 'ドラッグして移動', '끌어 이동')}
+                          className="flex h-5 w-5 cursor-move touch-none items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 hover:text-slate-900 max-md:h-7 max-md:w-7"
+                          onPointerDown={onMoveHandleDown(yt.id)}
+                          onPointerMove={onMoveHandleMove}
+                          onPointerUp={onMoveHandleUp}
+                          onPointerCancel={onMoveHandleUp}
+                        >
+                          <Move className="h-3 w-3 max-md:h-3.5 max-md:w-3.5" aria-hidden />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={tr('Thu nhỏ video', 'Shrink video', '缩小视频', '動画を縮小', '영상 축소')}
+                          title={tr('Thu nhỏ video', 'Shrink video', '缩小视频', '動画を縮小', '영상 축소')}
+                          onClick={() => resizeYoutubeBy(yt.id, 0.85)}
+                          className="flex h-5 w-5 items-center justify-center rounded-full font-bold text-slate-600 hover:bg-slate-100 hover:text-slate-900 max-md:h-7 max-md:w-7"
+                        >
+                          −
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={tr('Phóng to video', 'Enlarge video', '放大视频', '動画を拡大', '영상 확대')}
+                          title={tr('Phóng to video', 'Enlarge video', '放大视频', '動画を拡大', '영상 확대')}
+                          onClick={() => resizeYoutubeBy(yt.id, 1.18)}
+                          className="flex h-5 w-5 items-center justify-center rounded-full font-bold text-slate-600 hover:bg-slate-100 hover:text-slate-900 max-md:h-7 max-md:w-7"
+                        >
+                          +
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={tr('Xoá video', 'Remove video', '删除视频', '動画を削除', '영상 삭제')}
+                          title={tr('Xoá video khỏi bảng', 'Remove video from board', '从白板移除视频', 'ボードから削除', '판에서 삭제')}
+                          onClick={() => removeYoutubeById(yt.id)}
+                          className="flex h-5 w-5 items-center justify-center rounded-full text-slate-500 hover:bg-rose-50 hover:text-rose-600 max-md:h-7 max-md:w-7"
+                        >
+                          <X className="h-3 w-3 max-md:h-3.5 max-md:w-3.5" aria-hidden />
+                        </button>
+                      </>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            )
+          })}
         <canvas
           ref={canvasRef}
           className={cn(
-            'absolute inset-0 h-full w-full touch-none',
+            'absolute inset-0 z-10 h-full w-full touch-none',
             dimTool || tool === 'pen' || tool === 'eraser' || tool === 'fill' ? 'cursor-crosshair' : tool === 'text' ? 'cursor-text' : tool === 'pan' ? 'cursor-grab' : 'cursor-default',
           )}
           onPointerDown={onPointerDown}
@@ -3424,6 +3695,20 @@ export function TeacherWhiteboardCanvas({
             onClose={closeFigure}
             band={figureBand}
             scope={figureScope}
+          />
+        ) : null}
+        {mapPickerOpen ? (
+          <WhiteboardMapPicker
+            tr={tr}
+            onInsertBlob={insertMapBlob}
+            onClose={() => setMapPickerOpen(false)}
+          />
+        ) : null}
+        {youtubePickerOpen ? (
+          <WhiteboardYoutubePicker
+            tr={tr}
+            onInsert={insertYoutubeVideo}
+            onClose={() => setYoutubePickerOpen(false)}
           />
         ) : null}
         {textDraft ? (
@@ -3639,8 +3924,10 @@ export function TeacherWhiteboardCanvas({
                   {tr('Bấm vào bảng để đặt khối. Esc để hủy.', 'Click the board to place the solid. Esc cancels.', '点击白板放置立体。Esc 取消。', 'ボードをクリックして立体を置く。Esc で取消。', '판을 눌러 입체를 놓습니다. Esc로 취소.')}
                 </p>
               ) : null}
-              <div className={dock}>
-                <button type="button" className={iconBtn(tool === 'pen' && !dimTool)} title={`${tr('Vẽ', 'Draw', '画笔', '描画', '그리기')} (B)`} aria-label={tr('Vẽ', 'Draw', '画笔', '描画', '그리기')} onClick={() => { clearDim(); disarmSolid(); setTool('pen') }}>{glyph(<PenLine className="h-4 w-4" aria-hidden />)}{cap(tr('Vẽ', 'Draw', '画笔', '描画', '그리기'))}</button>
+              <div className="relative min-w-0">
+              <div ref={dockScrollRef} className={dockScroller}>
+              <div ref={dockRowRef} className={cn(dockRow, dockEdge.left || dockEdge.right ? 'justify-start' : 'mx-auto justify-center')}>
+                <button type="button" className={iconBtn(tool === 'pen' && !dimTool && interactiveYoutubeId == null)} title={`${tr('Vẽ', 'Draw', '画笔', '描画', '그리기')} (B)`} aria-label={tr('Vẽ', 'Draw', '画笔', '描画', '그리기')} onClick={() => { setInteractiveYoutubeId(null); clearDim(); disarmSolid(); setTool('pen') }}>{glyph(<PenLine className="h-4 w-4" aria-hidden />)}{cap(tr('Vẽ', 'Draw', '画笔', '描画', '그리기'))}</button>
                 <button
                   type="button"
                   className={cn(iconBtn(false), selectedIds.length === 0 && 'opacity-40')}
@@ -3656,24 +3943,24 @@ export function TeacherWhiteboardCanvas({
                   {glyph(<Trash2 className="h-4 w-4" aria-hidden />)}
                   {cap(tr('Xóa', 'Del', '删除', '削除', '삭제'))}
                 </button>
-                <button type="button" className={iconBtn(tool === 'select' && !dimTool && solidKind == null)} title={`${tr('Chọn', 'Select', '选择', '選択', '선택')} (V)`} aria-label={tr('Chọn', 'Select', '选择', '選択', '선택')} onClick={() => { clearDim(); disarmSolid(); setTool('select') }}>{glyph(<MousePointer2 className="h-4 w-4" aria-hidden />)}{cap(tr('Chọn', 'Select', '选择', '選択', '선택'))}</button>
+                <button type="button" className={iconBtn(tool === 'select' && !dimTool && solidKind == null && interactiveYoutubeId == null)} title={`${tr('Chọn', 'Select', '选择', '選択', '선택')} (V)`} aria-label={tr('Chọn', 'Select', '选择', '選択', '선택')} onClick={() => { setInteractiveYoutubeId(null); clearDim(); disarmSolid(); setTool('select') }}>{glyph(<MousePointer2 className="h-4 w-4" aria-hidden />)}{cap(tr('Chọn', 'Select', '选择', '選択', '선택'))}</button>
                 <button
                   type="button"
-                  className={iconBtn(tool === 'pan')}
-                  onClick={() => { clearDim(); disarmSolid(); discardOpenAsk(); setTool('pan') }}
+                  className={iconBtn(tool === 'pan' && interactiveYoutubeId == null)}
+                  onClick={() => { setInteractiveYoutubeId(null); clearDim(); disarmSolid(); discardOpenAsk(); setTool('pan') }}
                   title={`${tr('Pan', 'Pan', '平移', 'パン', '이동')} (H)`}
                   aria-label={tr('Pan', 'Pan', '平移', 'パン', '이동')}
                 >
                   {glyph(<Hand className="h-3.5 w-3.5" aria-hidden />)}
                   {cap(tr('Kéo', 'Pan', '平移', 'パン', '이동'))}
                 </button>
-                <button type="button" className={iconBtn(tool === 'eraser')} title={`${tr('Tẩy', 'Erase', '橡皮', '消しゴム', '지우기')} (E)`} aria-label={tr('Tẩy', 'Erase', '橡皮', '消しゴム', '지우기')} onClick={() => { clearDim(); disarmSolid(); setTool('eraser') }}>{glyph(<Eraser className="h-4 w-4" aria-hidden />)}{cap(tr('Tẩy', 'Erase', '橡皮', '消去', '지우기'))}</button>
+                <button type="button" className={iconBtn(tool === 'eraser' && interactiveYoutubeId == null)} title={`${tr('Tẩy', 'Erase', '橡皮', '消しゴム', '지우기')} (E)`} aria-label={tr('Tẩy', 'Erase', '橡皮', '消しゴム', '지우기')} onClick={() => { setInteractiveYoutubeId(null); clearDim(); disarmSolid(); setTool('eraser') }}>{glyph(<Eraser className="h-4 w-4" aria-hidden />)}{cap(tr('Tẩy', 'Erase', '橡皮', '消去', '지우기'))}</button>
                 <button
                   type="button"
-                  className={iconBtn(tool === 'fill')}
+                  className={iconBtn(tool === 'fill' && interactiveYoutubeId == null)}
                   title={`${tr('Tô', 'Fill', '填充', '塗り', '칠')} (F)`}
                   aria-label={tr('Tô', 'Fill', '填充', '塗り', '칠')}
-                  onClick={() => { clearDim(); disarmSolid(); setTool('fill') }}
+                  onClick={() => { setInteractiveYoutubeId(null); clearDim(); disarmSolid(); setTool('fill') }}
                 >
                   {glyph(<PaintBucket className="h-4 w-4" aria-hidden />)}
                   {cap(tr('Tô', 'Fill', '填充', '塗り', '칠'))}
@@ -3683,7 +3970,7 @@ export function TeacherWhiteboardCanvas({
                   className={iconBtn(tool === 'text' || textDraft != null)}
                   title={`${tr('Chữ', 'Text', '文字', '文字', '글자')} (T)`}
                   aria-label={tr('Chữ', 'Text', '文字', '文字', '글자')}
-                  onClick={() => { clearDim(); disarmSolid(); setTool('text') }}
+                  onClick={() => { setInteractiveYoutubeId(null); clearDim(); disarmSolid(); setTool('text') }}
                 >
                   {glyph(<Type className="h-4 w-4" aria-hidden />)}
                   {cap(tr('Chữ', 'Text', '文字', '文字', '글자'))}
@@ -3743,10 +4030,10 @@ export function TeacherWhiteboardCanvas({
                 <div className="relative">
                   <button
                     type="button"
-                    className={iconBtn(figureMenu || figurePick != null)}
+                    className={iconBtn(figureMenu || figurePick != null || mapPickerOpen || youtubePickerOpen)}
                     aria-expanded={figureMenu}
                     aria-label={tr('Chèn', 'Insert', '插入', '挿入', '삽입')}
-                    title={tr('Chèn công thức, sơ đồ và ảnh', 'Insert a formula, diagram, or image', '插入公式、图或图片', '公式・図・画像を挿入', '공식, 도식, 이미지 넣기')}
+                    title={tr('Chèn công thức, sơ đồ, bản đồ, YouTube và ảnh', 'Insert a formula, diagram, map, YouTube, or image', '插入公式、图、地图、YouTube或图片', '公式・図・地図・YouTube・画像を挿入', '공식, 도식, 지도, YouTube, 이미지 넣기')}
                     onClick={() => {
                       setLineMenu(false)
                       setDimMenu(false)
@@ -3760,9 +4047,19 @@ export function TeacherWhiteboardCanvas({
                     {glyph(<Shapes className="h-4 w-4" aria-hidden />)}
                     {cap(tr('Chèn', 'Add', '插入', '挿入', '삽입'))}
                   </button>
-                  {figureMenu && !figurePick ? placeMenu(<FigureMenu sheet={visibleFrame.narrow} tr={tr} band={figureBand} scope={figureScope} onScope={setFigureScope} onInsertImage={() => {
+                  {figureMenu && !figurePick ? placeMenu(<FigureMenu sheet={visibleFrame.narrow} tr={tr} band={figureBand} scope={figureScope} onScope={setFigureScope} onClose={() => setFigureMenu(false)} onInsertImage={() => {
                     setFigureMenu(false)
                     imageFileRef.current?.click()
+                  }} onInsertMap={() => {
+                    setFigureMenu(false)
+                    setFigurePick(null)
+                    setYoutubePickerOpen(false)
+                    setMapPickerOpen(true)
+                  }} onInsertYoutube={() => {
+                    setFigureMenu(false)
+                    setFigurePick(null)
+                    setMapPickerOpen(false)
+                    setYoutubePickerOpen(true)
                   }} onPick={(id) => {
                     const item = figureItem(id)
                     if (!item) return
@@ -4068,6 +4365,30 @@ export function TeacherWhiteboardCanvas({
                 {selectedIds.length > 0 ? (
                   <button type="button" className={iconBtn(false)} title="Delete" aria-label={tr('Xóa hình', 'Delete', '删除', '削除', '삭제')} onClick={removeSelected}>{glyph(<X className="h-4 w-4" aria-hidden />)}{cap(tr('Bỏ', 'Del', '删除', '削除', '삭제'))}</button>
                 ) : null}
+              </div>
+              </div>
+              {dockEdge.left ? (
+                <button
+                  type="button"
+                  onClick={() => scrollDock(-180)}
+                  className="absolute left-1 top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-amber-300/80 bg-black text-amber-200 shadow-md max-md:h-9 max-md:w-9"
+                  title={tr('Còn nút phía trong, bấm để xem', 'More tools this way', '这边还有更多按钮', 'こちらにまだボタンがあります', '이쪽으로 더 많은 단추')}
+                  aria-label={tr('Xem thêm nút bên trái', 'Show tools to the left', '查看左侧更多按钮', '左のボタンを表示', '왼쪽 단추 더 보기')}
+                >
+                  <ChevronLeft className="h-4 w-4" aria-hidden />
+                </button>
+              ) : null}
+              {dockEdge.right ? (
+                <button
+                  type="button"
+                  onClick={() => scrollDock(180)}
+                  className="absolute right-1 top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 animate-pulse items-center justify-center rounded-full border border-amber-300/80 bg-black text-amber-200 shadow-md max-md:h-9 max-md:w-9"
+                  title={tr('Còn nút phía trong, bấm để xem', 'More tools this way', '这边还有更多按钮', 'こちらにまだボタンがあります', '이쪽으로 더 많은 단추')}
+                  aria-label={tr('Xem thêm nút bên phải', 'Show tools to the right', '查看右侧更多按钮', '右のボタンを表示', '오른쪽 단추 더 보기')}
+                >
+                  <ChevronRight className="h-4 w-4" aria-hidden />
+                </button>
+              ) : null}
               </div>
             </div>
           </>

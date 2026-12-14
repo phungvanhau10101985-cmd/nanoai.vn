@@ -5,7 +5,7 @@ import { markExamTeacher } from '@/lib/exam-teacher-mark'
 
 import React, { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { RotateCcw, Sparkles, Edit3, Plus, Save, FileText, FileEdit, History, Maximize2, MonitorPlay, X, ClipboardList, ClipboardCheck, Flag, Presentation, MoreVertical, Trash2, Eye, EyeOff, Keyboard, KeyboardOff, Pause, Play, Target, ChevronLeft, ChevronRight, ChevronDown, Tv, FolderOpen, Loader2, Check, Languages } from 'lucide-react'
+import { Sparkles, Edit3, Plus, FileText, Maximize2, MonitorPlay, X, ClipboardList, ClipboardCheck, Flag, Presentation, MoreVertical, Trash2, Eye, EyeOff, Keyboard, KeyboardOff, Pause, Play, Target, ChevronLeft, ChevronRight, ChevronDown, Tv, FolderOpen, Loader2, Check, Languages } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { splitContentWithEmbeds, parseQuizData, parseContentEmbeds, ContentEmbed, type EmbedType } from '../components/content-embed'
 import { parseContentToBlocks } from '../lib/curriculum-to-slides'
@@ -15,8 +15,6 @@ import { latexToReadable } from '../lib/latex-to-readable'
 import { buildSpatialGeoGebraUrl } from '../lib/geogebra-spatial'
 import { SlideProposalDialog } from '../components/slide-proposal-dialog'
 import { SlideProposalVote } from '../components/slide-proposal-vote'
-import { PersonalHistorySheet } from '../components/personal-history-sheet'
-import { SlideEditHistorySheet } from '../components/slide-edit-history-sheet'
 import { PresentationControlBar } from '../components/presentation-control-bar'
 import { ScrollableToolbarRail, ToolbarScrollCoachmark } from '../components/scrollable-toolbar-rail'
 import { TeacherPhoneSandTimerPicker } from '../components/teacher-phone-sand-timer-picker'
@@ -89,7 +87,7 @@ import {
 import { getStudentSlideWindowConfig, isPathMatchingStudentSlideKind, onlyOneDisplayConnected, openStudentSlidePopup, openStudentUrlPopup, placeStudentWindowOnDisplay, shareStudentWindowOnExternalDisplay, warmDisplayPermission, STUDENT_WINDOW_NAME_CURRICULUM, STUDENT_WINDOW_TO_TV, STUDENT_WINDOW_TO_TV_RESULT, studentSlideUrlWithSync, studentTvCommandIsLive } from '../lib/student-slide-window'
 import { TEACHER_SLIDE_WINDOW_TARGET_NAME } from '@/lib/tao-giao-trinh/teacher-slide-window'
 import { QuizPopupDialog } from '../components/quiz-popup-dialog'
-import { getCurriculumById, getSlideProposalsForCurriculum, readLessonAssistantImagesAction, resetPersonalToOriginal, saveSlidesToCurriculum, saveUserCustomizedSlides, saveWorksheetContent } from '../actions'
+import { getCurriculumById, getSlideProposalsForCurriculum, readLessonAssistantImagesAction, saveSlidesToCurriculum, saveUserCustomizedSlides, saveWorksheetContent } from '../actions'
 import { parseWorksheetIntoBlocks, replaceBlockInMarkdown } from '../lib/worksheet-parse-questions'
 import { resolveWorksheetEditBlockGlobalIndex } from '../lib/worksheet-slide-to-block-index'
 import { toEditableBlockContent } from '../lib/worksheet-editable-block-content'
@@ -1351,10 +1349,6 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
   const [editingTitleValue, setEditingTitleValue] = useState('')
   const [uiLocale, setUiLocale] = useState<UiLocale>('vi')
   const uiLocaleRef = useRef<UiLocale>('vi')
-  const [resetLoading, setResetLoading] = useState(false)
-  const [saveAsPersonalLoading, setSaveAsPersonalLoading] = useState(false)
-  const [personalHistoryOpen, setPersonalHistoryOpen] = useState(false)
-  const [sharedHistoryOpen, setSharedHistoryOpen] = useState(false)
   const [worksheetLoading, setWorksheetLoading] = useState(false)
   /** Markdown phiếu (khớp API / lưu DB) — dùng map slide → block và popup sửa câu */
   const [worksheetMarkdownSource, setWorksheetMarkdownSource] = useState('')
@@ -2053,12 +2047,17 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
   )
   useEffect(() => {
     setInfographicSourceView((prev) => {
-      if (prev === 'visual') return prev
+      if (prev === 'visual') {
+        if (String(slides[chainImageSlideIndex]?.assistantImage?.imageUrl ?? '').trim()) return 'slide'
+        if (hasLessonInfographic) return 'lesson'
+        if (hasCurriculumInfographic) return 'curriculum'
+        return 'slide'
+      }
       if (prev === 'lesson' && !hasLessonInfographic && hasCurriculumInfographic) return 'curriculum'
       if (prev === 'curriculum' && !hasCurriculumInfographic && hasLessonInfographic) return 'lesson'
       return prev
     })
-  }, [hasLessonInfographic, hasCurriculumInfographic])
+  }, [hasLessonInfographic, hasCurriculumInfographic, slides, chainImageSlideIndex])
   const infographicDrawingRef = useRef<{
     target: 'pane' | 'fullscreen'
     strokeId: string
@@ -6772,71 +6771,6 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     }
   }, [toast, tr])
 
-  const updateCurrentSlideVisualInput = useCallback((key: 'visualInput1' | 'visualInput2' | 'visualInput3' | 'visualInput4', value: string) => {
-    visualManualEditedRef.current[currentIndex] = true
-    visualAutoFillInitializedRef.current[currentIndex] = true
-    if (key !== 'visualInput4' && String(value ?? '').trim().length === 0) {
-      const current = visualAutoFillBlockedRef.current[currentIndex] ?? {}
-      visualAutoFillBlockedRef.current[currentIndex] = { ...current, [key]: true }
-    }
-    setVisualInputsDirty(true)
-    setSlides((prev) => {
-      const next = prev.map((s, i) => (i === currentIndex ? { ...s, [key]: value } : s))
-      slidesRef.current = next
-      sendCurriculumDataToStudent(next, currentIndex)
-      return next
-    })
-    // Đang gõ thì không lưu ngay; nếu có lần lưu chờ trước đó thì hủy.
-    if (visualInputPersistTimeoutRef.current != null) {
-      window.clearTimeout(visualInputPersistTimeoutRef.current)
-      visualInputPersistTimeoutRef.current = null
-    }
-  }, [currentIndex, sendCurriculumDataToStudent])
-
-  const handlePasteImageToVisualInput = useCallback(
-    (key: 'visualInput1' | 'visualInput2' | 'visualInput3' | 'visualInput4', e: React.ClipboardEvent<HTMLInputElement>) => {
-      const items = Array.from(e.clipboardData?.items ?? [])
-      const imageItem = items.find((it) => it.kind === 'file' && it.type.startsWith('image/'))
-      if (!imageItem) return
-      const file = imageItem.getAsFile()
-      if (!file) return
-      e.preventDefault()
-      if (file.size > 5 * 1024 * 1024) {
-        toast({
-          title: tr('Ảnh quá lớn', 'Image too large', '图片过大', '画像が大きすぎます', '이미지가 너무 큽니다'),
-          description: tr('Vui lòng dán ảnh dưới 5MB.', 'Please paste an image under 5MB.', '请粘贴小于 5MB 的图片。', '5MB 未満の画像を貼り付けてください。', '5MB 미만 이미지를 붙여넣어 주세요.'),
-          variant: 'destructive',
-        })
-        return
-      }
-      const reader = new FileReader()
-      reader.onload = () => {
-        const dataUrl = String(reader.result ?? '')
-        if (!dataUrl.startsWith('data:image/')) return
-        updateCurrentSlideVisualInput(key, dataUrl)
-        toast({
-          title: tr('Đã dán ảnh vào ô Visual', 'Image pasted to Visual field', '已粘贴图片到可视化字段', 'Visual欄に画像を貼り付けました', 'Visual 칸에 이미지 붙여넣기 완료'),
-          duration: 1500,
-        })
-      }
-      reader.readAsDataURL(file)
-    },
-    [toast, tr, updateCurrentSlideVisualInput]
-  )
-
-  const persistCurrentVisualInputs = useCallback(() => {
-    if (!curriculumId) return
-    if (visualInputPersistTimeoutRef.current != null) {
-      window.clearTimeout(visualInputPersistTimeoutRef.current)
-    }
-    // Rời ô xong chờ một chút rồi mới lưu để tránh nháy khi đang thao tác liên tiếp.
-    visualInputPersistTimeoutRef.current = window.setTimeout(() => {
-      visualInputPersistTimeoutRef.current = null
-      setVisualInputsDirty(false)
-      void persistSlidesRef.current(slidesRef.current)
-    }, 1800)
-  }, [curriculumId])
-
   const sendNotesToParent = useCallback((value: string) => {
     if (window.opener) window.opener.postMessage({ type: 'update-notes', slideIndex: currentIndex, teacherNotes: value }, window.location.origin)
   }, [currentIndex])
@@ -7947,73 +7881,6 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
   const sendUpdateSlideTitle = useCallback((slideIndex: number, title: string) => {
     if (window.opener) window.opener.postMessage({ type: 'update-slide-title', slideIndex, title }, window.location.origin)
   }, [])
-
-  const sendPersonalViewSubMode = useCallback((value: 'current' | 'original') => {
-    if (window.opener) window.opener.postMessage({ type: 'set-personal-view-submode', value }, window.location.origin)
-    setPersonalViewSubMode(value)
-  }, [])
-
-  const sendSaveNow = useCallback(() => {
-    if (window.opener) {
-      window.opener.postMessage({ type: 'save-slides-now' }, window.location.origin)
-    } else if (curriculumId && slides.length > 0) {
-      void persistSlidesRef.current(slides)
-    }
-  }, [curriculumId, slides])
-
-  const sendRefreshPersonalAfterReset = useCallback(() => {
-    if (window.opener) window.opener.postMessage({ type: 'refresh-personal-after-reset' }, window.location.origin)
-  }, [])
-
-  const handleResetToOriginal = useCallback(async () => {
-    if (!curriculumId) return
-    setResetLoading(true)
-    try {
-      const res = await resetPersonalToOriginal(curriculumId)
-      if (res?.success) {
-        sendRefreshPersonalAfterReset()
-        setPersonalViewSubMode('current')
-        sendPersonalViewSubMode('current')
-        setSlides((prev) => prev)
-      } else {
-        alert(res?.error ?? tr('Reset thất bại', 'Reset failed', '重置失败', 'リセット失敗', '리셋 실패'))
-      }
-    } finally {
-      setResetLoading(false)
-    }
-  }, [curriculumId, sendRefreshPersonalAfterReset, sendPersonalViewSubMode, tr])
-
-  const handleSaveAsPersonal = useCallback(async () => {
-    if (!curriculumId || slides.length === 0) return
-    setSaveAsPersonalLoading(true)
-    try {
-      const payload = slides.map((s) => ({
-        title: s.title ?? '',
-        blocks: (s.blocks ?? []).map((b) => ({ header: b?.header ?? '', content: b?.content ?? '' })),
-        teacherNotes: s.teacherNotes ?? '',
-        imageUrl: s.imageUrl,
-        visualEmbed: s.visualEmbed,
-        visualLayout: s.visualLayout,
-        visualCells: s.visualCells,
-        assistantImage: s.assistantImage?.imageUrl ? s.assistantImage : undefined,
-      }))
-      const r = await saveUserCustomizedSlides({
-        curriculumId,
-        slides: payload,
-        curriculumInfographic: curriculumInfographicRef.current,
-        lessonNo: activeLessonNo ?? undefined,
-        lessonMode: slideMode === 'original' ? 'original' : 'personal',
-      })
-      if (r?.error) {
-        toast({ title: tr('Lỗi lưu', 'Save error', '保存错误', '保存エラー', '저장 오류'), description: r.error, variant: 'destructive' })
-      } else {
-        toast({ title: tr('Đã lưu làm bản dùng riêng', 'Saved as personal version', '已保存为个人版', '個人版として保存しました', '개인 버전으로 저장됨'), duration: 1500 })
-        sendRefreshPersonalAfterReset()
-      }
-    } finally {
-      setSaveAsPersonalLoading(false)
-    }
-  }, [curriculumId, slides, toast, tr, sendRefreshPersonalAfterReset, activeLessonNo, slideMode])
 
   useEffect(() => {
     setEditingBlock(null)
@@ -10515,8 +10382,8 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
           fadeFromClass="from-slate-900"
           scrollerClassName={cn('px-3 md:px-5', narrowTeacherLayout ? 'py-1.5' : 'py-2')}
         >
-        <div className={cn('flex items-center gap-2 md:gap-3 w-max min-w-full', narrowTeacherLayout ? 'flex-nowrap justify-start' : 'flex-nowrap justify-end')}>
-          <div className={cn('flex items-center gap-2 md:gap-3 shrink-0 min-w-max', narrowTeacherLayout ? 'flex-nowrap' : 'flex-wrap md:flex-nowrap landscape:flex-nowrap')}>
+        <div className={cn('flex items-center w-max min-w-full', narrowTeacherLayout ? 'gap-1.5 flex-nowrap justify-start' : 'gap-2 md:gap-3 flex-nowrap justify-end')}>
+          <div className={cn('flex items-center shrink-0 min-w-max', narrowTeacherLayout ? 'gap-1.5 flex-nowrap' : 'gap-2 md:gap-3 flex-wrap md:flex-nowrap landscape:flex-nowrap')}>
             {!worksheetId && slides.length > 0 && !isEnglishCurriculumSubject(lessonSubjectId) ? (() => {
               const bilingualSwitchOn = bilingualMode || hasNativeBilingual
               return (
@@ -10533,120 +10400,130 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                       : tr('Gạt bật Song ngữ Việt Anh (tự động dùng kho chung + nghe Anh-Anh & tra từ)', 'Turn on Bilingual Vietnamese–English (shared cache + British English audio & lookup)', '开启越英双语（共享库+英式朗读与查词）', 'バイリンガルをオン（共有キャッシュ＋英式音声・辞書）', '이중 언어 켜기(공유 캐시 + 영국식 발음/사전)')
                   }
                   className={cn(
-                    'inline-flex shrink-0 items-center gap-2 rounded-lg border font-semibold whitespace-nowrap transition-colors disabled:opacity-60',
-                    narrowTeacherLayout ? 'h-7 px-2 text-[11px]' : 'h-8 px-2.5 text-xs',
+                    'inline-flex shrink-0 items-center rounded-lg border font-semibold whitespace-nowrap transition-colors disabled:opacity-60',
+                    narrowTeacherLayout ? 'h-7 gap-1 px-1.5 text-[11px]' : 'h-8 gap-2 px-2.5 text-xs',
                     bilingualSwitchOn
                       ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30'
-                      : 'border-slate-500/70 bg-slate-800/70 text-slate-200 hover:bg-slate-700/80'
+                      : 'border-slate-500/70 bg-slate-800/70 text-slate-300 hover:bg-slate-700/80'
                   )}
                 >
                   {bilingualLoading ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                    <Loader2 className={cn('animate-spin shrink-0', narrowTeacherLayout ? 'h-3 w-3' : 'h-3.5 w-3.5')} />
                   ) : (
-                    <Languages className="h-3.5 w-3.5 shrink-0" />
+                    <Languages className={cn('shrink-0', narrowTeacherLayout ? 'h-3 w-3' : 'h-3.5 w-3.5')} />
                   )}
                   <span>
-                    {bilingualLoading
-                      ? tr('Đang bật Song ngữ...', 'Enabling bilingual...', '开启双语中...', 'バイリンガル切替中...', '이중 언어 전환 중...')
-                      : tr('Song ngữ Việt Anh', 'Bilingual VI–EN', '越英双语', 'バイリンガル', '이중 언어')}
+                    {narrowTeacherLayout
+                      ? bilingualLoading
+                        ? '...'
+                        : 'VI·EN'
+                      : bilingualLoading
+                        ? tr('Đang bật Song ngữ...', 'Enabling bilingual...', '开启双语中...', 'バイリンガル切替中...', '이중 언어 전환 중...')
+                        : tr('Song ngữ Việt Anh', 'Bilingual VI–EN', '越英双语', 'バイリンガル', '이중 언어')}
                   </span>
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      'relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors',
-                      bilingualSwitchOn ? 'bg-emerald-400' : 'bg-slate-600'
-                    )}
-                  >
+                  {narrowTeacherLayout ? (
                     <span
+                      aria-hidden="true"
                       className={cn(
-                        'inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform',
-                        bilingualSwitchOn ? 'translate-x-3.5' : 'translate-x-0.5'
+                        'h-1.5 w-1.5 shrink-0 rounded-full',
+                        bilingualSwitchOn ? 'bg-emerald-400' : 'bg-slate-500'
                       )}
                     />
-                  </span>
+                  ) : (
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors',
+                        bilingualSwitchOn ? 'bg-emerald-400' : 'bg-slate-600'
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform',
+                          bilingualSwitchOn ? 'translate-x-3.5' : 'translate-x-0.5'
+                        )}
+                      />
+                    </span>
+                  )}
                 </button>
               )
             })() : null}
             {narrowTeacherLayout && !worksheetId ? (
-              <div ref={phoneImageActionsRef} className="flex shrink-0 items-center overflow-hidden rounded-lg border border-slate-500/70 bg-slate-800/50">
-                <button
-                  type="button"
-                  onClick={() => handleSwitchInfographicSource('visual')}
-                  className={cn('h-7 px-2 text-[11px] font-medium', leftPanelMode !== 'whiteboard' && infographicSourceView === 'visual' ? 'bg-violet-500/30 text-violet-100' : 'text-slate-200')}
-                >
-                  {tr('Xem visual', 'Visual', '可视化', 'ビジュアル', '비주얼')}
-                </button>
-                <button
-                  type="button"
-                  data-teacher-chrome
-                  onClick={() => {
-                    if (leftPanelMode === 'whiteboard') {
-                      handleSwitchInfographicSource('slide')
-                      return
-                    }
-                    const showingSlideImage = infographicSourceView === 'slide'
-                    if (showingSlideImage && slides[currentIndex]?.assistantImage?.imageUrl) {
-                      openTeacherWhiteboard()
-                      return
-                    }
-                    handleSlideAssistantClick()
-                  }}
-                  disabled={slideAssistantGenerating || !curriculumId}
-                  className={cn(
-                    'h-7 border-l border-slate-600/70 px-2 text-[11px] font-medium',
-                    leftPanelMode !== 'whiteboard' && infographicSourceView === 'slide' && slides[currentIndex]?.assistantImage?.imageUrl
-                      ? 'bg-sky-500/30 text-sky-100'
-                      : 'bg-emerald-500/30 text-emerald-100',
-                    (slideAssistantGenerating || !curriculumId) && 'cursor-not-allowed opacity-50'
-                  )}
-                >
-                  {slideAssistantGenerating
-                    ? tr('Đang tạo...', 'Creating...', '生成中...', '作成中...', '생성 중...')
-                    : leftPanelMode !== 'whiteboard' && infographicSourceView === 'slide' && slides[currentIndex]?.assistantImage?.imageUrl
-                      ? tr('Bảng trắng', 'Whiteboard', '白板', 'ホワイトボード', '화이트보드')
-                      : tr('Slide', 'Slide', '幻灯片', 'スライド', '슬라이드')}
-                </button>
+              <div ref={phoneImageActionsRef} className="flex shrink-0 items-center overflow-hidden rounded-lg border border-slate-500/70 bg-slate-800/60">
+                {(() => {
+                  const onSlideImage = leftPanelMode !== 'whiteboard' && infographicSourceView === 'slide'
+                  const showWhiteboardLabel = onSlideImage && !slideAssistantGenerating
+                  return (
+                    <button
+                      type="button"
+                      data-teacher-chrome
+                      onClick={() => {
+                        if (showWhiteboardLabel) {
+                          openTeacherWhiteboard()
+                          return
+                        }
+                        const hasSlideImg = Boolean(slides[currentIndex]?.assistantImage?.imageUrl)
+                        handleSwitchInfographicSource('slide')
+                        if (!hasSlideImg && curriculumId) {
+                          handleSlideAssistantClick()
+                        }
+                      }}
+                      disabled={slideAssistantGenerating && !showWhiteboardLabel}
+                      className={cn(
+                        'h-7 px-2.5 text-[11px] font-semibold transition-colors',
+                        showWhiteboardLabel
+                          ? 'bg-sky-500/30 text-sky-100 active:bg-sky-500/40'
+                          : 'bg-emerald-500/30 text-emerald-100 active:bg-emerald-500/40',
+                        slideAssistantGenerating && !showWhiteboardLabel && 'cursor-not-allowed opacity-50'
+                      )}
+                    >
+                      {slideAssistantGenerating
+                        ? tr('Đang tạo...', 'Creating...', '生成中...', '作成中...', '생성 중...')
+                        : showWhiteboardLabel
+                          ? tr('Bảng trắng', 'Whiteboard', '白板', 'ホワイトボード', '화이트보드')
+                          : tr('Slide', 'Slide', '幻灯片', 'スライド', '슬라이드')}
+                    </button>
+                  )
+                })()}
                 {(() => {
                   const lessonNo = activeLessonNo && activeLessonNo > 0 ? activeLessonNo : 1
                   const lessonLabel = tr(`Ảnh tiết ${lessonNo}`, `Lesson ${lessonNo}`, `课时${lessonNo}`, `授業${lessonNo}`, `${lessonNo}차시`)
                   const curriculumLabel = tr('Ảnh cả bài', 'Whole lesson', '整课图', '全体', '전체')
                   if (!hasLessonInfographic && !hasCurriculumInfographic) return null
                   const both = hasLessonInfographic && hasCurriculumInfographic
-                  const showingLesson = infographicSourceView === 'lesson'
-                  const showingCurriculum = infographicSourceView === 'curriculum'
+                  const showingLesson = leftPanelMode !== 'whiteboard' && infographicSourceView === 'lesson'
+                  const showingCurriculum = leftPanelMode !== 'whiteboard' && infographicSourceView === 'curriculum'
                   let label = curriculumLabel
                   let target: 'lesson' | 'curriculum' = 'curriculum'
-                  let active = showingCurriculum && leftPanelMode !== 'whiteboard'
+                  let active = false
                   if (both) {
-                    if (showingCurriculum) {
-                      label = lessonLabel
-                      target = 'lesson'
-                      active = false
-                    } else if (showingLesson) {
+                    if (showingLesson) {
+                      // Đang mở Ảnh tiết X → nút hiện "Ảnh cả bài" để bấm chuyển sang cả bài
                       label = curriculumLabel
                       target = 'curriculum'
-                      active = false
                     } else {
+                      // Đang mở Ảnh cả bài (hoặc Slide / Bảng trắng) → nút hiện "Ảnh tiết X" theo đúng tiết hiện tại
                       label = lessonLabel
                       target = 'lesson'
-                      active = false
                     }
                   } else if (hasLessonInfographic) {
                     label = lessonLabel
                     target = 'lesson'
-                    active = showingLesson && leftPanelMode !== 'whiteboard'
+                    active = showingLesson
                   } else {
                     label = curriculumLabel
                     target = 'curriculum'
-                    active = showingCurriculum && leftPanelMode !== 'whiteboard'
+                    active = showingCurriculum
                   }
                   return (
                     <button
                       type="button"
                       onClick={() => handleSwitchInfographicSource(target)}
                       className={cn(
-                        'h-7 border-l border-slate-600/70 px-2 text-[11px] font-medium',
-                        active ? 'bg-amber-500/30 text-amber-100' : 'text-slate-200'
+                        'h-7 border-l border-slate-600/70 px-2.5 text-[11px] font-medium transition-colors',
+                        active
+                          ? 'bg-amber-500/30 text-amber-100'
+                          : 'text-slate-100 active:bg-slate-700/60'
                       )}
                     >
                       {label}
@@ -10669,13 +10546,10 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                 onStartMinutes={(minutes) => sendToStudentView({ type: 'sand-timer-start', seconds: minutes * 60 })}
               />
             ) : null}
-            <h1 className="text-sm md:text-base font-semibold text-amber-400/95 tracking-tight">
-              {worksheetId ? tr('Phiếu bài tập + Ghi chú', 'Worksheet + Notes', '练习+备注', 'ワークシート+メモ', '워크시트+메모') : tr('Giáo trình + Ghi chú', 'Curriculum + Notes', '课程+备注', 'カリキュラム+メモ', '교육과정+메모')}
-            </h1>
-            {(slideMode || slideMode === null) && slides.length > 0 && (
-              <span className={['text-xs font-medium px-2.5 py-1 rounded-md', slideMode === 'personal' ? 'bg-violet-500/25 text-violet-200 border border-violet-400/40' : 'bg-amber-500/25 text-amber-200 border border-amber-400/40'].join(' ')}>
-                {slideMode === 'personal' ? tr('Bản riêng', 'Personal', '个人版', '個人版', '개인') : tr('Bản chung', 'Shared', '共享版', '共有版', '공유')}
-              </span>
+            {narrowTeacherLayout ? null : (
+              <h1 className="text-sm md:text-base font-semibold text-amber-400/95 tracking-tight">
+                {worksheetId ? tr('Phiếu bài tập + Ghi chú', 'Worksheet + Notes', '练习+备注', 'ワークシート+メモ', '워크시트+메모') : tr('Giáo trình + Ghi chú', 'Curriculum + Notes', '课程+备注', 'カリキュラム+メモ', '교육과정+메모')}
+              </h1>
             )}
             {!curriculumId && !worksheetId && slides.length > 0 && (
               <span className="text-xs px-2 py-0.5 rounded bg-slate-600/40 text-amber-200/90" title={tr('Lưu giáo trình vào kho để sửa và đề xuất', 'Save curriculum to edit and propose', '保存课程以编辑和建议', '保存して編集・提案', '저장 후 편집·제안')}>
@@ -10686,52 +10560,6 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
               <span className="text-xs px-2 py-0.5 rounded bg-slate-600/40 text-amber-200/90" title={tr('Phiếu bài tập', 'Worksheet', '练习', 'ワークシート', '워크시트')}>
                 {tr('Phiếu bài tập', 'Worksheet', '练习', 'ワークシート', '워크시트')}
               </span>
-            )}
-            {slideMode === 'personal' && (
-              <div className="flex items-center gap-2">
-                {hasOriginalSlides && (
-                  <div className="flex rounded-lg border border-slate-600/60 overflow-hidden bg-slate-800/40">
-                    <button type="button" onClick={() => sendPersonalViewSubMode('current')} className={['px-2.5 py-1.5 text-xs font-medium transition-colors flex items-center gap-1', personalViewSubMode === 'current' ? 'bg-violet-500/30 text-violet-200 border-r border-slate-600/60' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700/50'].join(' ')} title={tr('Bản bạn đang chỉnh sửa', 'Your edited version', '您编辑的版本', '編集中の版', '편집 중인 버전')}>
-                      <FileEdit className="h-3.5 w-3.5" />
-                      {tr('Bản hiện tại', 'Current', '当前', '現在', '현재')}
-                    </button>
-                    <button type="button" onClick={() => sendPersonalViewSubMode('original')} className={['px-2.5 py-1.5 text-xs font-medium transition-colors flex items-center gap-1', personalViewSubMode === 'original' ? 'bg-slate-600/50 text-slate-200' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700/50'].join(' ')} title={tr('Bản gốc AI tạo', 'Original AI version', 'AI原始版本', 'AIオリジナル', 'AI 원본')}>
-                      <FileText className="h-3.5 w-3.5" />
-                      {tr('Bản gốc', 'Original', '原版', 'オリジナル', '원본')}
-                    </button>
-                  </div>
-                )}
-                {curriculumId && personalViewSubMode === 'current' && (
-                  <button type="button" onClick={sendSaveNow} className="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-emerald-500/25 text-emerald-200 border border-emerald-400/40 hover:bg-emerald-500/35 flex items-center gap-1.5 transition-colors" title={tr('Lưu bản riêng', 'Save personal version', '保存个人版本', '個人版を保存', '개인 버전 저장')}>
-                    <Save className="h-3.5 w-3.5" />
-                    {tr('Lưu', 'Save', '保存', '保存', '저장')}
-                  </button>
-                )}
-                {curriculumId && personalViewSubMode === 'original' && (
-                  <button type="button" onClick={() => void handleResetToOriginal()} disabled={resetLoading} className="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-amber-500/25 text-amber-200 border border-amber-400/40 hover:bg-amber-500/35 flex items-center gap-1.5 transition-colors disabled:opacity-50" title={tr('Reset bản riêng về bản gốc', 'Reset personal to original', '将个人版重置为原版', '原版にリセット', '원본으로 리셋')}>
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    {resetLoading ? tr('Đang reset...', 'Resetting...', '重置中...', 'リセット中...', '리셋 중...') : tr('Reset về bản gốc', 'Reset to original', '重置为原版', '原版にリセット', '원본으로 리셋')}
-                  </button>
-                )}
-                {curriculumId && slideMode === 'personal' && (
-                  <button type="button" onClick={() => setPersonalHistoryOpen(true)} className="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-slate-600/40 text-slate-200 border border-slate-500/50 hover:bg-slate-600/60 flex items-center gap-1.5 transition-colors" title={tr('Lịch sử bản riêng', 'Personal history', '个人历史', '個人履歴', '개인 기록')}>
-                    <History className="h-3.5 w-3.5" />
-                    {tr('Lịch sử', 'History', '历史', '履歴', '기록')}
-                  </button>
-                )}
-              </div>
-            )}
-            {slideMode === 'shared' && curriculumId && (
-              <div className="flex items-center gap-2">
-                <button type="button" onClick={() => void handleSaveAsPersonal()} disabled={saveAsPersonalLoading} className="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-violet-500/25 text-violet-200 border border-violet-400/40 hover:bg-violet-500/35 flex items-center gap-1.5 transition-colors disabled:opacity-50" title={tr('Lưu bản chung làm bản dùng riêng', 'Save shared as personal version', '将共享版保存为个人版', '共有版を個人版として保存', '공유 버전을 개인 버전으로 저장')}>
-                  <Save className="h-3.5 w-3.5" />
-                  {saveAsPersonalLoading ? tr('Đang lưu...', 'Saving...', '保存中...', '保存中...', '저장 중...') : tr('Lưu làm bản dùng riêng', 'Save as personal', '保存为个人版', '個人版として保存', '개인 버전으로 저장')}
-                </button>
-                <button type="button" onClick={() => setSharedHistoryOpen(true)} className="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-slate-600/40 text-slate-200 border border-slate-500/50 hover:bg-slate-600/60 flex items-center gap-1.5 transition-colors" title={tr('Lịch sử chỉnh sửa bản chung', 'Shared version edit history', '共享版本编辑历史', '共有版の編集履歴', '공유 버전 편집 기록')}>
-                  <History className="h-3.5 w-3.5" />
-                  {tr('Lịch sử', 'History', '历史', '履歴', '기록')}
-                </button>
-              </div>
             )}
             {topic && !narrowTeacherLayout ? <span className="text-slate-400 text-sm truncate max-w-[min(100vw-6rem,240px)] md:max-w-[180px]" title={topic}>{topic}</span> : null}
           </div>
@@ -10796,7 +10624,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
               narrowTeacherLayout
                 ? cn(
                     'w-full border-b border-r-0',
-                    leftPanelMode === 'whiteboard' ? 'min-h-0 basis-0 flex-[1.25]' : 'h-auto shrink-0',
+                    leftPanelMode === 'whiteboard' ? 'min-h-0 basis-0 flex-[1.55]' : 'h-auto shrink-0',
                     fullSlide && 'hidden',
                   )
                 : 'shrink-0 border-r',
@@ -11076,23 +10904,10 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                           <div className="flex shrink-0 overflow-hidden rounded-md border border-slate-500/70 bg-slate-800/50">
                             <button
                               type="button"
-                                onClick={() => handleSwitchInfographicSource('visual')}
-                                className={cn(
-                                'h-7 px-2.5 text-[11px] font-medium transition-colors',
-                                infographicSourceView === 'visual'
-                                  ? 'bg-violet-500/30 text-violet-200'
-                                  : 'text-slate-300 hover:bg-slate-700/50'
-                              )}
-                              title={tr('Hiển thị visual của slide', 'Show slide visual', '显示幻灯片可视化', 'スライドのビジュアルを表示', '슬라이드 비주얼 표시')}
-                            >
-                              {tr('Xem visual', 'View visual', '看可视化', 'ビジュアル表示', '비주얼 보기')}
-                            </button>
-                            <button
-                              type="button"
                               onClick={handleSlideAssistantClick}
                               disabled={slideAssistantGenerating || !curriculumId}
                               className={cn(
-                                'h-7 border-l border-slate-600/70 px-2.5 text-[11px] font-medium transition-colors',
+                                'h-7 px-2.5 text-[11px] font-medium transition-colors',
                                 infographicSourceView === 'slide'
                                   ? 'bg-emerald-500/30 text-emerald-100'
                                   : 'text-slate-300 hover:bg-slate-700/50',
@@ -11728,11 +11543,6 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                   const mirrorChain = !worksheetId && studentCurriculumRemoteMode === 'markdown-all'
                   return (
                     <div className="w-full flex flex-col gap-2 items-stretch text-left">
-                      {slideMode === 'personal' && personalViewSubMode === 'current' && !curriculumId && (
-                        <div data-teacher-chrome className="rounded-lg bg-violet-500/15 border border-violet-400/30 px-4 py-2 text-sm text-violet-200">
-                          {tr('Lưu giáo trình vào kho để sửa bản riêng.', 'Save curriculum to library to edit personal version.', '保存课程到库以编辑个人版。', 'カリキュラムを保存して個人版を編集。', '교육과정 저장 후 개인 버전 편집.')}
-                        </div>
-                      )}
                       <div data-teacher-chrome className="flex flex-col gap-2">
                         {editingTitle === currentIndex ? (
                           <div className="flex flex-wrap items-center gap-2">
@@ -12340,53 +12150,6 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                         )}
                         </div>
                         </div>
-                        {(curriculumId || worksheetId) && leftPanelMode === 'visual' && (
-                          <div data-teacher-chrome className="mt-2 rounded-lg border border-cyan-400/30 bg-cyan-500/10 p-2.5 space-y-2">
-                            <div className="text-[11px] text-cyan-200/90">
-                              {tr(
-                                'Dữ liệu Visual theo slide (4 ô): dán công thức 2D (y=x^2 hoặc y=f(x), y=g(x) nhiều đồ thị) hoặc hình 3D (z=x^2+y^2, x^2+y^2+z^2=1, điểm (1,2,3), link geogebra.org/3d và geogebra.org/calculator), link YouTube/Desmos/PhET/Maps, link ảnh/audio, markdown ảnh ![](url), marker [geogebra:], [youtube:], [image:]... hoặc dán trực tiếp ảnh chụp màn hình bằng Ctrl+V.',
-                                'Per-slide visual data (4 fields): paste a 2D formula (y=x^2 or y=f(x), y=g(x) for multiple graphs) or a 3D figure (z=x^2+y^2, x^2+y^2+z^2=1, point (1,2,3), geogebra.org/3d and geogebra.org/calculator links), YouTube/Desmos/PhET/Maps links, image/audio links, markdown image ![](url), markers like [geogebra:], [youtube:], [image:]... or paste screenshots directly with Ctrl+V.',
-                                '每张幻灯片可视化数据（4项）：可粘贴二维公式 (y=x^2) 或三维图形 (z=x^2+y^2、x^2+y^2+z^2=1、点 (1,2,3)、geogebra.org/3d 与 geogebra.org/calculator 链接)、YouTube/Desmos/PhET/Maps 链接、图片/音频链接、Markdown 图片 ![](url)、[geogebra:]、[youtube:]、[image:] 等标记，或使用 Ctrl+V 直接粘贴截图。',
-                                'スライド別Visualデータ（4項目）：2Dの式 (y=x^2) または3D図 (z=x^2+y^2、x^2+y^2+z^2=1、点 (1,2,3)、geogebra.org/3d と geogebra.org/calculator のURL)、YouTube/Desmos/PhET/Maps のURL、画像/音声URL、Markdown画像 ![](url)、[geogebra:] [youtube:] [image:] などのマーカーに加え、Ctrl+V でスクリーンショットを直接貼り付けできます。',
-                                '슬라이드별 비주얼 데이터(4칸): 2D 수식(y=x^2) 또는 3D 도형(z=x^2+y^2, x^2+y^2+z^2=1, 점 (1,2,3), geogebra.org/3d 및 geogebra.org/calculator 링크), YouTube/Desmos/PhET/Maps 링크, 이미지/오디오 링크, 마크다운 이미지 ![](url), [geogebra:] [youtube:] [image:] 마커 또는 Ctrl+V로 스크린샷을 직접 붙여넣을 수 있습니다.'
-                              )}
-                            </div>
-                            <div className="grid grid-cols-2 gap-2">
-                              <input
-                                value={s?.visualInput1 ?? ''}
-                                onChange={(e) => updateCurrentSlideVisualInput('visualInput1', e.target.value)}
-                                onPaste={(e) => handlePasteImageToVisualInput('visualInput1', e)}
-                                onBlur={persistCurrentVisualInputs}
-                                placeholder={tr('Ô 1: link/dữ liệu cần chèn', 'Field 1: embed link/data', '字段1：要插入的链接/数据', '項目1: 埋め込みリンク/データ', '칸1: 삽입할 링크/데이터')}
-                                className="w-full rounded-md bg-slate-700/70 px-2.5 py-2 text-xs text-slate-100 border border-slate-600 focus:border-cyan-400/60"
-                              />
-                              <input
-                                value={s?.visualInput2 ?? ''}
-                                onChange={(e) => updateCurrentSlideVisualInput('visualInput2', e.target.value)}
-                                onPaste={(e) => handlePasteImageToVisualInput('visualInput2', e)}
-                                onBlur={persistCurrentVisualInputs}
-                                placeholder={tr('Ô 2: link/dữ liệu cần chèn', 'Field 2: embed link/data', '字段2：要插入的链接/数据', '項目2: 埋め込みリンク/データ', '칸2: 삽입할 링크/데이터')}
-                                className="w-full rounded-md bg-slate-700/70 px-2.5 py-2 text-xs text-slate-100 border border-slate-600 focus:border-cyan-400/60"
-                              />
-                              <input
-                                value={s?.visualInput3 ?? ''}
-                                onChange={(e) => updateCurrentSlideVisualInput('visualInput3', e.target.value)}
-                                onPaste={(e) => handlePasteImageToVisualInput('visualInput3', e)}
-                                onBlur={persistCurrentVisualInputs}
-                                placeholder={tr('Ô 3: link/dữ liệu cần chèn', 'Field 3: embed link/data', '字段3：要插入的链接/数据', '項目3: 埋め込みリンク/データ', '칸3: 삽입할 링크/데이터')}
-                                className="w-full rounded-md bg-slate-700/70 px-2.5 py-2 text-xs text-slate-100 border border-slate-600 focus:border-cyan-400/60"
-                              />
-                              <input
-                                value={s?.visualInput4 ?? ''}
-                                onChange={(e) => updateCurrentSlideVisualInput('visualInput4', e.target.value)}
-                                onPaste={(e) => handlePasteImageToVisualInput('visualInput4', e)}
-                                onBlur={persistCurrentVisualInputs}
-                                placeholder={tr('Ô 4: link/dữ liệu cần chèn', 'Field 4: embed link/data', '字段4：要插入的链接/数据', '項目4: 埋め込みリンク/データ', '칸4: 삽입할 링크/데이터')}
-                                className="w-full rounded-md bg-slate-700/70 px-2.5 py-2 text-xs text-slate-100 border border-slate-600 focus:border-cyan-400/60"
-                              />
-                            </div>
-                          </div>
-                        )}
                       <div data-teacher-chrome className="w-full rounded-lg bg-slate-800/50 p-3 border border-slate-600/60 shrink-0">
                         <label className="block text-amber-300/95 font-medium mb-1.5 text-sm">{tr('Ghi chú', 'Notes', '备注', 'メモ', '메모')}</label>
                         <textarea value={notesValue} onChange={(e) => { setNotesValue(e.target.value); setNotesDirty(true) }} onBlur={handleBlur} placeholder={tr('Gợi ý câu hỏi, ví dụ...', 'Question hints, examples...', '问题提示、示例...', '質問のヒント、例...', '질문 힌트, 예시...')} className="w-full rounded-lg bg-slate-700/60 p-3 min-h-[64px] max-h-[120px] text-slate-200 placeholder-slate-500 border border-slate-600 focus:border-amber-500/50 focus:ring-1 focus:ring-amber-500/20 text-sm resize-y transition-colors" />
@@ -12470,19 +12233,6 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
           }}
         />
       )}
-      <PersonalHistorySheet
-        open={personalHistoryOpen}
-        onOpenChange={setPersonalHistoryOpen}
-        curriculumId={curriculumId}
-        tr={tr}
-        onRestored={sendRefreshPersonalAfterReset}
-      />
-      <SlideEditHistorySheet
-        open={sharedHistoryOpen}
-        onOpenChange={setSharedHistoryOpen}
-        curriculumId={curriculumId}
-        tr={tr}
-      />
       {visualFullscreenOpen && leftPanelMode === 'visual' && slides[currentIndex] && (() => {
         const s = slides[currentIndex]
         const { layout, cells } = getVisualCellsForPresentation(

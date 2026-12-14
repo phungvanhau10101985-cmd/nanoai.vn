@@ -246,11 +246,11 @@ export function ToolbarScrollCoachmark({
         <p className="min-w-0 leading-snug">
           {narrowLayout
             ? tr(
-                'Mẹo: Các thanh công cụ trên/dưới có thể vuốt ngang (hoặc bấm mũi tên ›) để mở thêm nút Ảnh tiết, Ảnh cả bài, Đồng hồ, Bản riêng…',
-                'Tip: Swipe the toolbars left/right (or tap ›) to reveal more controls like Lesson visuals, Timer, and Personal copy.',
-                '提示：上下工具栏可左右滑动（或点击 ›）查看更多按钮。',
-                'ヒント：上下のツールバーは左右にスワイプ（または › をタップ）すると他のボタンが表示されます。',
-                '팁: 위/아래 도구 모음을 좌우로 스와이프하거나 › 버튼을 눌러 더 많은 도구를 확인하세요.'
+                'Mẹo: Thanh công cụ vuốt ngang hoặc bấm mũi tên để xem thêm nút phía trong.',
+                'Tip: Swipe a toolbar or tap the arrow to see more tools further along.',
+                '提示：工具栏可左右滑动，或点击箭头查看里面更多按钮。',
+                'ヒント：ツールバーはスワイプするか矢印を押すと、奥のボタンが見えます。',
+                '팁: 도구 모음을 스와이프하거나 화살표를 눌러 안의 단추를 더 보세요.'
               )
             : tr(
                 'Mẹo: Thanh công cụ phía trên có thể kéo ngang hoặc bấm mũi tên ‹ › ở hai mép để xem đủ toàn bộ nút giảng dạy.',
