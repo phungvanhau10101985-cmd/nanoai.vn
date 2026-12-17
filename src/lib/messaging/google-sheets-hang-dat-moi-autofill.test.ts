@@ -12,6 +12,7 @@ import {
   HANG_DAT_MOI_COL_W,
   isBlankOrErrorCell,
   isNanoaiOwnedSkuBase,
+  normalizeHangDatMoiPhone,
   parseHangDatMoiOrderSkuBase,
   type ApplyRowUpdateStats,
 } from './google-sheets-hang-dat-moi-autofill'
@@ -61,6 +62,7 @@ describe('google-sheets-hang-dat-moi-autofill (NanoAI independent)', () => {
       tEsc: "'Hàng Đặt Mới'",
       rnum: 9,
       qRaw: 'Cp4928/',
+      phoneRaw: '913284582',
       curS: '',
       curT: '',
       curU: '',
@@ -72,7 +74,7 @@ describe('google-sheets-hang-dat-moi-autofill (NanoAI independent)', () => {
           sku: 'Cp4928',
           partner_id: 'p1',
           name: 'Áo khoác nam',
-          latest_order_code: 'GUDO12',
+          order_codes_by_phone: { '913284582': 'GUDO12' },
           price: '590000',
           link_tq: 'https://detail.1688.com/offer/123.html',
           shop_name_tq: '广州男装',
@@ -138,6 +140,7 @@ describe('google-sheets-hang-dat-moi-autofill (NanoAI independent)', () => {
       tEsc: "'Hàng Đặt Mới'",
       rnum: 10,
       qRaw: 'A9999/',
+      phoneRaw: '0912 983 498',
       curS: '',
       curT: '',
       curU: '#N/A',
@@ -149,7 +152,7 @@ describe('google-sheets-hang-dat-moi-autofill (NanoAI independent)', () => {
           sku: 'A9999',
           partner_id: 'p1',
           name: 'Túi NanoAI',
-          latest_order_code: 'GUDO99',
+          order_codes_by_phone: { '912983498': 'GUDO99' },
           price: '450000',
           link_tq: 'https://1688.com/b',
           shop_name_tq: 'ShopNano',
@@ -167,5 +170,71 @@ describe('google-sheets-hang-dat-moi-autofill (NanoAI independent)', () => {
     assert.equal(HANG_DAT_MOI_COL_U, 'U')
     assert.equal(HANG_DAT_MOI_COL_W, 'W')
     assert.equal(HANG_DAT_MOI_COL_AB, 'AB')
+  })
+  it('normalizes phones from sheet column M and order customer_phone', () => {
+    assert.equal(normalizeHangDatMoiPhone('913284582'), '913284582')
+    assert.equal(normalizeHangDatMoiPhone('0913 284 582'), '913284582')
+    assert.equal(normalizeHangDatMoiPhone('+84913284582'), '913284582')
+    assert.equal(normalizeHangDatMoiPhone('84-913.284.582'), '913284582')
+    assert.equal(normalizeHangDatMoiPhone(''), '')
+    assert.equal(normalizeHangDatMoiPhone(null), '')
+  })
+
+  it('only fills column T when column M phone matches an order phone', () => {
+    const item = {
+      sku: 'Cp4928',
+      partner_id: 'p1',
+      name: 'Áo khoác nam',
+      order_codes_by_phone: { '913284582': 'GUDO12' },
+      price: '590000',
+      link_tq: 'https://1688.com/x',
+      shop_name_tq: 'Shop',
+    }
+    const base = {
+      tEsc: "'Hàng Đặt Mới'",
+      rnum: 5,
+      qRaw: 'Cp4928/L/1',
+      curS: '',
+      curT: '',
+      curU: '',
+      curW: '',
+      curAB: '',
+      lookupMap: { CP4928: item },
+    }
+
+    // SĐT không khớp → S/U/W/AB vẫn điền, T không điền
+    for (const firstPass of [false, true]) {
+      const updates: Array<{ range: string; values: string[][] }> = []
+      const stats = emptyStats()
+      applyHangDatMoiRowUpdate({ ...base, phoneRaw: '0999999999', firstPass, updates, stats })
+      assert.equal(stats.filled, 1)
+      assert.equal(updates.some((u) => u.range.endsWith('!T5')), false)
+      assert.equal(updates.length, 4)
+    }
+
+    // M trống → T không điền, và không xóa giá trị T đang có
+    const noPhoneUpdates: Array<{ range: string; values: string[][] }> = []
+    applyHangDatMoiRowUpdate({
+      ...base,
+      curT: 'ZALO',
+      firstPass: false,
+      updates: noPhoneUpdates,
+      stats: emptyStats(),
+    })
+    assert.equal(noPhoneUpdates.some((u) => u.range.endsWith('!T5')), false)
+
+    // SĐT khớp (khác định dạng) → điền T
+    const okUpdates: Array<{ range: string; values: string[][] }> = []
+    applyHangDatMoiRowUpdate({
+      ...base,
+      phoneRaw: '+84 913 284 582',
+      firstPass: true,
+      updates: okUpdates,
+      stats: emptyStats(),
+    })
+    assert.deepEqual(
+      okUpdates.find((u) => u.range.endsWith('!T5')),
+      { range: "'Hàng Đặt Mới'!T5", values: [['GUDO12']] }
+    )
   })
 })

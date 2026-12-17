@@ -11,6 +11,7 @@
  * Cột ghi ra (giống hệt 188.com.vn):
  *   S  = Tên sản phẩm (`messaging_partner_inventory.name`)
  *   T  = Mã đơn hàng gần nhất (`messaging_partner_orders.payment_reference`, bỏ đơn hủy)
+ *        CHỈ khi SĐT khách của đơn khớp SĐT ở cột M cùng hàng; không khớp/M trống → không điền T.
  *   U  = Giá (`price_amount` hoặc trích từ `price_hint`)
  *   W  = Link TQ (`product_url` hoặc `catalog_json.link_default`)
  *   AB = Tên shop TQ (`source_shop_name_chinese` hoặc `source_shop_name`)
@@ -38,6 +39,7 @@ const NANOAI_TWO_LETTER_SKU_RE = /^[A-Z]{2}[0-9]{4}$/
 export const HANG_DAT_MOI_DEFAULT_SPREADSHEET_ID = '1oO9uvoKKrD1jzvfCg9ZxxnoJT843lJ0oZM75077nQOI'
 export const HANG_DAT_MOI_DEFAULT_SHEET_GID = 303565523
 
+export const HANG_DAT_MOI_COL_M = 'M' // Số điện thoại khách
 export const HANG_DAT_MOI_COL_Q = 'Q' // Mã đặt
 export const HANG_DAT_MOI_COL_S = 'S' // Tên sản phẩm
 export const HANG_DAT_MOI_COL_T = 'T' // Mã đơn hàng gần nhất
@@ -62,7 +64,8 @@ export type HangDatMoiSkuLookupItem = {
   sku: string
   partner_id: string
   name: string
-  latest_order_code: string
+  /** Mã đơn gần nhất (không hủy) theo SĐT khách đã chuẩn hóa (`normalizeHangDatMoiPhone`). */
+  order_codes_by_phone: Record<string, string>
   price: string
   link_tq: string
   shop_name_tq: string
@@ -86,10 +89,12 @@ type InventoryLookupRow = {
 
 type LatestOrderRow = {
   sku_upper: string
+  phone_norm: string | null
   payment_reference: string | null
 }
 
 // Trạng thái giữ giữa các vòng poll (giống `_last_q_by_row`, `_cached_service`, `_cached_title` bên 188)
+// Khóa theo hàng = Q + SĐT cột M (chuẩn hóa) → nhập/sửa SĐT sau khi đã có Q vẫn kích hoạt điền T.
 let lastQByRow = new Map<number, string>()
 let cachedService: sheets_v4.Sheets | null = null
 let cachedServiceAt = 0
@@ -143,6 +148,23 @@ export function parseHangDatMoiOrderSkuBase(raw: string | null | undefined): str
   return m[1].toUpperCase()
 }
 
+/**
+ * Chuẩn hóa SĐT để so khớp cột M với `customer_phone` của đơn:
+ * chỉ giữ chữ số, bỏ tiền tố 84 (nếu là số quốc tế) và các số 0 đầu.
+ * Vd: `0913 284 582`, `+84913284582`, `913284582` → `913284582`.
+ * Phải giữ khớp với biểu thức SQL `PHONE_NORM_SQL`.
+ */
+export function normalizeHangDatMoiPhone(raw: string | null | undefined): string {
+  let d = String(raw ?? '').replace(/[^0-9]/g, '')
+  const intl = /^84([0-9]{9,10})$/.exec(d)
+  if (intl?.[1]) d = intl[1]
+  return d.replace(/^0+/, '')
+}
+
+function phoneNormSql(col: string): string {
+  return `ltrim(regexp_replace(regexp_replace(coalesce(${col}, ''), '[^0-9]', '', 'g'), '^84([0-9]{9,10})$', '\\1'), '0')`
+}
+
 export function isNanoaiOwnedSkuBase(baseSku: string): boolean {
   return NANOAI_TWO_LETTER_SKU_RE.test(baseSku.trim().toUpperCase())
 }
@@ -192,9 +214,11 @@ function normalizeLookupCodes(baseSkus: string[]): string[] {
  * và mã đơn gần nhất không bị hủy (`messaging_partner_orders` / `messaging_partner_order_lines`).
  */
 export async function lookupHangDatMoiSkusInNanoai(
-  baseSkus: string[]
+  baseSkus: string[],
+  phones: string[] = []
 ): Promise<Record<string, HangDatMoiSkuLookupItem>> {
   const codes = normalizeLookupCodes(baseSkus)
+  const phoneNorms = [...new Set(phones.map((p) => normalizeHangDatMoiPhone(p)).filter(Boolean))]
   if (!codes.length || !isPgConfigured()) return {}
 
   const invRows = await pgQuery<InventoryLookupRow>(
@@ -229,15 +253,18 @@ export async function lookupHangDatMoiSkusInNanoai(
     .map((r) => String(r.sku ?? '').trim().toUpperCase())
     .filter(Boolean)
 
-  const orderMap = new Map<string, string>()
-  if (matchedCodes.length > 0) {
+  // sku → (sđt chuẩn hóa → mã đơn gần nhất)
+  const orderMap = new Map<string, Record<string, string>>()
+  if (matchedCodes.length > 0 && phoneNorms.length > 0) {
     try {
       const orderRows = await pgQuery<LatestOrderRow>(
-        `SELECT DISTINCT ON (sku_upper)
+        `SELECT DISTINCT ON (sku_upper, phone_norm)
                 sku_upper,
+                phone_norm,
                 payment_reference
          FROM (
            SELECT upper(trim(inv.sku)) AS sku_upper,
+                  ${phoneNormSql('o.customer_phone')} AS phone_norm,
                   o.payment_reference,
                   o.created_at,
                   o.id
@@ -254,6 +281,7 @@ export async function lookupHangDatMoiSkusInNanoai(
            UNION ALL
 
            SELECT upper(trim(inv.sku)) AS sku_upper,
+                  ${phoneNormSql('o.customer_phone')} AS phone_norm,
                   o.payment_reference,
                   o.created_at,
                   o.id
@@ -265,14 +293,19 @@ export async function lookupHangDatMoiSkusInNanoai(
              AND o.status <> 'cancelled'
              AND o.shipping_status <> 'cancelled'
          ) sub
-         ORDER BY sku_upper, created_at DESC NULLS LAST, id DESC`,
-        [matchedCodes]
+         WHERE phone_norm = ANY($2::text[])
+         ORDER BY sku_upper, phone_norm, created_at DESC NULLS LAST, id DESC`,
+        [matchedCodes, phoneNorms]
       )
       for (const row of orderRows) {
         const key = String(row.sku_upper ?? '').trim().toUpperCase()
-        if (!key) continue
+        const phone = String(row.phone_norm ?? '').trim()
+        if (!key || !phone) continue
         const code = displayShopOrderCode(String(row.payment_reference ?? ''))
-        if (code) orderMap.set(key, code)
+        if (!code) continue
+        const byPhone = orderMap.get(key) ?? {}
+        byPhone[phone] = code
+        orderMap.set(key, byPhone)
       }
     } catch (e) {
       console.warn('[HANG_DAT_MOI_NANOAI] lookup latest order codes failed:', e)
@@ -298,7 +331,7 @@ export async function lookupHangDatMoiSkusInNanoai(
       sku: skuRaw,
       partner_id: String(row.partner_id ?? '').trim(),
       name: String(row.name ?? '').trim(),
-      latest_order_code: orderMap.get(key) ?? '',
+      order_codes_by_phone: orderMap.get(key) ?? {},
       price: formatHangDatMoiPriceCell(row.price_amount, row.price_hint),
       link_tq: linkTq,
       shop_name_tq: shopTq,
@@ -420,26 +453,43 @@ async function ensureHeadersOnce(
   }
 }
 
-async function readQColumn(
+/** Đọc cột Q (mã đặt) và cột M (SĐT) của toàn tab. */
+async function readQAndMColumns(
   sheets: sheets_v4.Sheets,
   spreadsheetId: string,
   tEsc: string,
   startRow: number
-): Promise<Map<number, string>> {
-  const resp = await sheets.spreadsheets.values.get({
+): Promise<{ qMap: Map<number, string>; mMap: Map<number, string> }> {
+  const resp = await sheets.spreadsheets.values.batchGet({
     spreadsheetId,
-    range: `${tEsc}!${HANG_DAT_MOI_COL_Q}${startRow}:${HANG_DAT_MOI_COL_Q}`,
+    ranges: [
+      `${tEsc}!${HANG_DAT_MOI_COL_Q}${startRow}:${HANG_DAT_MOI_COL_Q}`,
+      `${tEsc}!${HANG_DAT_MOI_COL_M}${startRow}:${HANG_DAT_MOI_COL_M}`,
+    ],
     majorDimension: 'ROWS',
   })
-  const values = resp.data.values ?? []
-  const out = new Map<number, string>()
-  for (let i = 0; i < values.length; i++) {
-    out.set(startRow + i, String(values[i]?.[0] ?? '').trim())
+  const toMap = (values: unknown[][] | null | undefined): Map<number, string> => {
+    const out = new Map<number, string>()
+    const rows = values ?? []
+    for (let i = 0; i < rows.length; i++) {
+      out.set(startRow + i, String(rows[i]?.[0] ?? '').trim())
+    }
+    return out
   }
-  return out
+  const vrs = resp.data.valueRanges ?? []
+  return { qMap: toMap(vrs[0]?.values), mMap: toMap(vrs[1]?.values) }
 }
 
-async function readRowsQToAB(
+/** Khóa phát hiện thay đổi theo hàng: Q + SĐT M (chuẩn hóa). */
+function rowChangeKey(q: string, m: string): string {
+  if (!q && !m) return ''
+  return `${q}\u0001${normalizeHangDatMoiPhone(m)}`
+}
+
+// Độ rộng range M:AB (M=0 … AB=15)
+const ROW_WIDTH_M_TO_AB = 16
+
+async function readRowsMToAB(
   sheets: sheets_v4.Sheets,
   spreadsheetId: string,
   tEsc: string,
@@ -458,10 +508,10 @@ async function readRowsQToAB(
       prev = r
       continue
     }
-    ranges.push(`${tEsc}!${HANG_DAT_MOI_COL_Q}${segStart}:${HANG_DAT_MOI_COL_AB}${prev}`)
+    ranges.push(`${tEsc}!${HANG_DAT_MOI_COL_M}${segStart}:${HANG_DAT_MOI_COL_AB}${prev}`)
     segStart = prev = r
   }
-  ranges.push(`${tEsc}!${HANG_DAT_MOI_COL_Q}${segStart}:${HANG_DAT_MOI_COL_AB}${prev}`)
+  ranges.push(`${tEsc}!${HANG_DAT_MOI_COL_M}${segStart}:${HANG_DAT_MOI_COL_AB}${prev}`)
 
   const resp = await sheets.spreadsheets.values.batchGet({
     spreadsheetId,
@@ -476,7 +526,7 @@ async function readRowsQToAB(
     const rows = vr.values ?? []
     for (let i = 0; i < rows.length; i++) {
       const cells = (rows[i] ?? []).map((c) => (c != null ? String(c) : ''))
-      while (cells.length < 12) cells.push('')
+      while (cells.length < ROW_WIDTH_M_TO_AB) cells.push('')
       out.set(start + i, cells)
     }
   }
@@ -496,6 +546,8 @@ export function applyHangDatMoiRowUpdate(input: {
   tEsc: string
   rnum: number
   qRaw: string
+  /** SĐT cột M cùng hàng — điều kiện thứ 2 để điền mã đơn cột T. */
+  phoneRaw?: string
   curS: string
   curT: string
   curU: string
@@ -539,7 +591,10 @@ export function applyHangDatMoiRowUpdate(input: {
   }
 
   const newS = item.name
-  const newT = item.latest_order_code
+  // Điều kiện 2: chỉ điền T khi có đơn của đúng SĐT ở cột M; không khớp → không đụng cột T.
+  const phoneNorm = normalizeHangDatMoiPhone(input.phoneRaw)
+  const newT = phoneNorm ? item.order_codes_by_phone[phoneNorm] ?? '' : ''
+  const writeT = Boolean(newT)
   const newU = item.price
   const newW = item.link_tq
   const newAB = item.shop_name_tq
@@ -565,10 +620,10 @@ export function applyHangDatMoiRowUpdate(input: {
     return
   }
 
-  // Mã 2 chữ thuộc NanoAI và cột Q vừa đổi → ghi đè đồng bộ cả 5 cột (giống hệt 188)
+  // Mã 2 chữ thuộc NanoAI và cột Q/M vừa đổi → ghi đè đồng bộ S/U/W/AB (+ T nếu SĐT khớp)
   const same =
     cellsEqual(input.curS, newS) &&
-    cellsEqual(input.curT, newT) &&
+    (!writeT || cellsEqual(input.curT, newT)) &&
     cellsEqual(input.curU, newU) &&
     cellsEqual(input.curW, newW) &&
     cellsEqual(input.curAB, newAB)
@@ -577,7 +632,9 @@ export function applyHangDatMoiRowUpdate(input: {
     return
   }
   input.updates.push({ range: `${input.tEsc}!${HANG_DAT_MOI_COL_S}${input.rnum}`, values: [[newS]] })
-  input.updates.push({ range: `${input.tEsc}!${HANG_DAT_MOI_COL_T}${input.rnum}`, values: [[newT]] })
+  if (writeT) {
+    input.updates.push({ range: `${input.tEsc}!${HANG_DAT_MOI_COL_T}${input.rnum}`, values: [[newT]] })
+  }
   input.updates.push({ range: `${input.tEsc}!${HANG_DAT_MOI_COL_U}${input.rnum}`, values: [[newU]] })
   input.updates.push({ range: `${input.tEsc}!${HANG_DAT_MOI_COL_W}${input.rnum}`, values: [[newW]] })
   input.updates.push({ range: `${input.tEsc}!${HANG_DAT_MOI_COL_AB}${input.rnum}`, values: [[newAB]] })
@@ -645,16 +702,20 @@ export async function processHangDatMoiAutofillFromNanoai(options?: {
     const startRow = headerRows + 1
     await ensureHeadersOnce(sheets, spreadsheetId, tEsc, headerRows)
 
-    const qMap = await readQColumn(sheets, spreadsheetId, tEsc, startRow)
+    const { qMap, mMap } = await readQAndMColumns(sheets, spreadsheetId, tEsc, startRow)
+    const keyMap = new Map<number, string>()
+    for (const rnum of new Set<number>([...qMap.keys(), ...mMap.keys()])) {
+      keyMap.set(rnum, rowChangeKey(qMap.get(rnum) ?? '', mMap.get(rnum) ?? ''))
+    }
     const firstPass = Boolean(options?.forceFullScan) || lastQByRow.size === 0
 
     let changedRows: number[] = []
     if (firstPass) {
-      changedRows = [...qMap.keys()].sort((a, b) => a - b)
+      changedRows = [...keyMap.keys()].sort((a, b) => a - b)
     } else {
-      const allRows = new Set<number>([...qMap.keys(), ...lastQByRow.keys()])
+      const allRows = new Set<number>([...keyMap.keys(), ...lastQByRow.keys()])
       for (const rnum of [...allRows].sort((a, b) => a - b)) {
-        if ((qMap.get(rnum) ?? '') !== (lastQByRow.get(rnum) ?? '')) {
+        if ((keyMap.get(rnum) ?? '') !== (lastQByRow.get(rnum) ?? '')) {
           changedRows.push(rnum)
         }
       }
@@ -684,36 +745,42 @@ export async function processHangDatMoiAutofillFromNanoai(options?: {
     if (firstPass) {
       const resp = await sheets.spreadsheets.values.get({
         spreadsheetId,
-        range: `${tEsc}!${HANG_DAT_MOI_COL_Q}${startRow}:${HANG_DAT_MOI_COL_AB}`,
+        range: `${tEsc}!${HANG_DAT_MOI_COL_M}${startRow}:${HANG_DAT_MOI_COL_AB}`,
         majorDimension: 'ROWS',
       })
       const rows = resp.data.values ?? []
       for (let i = 0; i < rows.length; i++) {
         const cells = (rows[i] ?? []).map((c) => (c != null ? String(c) : ''))
-        while (cells.length < 12) cells.push('')
+        while (cells.length < ROW_WIDTH_M_TO_AB) cells.push('')
         rowData.set(startRow + i, cells)
       }
     } else {
-      rowData = await readRowsQToAB(sheets, spreadsheetId, tEsc, changedRows)
+      rowData = await readRowsMToAB(sheets, spreadsheetId, tEsc, changedRows)
     }
 
-    // Q=0, R=1, S=2, T=3, U=4, W=6, AB=11
-    const idxS = 2
-    const idxT = 3
-    const idxU = 4
-    const idxW = 6
-    const idxAB = 11
+    // Trong range M:AB: M=0, Q=4, R=5, S=6, T=7, U=8, W=10, AB=15
+    const idxM = 0
+    const idxQ = 4
+    const idxS = 6
+    const idxT = 7
+    const idxU = 8
+    const idxW = 10
+    const idxAB = 15
 
     const targetRows = firstPass ? [...rowData.keys()].sort((a, b) => a - b) : changedRows
     const basesNeeded: string[] = []
+    const phonesNeeded: string[] = []
     for (const rnum of targetRows) {
       const cells = rowData.get(rnum) ?? []
-      const qRaw = qMap.get(rnum) || String(cells[0] ?? '').trim()
+      const qRaw = qMap.get(rnum) || String(cells[idxQ] ?? '').trim()
       const base = parseHangDatMoiOrderSkuBase(qRaw)
-      if (base) basesNeeded.push(base)
+      if (base) {
+        basesNeeded.push(base)
+        phonesNeeded.push(mMap.get(rnum) || String(cells[idxM] ?? ''))
+      }
     }
 
-    const lookupMap = await lookupHangDatMoiSkusInNanoai(basesNeeded)
+    const lookupMap = await lookupHangDatMoiSkusInNanoai(basesNeeded, phonesNeeded)
     const updates: Array<{ range: string; values: string[][] }> = []
     const stats: ApplyRowUpdateStats = {
       matched: 0,
@@ -726,11 +793,12 @@ export async function processHangDatMoiAutofillFromNanoai(options?: {
 
     for (const rnum of targetRows) {
       const cells = rowData.get(rnum) ?? []
-      const qRaw = qMap.get(rnum) || String(cells[0] ?? '').trim()
+      const qRaw = qMap.get(rnum) || String(cells[idxQ] ?? '').trim()
       applyHangDatMoiRowUpdate({
         tEsc,
         rnum,
         qRaw,
+        phoneRaw: mMap.get(rnum) || String(cells[idxM] ?? ''),
         curS: cells[idxS] ?? '',
         curT: cells[idxT] ?? '',
         curU: cells[idxU] ?? '',
@@ -753,7 +821,7 @@ export async function processHangDatMoiAutofillFromNanoai(options?: {
       })
     }
 
-    lastQByRow = new Map(qMap)
+    lastQByRow = new Map(keyMap)
 
     if (stats.filled > 0 || stats.cleared > 0) {
       console.log(
