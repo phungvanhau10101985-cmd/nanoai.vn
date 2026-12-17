@@ -514,15 +514,6 @@ export function TeachingStudioShell({
           })
           return
         }
-        case 'class-overview':
-          setOverlay({
-            kind: 'classes',
-            title: `Tổng quan lớp ${action.className}`,
-            subtitle: 'Sĩ số, mã tham gia lớp, tổng kết học lực tất cả các môn và danh sách môn',
-            url: buildOverlayUrl(`/lop/${encodeURIComponent(action.classId)}`, {}),
-            refreshOnClose: true,
-          })
-          return
         case 'class-students':
           setOverlay({
             kind: 'class-students',
@@ -982,19 +973,6 @@ export function TeachingStudioShell({
                   >
                     <BellRing className="mr-2 h-3.5 w-3.5 text-orange-600" />
                     <span>Việc cần làm & Môn {selectedClass.subjectLabel}</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() =>
-                      handleStudioHubAction({
-                        kind: 'class-overview',
-                        classId: selectedClass.classId,
-                        className: selectedClass.className,
-                      })
-                    }
-                    className="text-xs font-medium"
-                  >
-                    <GraduationCap className="mr-2 h-3.5 w-3.5 text-violet-600" />
-                    <span>Trang tổng quan lớp {selectedClass.className}</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onClick={() =>

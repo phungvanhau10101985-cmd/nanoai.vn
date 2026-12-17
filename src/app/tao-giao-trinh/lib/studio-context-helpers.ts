@@ -24,7 +24,6 @@ export type StudioHubAction =
   | { kind: 'create-curriculum'; classOption?: StudioClassOption | null }
   | { kind: 'create-exam'; classOption?: StudioClassOption | null }
   | { kind: 'create-homework'; classOption?: StudioClassOption | null }
-  | { kind: 'class-overview'; classId: string; className: string }
   | { kind: 'class-students'; classId: string; className: string; subjectId?: string; subjectLabel?: string }
   | { kind: 'class-subject-hub'; classOption: StudioClassOption }
   | { kind: 'class-review'; classOption: StudioClassOption }
