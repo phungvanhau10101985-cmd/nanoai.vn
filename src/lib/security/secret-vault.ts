@@ -30,6 +30,7 @@ export const SECRET_PURPOSES = [
   'zalo-access',
   'zalo-webhook',
   'outbound-webhook',
+  'order-export',
 ] as const
 
 export type SecretPurpose = (typeof SECRET_PURPOSES)[number]

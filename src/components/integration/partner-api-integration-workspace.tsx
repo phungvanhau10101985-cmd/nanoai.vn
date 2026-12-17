@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { PartnerApiKeysManager } from '@/components/integration/partner-api-keys-manager'
 import { PartnerDevIntegrationGuide } from '@/components/integration/partner-dev-integration-guide'
+import { PartnerOrderExportPortal } from '@/components/integration/partner-order-export-portal'
 import { PARTNER_API_KEYS_MANAGER_COPY } from '@/lib/integration/api-keys-hub-copy'
 import type { ApiKeysHubLocale } from '@/lib/integration/api-keys-hub-copy'
 import { PARTNER_DEV_INTEGRATION_COPY } from '@/lib/integration/partner-dev-integration-copy'
@@ -101,6 +102,7 @@ export function PartnerApiIntegrationWorkspace({
         hidePartnerPicker={hidePartnerPicker}
         dataRoleCopy={dataRoleCopy}
       />
+      <PartnerOrderExportPortal partnerId={partnerId} baseUrl={baseUrl} />
       {betweenKeysAndGuide}
       <PartnerDevIntegrationGuide
         baseUrl={baseUrl}
