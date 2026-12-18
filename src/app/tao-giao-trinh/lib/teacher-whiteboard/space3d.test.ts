@@ -381,7 +381,7 @@ test('kéo di chuyển hệ trục 8 hướng và điều chỉnh tỉ lệ/lư�
   assert.equal(space3DFrameShowGrid(toggled, getSpace3DFrames(toggled)[1]), false)
 
   // 5. Đồng bộ trực tiếp sang cửa sổ học sinh: nhận whiteboard-3d-sync / whiteboard-3d-camera tự bật mode 3d và giữ đủ các hệ trục + tỉ lệ + lưới
-  let student = applyWhiteboardMessage(emptyWhiteboardState(), { type: 'whiteboard-3d-sync', space3d: toggled })
+  const student = applyWhiteboardMessage(emptyWhiteboardState(), { type: 'whiteboard-3d-sync', space3d: toggled })
   assert.equal(student.mode, '3d')
   assert.equal(student.space3d?.frames?.length, 2)
   assert.equal(student.space3d?.activeFrameId, f1.id)
