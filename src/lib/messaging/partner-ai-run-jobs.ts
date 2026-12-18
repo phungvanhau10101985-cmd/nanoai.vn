@@ -17,7 +17,10 @@ import {
 import { isPgConfigured } from '@/lib/db/pool'
 import { latestInboundTextForPartnerAi } from '@/lib/messaging/guest-chat-image'
 import { sanitizeFashionSizeWeightMessageForCustomer } from '@/lib/messaging/fashion-size-weight-units'
-import { rewriteShoeHeightWeightFitQuestion } from '@/lib/messaging/partner-ai-fit-question'
+import {
+  rewriteShoeHeightWeightFitQuestion,
+  sanitizeFashionFitQuestionForBag,
+} from '@/lib/messaging/partner-ai-fit-question'
 import { finalizeFashionSizeCustomerMessage } from '@/lib/messaging/fashion-size-recommendation'
 import {
   customerRequiresCombinationLock,
@@ -72,45 +75,6 @@ type InvRow = Database['public']['Tables']['messaging_partner_inventory']['Row']
 type TriggerRawForVisionRepick = { vision_selected_inventory_id?: string }
 type TriggerRawWithVisionSelectedAt = { vision_selected_at?: string }
 
-const BAG_ACCESSORY_KEYWORDS = [
-  'tui',
-  'túi',
-  'ba lo',
-  'ba lô',
-  'balo',
-  'backpack',
-  'handbag',
-  'shoulder bag',
-  'crossbody',
-  'wallet',
-  'vi',
-  'ví',
-  'purse',
-  'clutch',
-  'tote',
-  'vali',
-]
-const SHOE_SIZE_ASK_RE =
-  /(size\s*gi[aà]y|th(?:u|ươ)ờng\s*đi\s*size|đi\s*size\s*bao\s*nhi[eê]u|c(?:ơ|ỡ)\s*gi[aà]y)/iu
-const SHOE_SIZE_SENTENCE_RE =
-  /(?:[.!?]\s*)?(?:anh|chị|ban|bạn|mình)?\s*(?:cho em hỏi\s*)?(?:th(?:u|ươ)ờng\s*đi\s*size(?:\s*gi[aà]y)?\s*bao\s*nhi[eê]u|size\s*gi[aà]y\s*bao\s*nhi[eê]u|c(?:ơ|ỡ)\s*gi[aà]y\s*bao\s*nhi[eê]u)\s*(?:để\s*em\s*tư\s*vấn\s*thêm)?\s*[.!?]?/giu
-const BAG_FIT_FALLBACK_QUESTION = 'Mình thường dùng mẫu này cho nhu cầu nào để em tư vấn kích thước phù hợp hơn ạ?'
-
-function stripVietnameseDiacritics(input: string): string {
-  return input.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
-}
-
-function inventoryRowLooksLikeBagAccessory(row: InvRow | null | undefined): boolean {
-  if (!row) return false
-  const haystackRaw = [row.name, row.description, row.stock_note, row.consult_note, row.material_note]
-    .map((s) => (s ?? '').trim())
-    .join(' ')
-    .toLowerCase()
-  if (!haystackRaw) return false
-  const haystack = `${haystackRaw} ${stripVietnameseDiacritics(haystackRaw)}`
-  return BAG_ACCESSORY_KEYWORDS.some((kw) => haystack.includes(kw))
-}
-
 function sanitizeFashionPartnerAiMessage(
   message: string,
   row: InvRow | null | undefined,
@@ -120,19 +84,6 @@ function sanitizeFashionPartnerAiMessage(
   out = rewriteShoeHeightWeightFitQuestion(out, row)
   if (isFashionPartner) out = sanitizeFashionSizeWeightMessageForCustomer(out)
   return out
-}
-
-function sanitizeFashionFitQuestionForBag(message: string, row: InvRow | null | undefined): string {
-  const raw = message.trim()
-  if (!raw || !row) return message
-  if (!inventoryRowLooksLikeBagAccessory(row)) return message
-  if (!SHOE_SIZE_ASK_RE.test(raw)) return message
-
-  const replaced = raw.replace(SHOE_SIZE_SENTENCE_RE, ' ').replace(/\s+([,.;!?])/g, '$1').replace(/\s{2,}/g, ' ')
-  const normalized = replaced.trim().replace(/[,\s]+$/, '')
-  if (!normalized) return BAG_FIT_FALLBACK_QUESTION
-  if (/[.!?]$/.test(normalized)) return normalized
-  return `${normalized}. ${BAG_FIT_FALLBACK_QUESTION}`
 }
 
 function hasVisionRepickSelection(raw: Json | null | undefined): boolean {
@@ -639,8 +590,11 @@ async function runMessagingPartnerAiJobBatchUsingPg(
               rawPayload: rawCached,
               materialDetailFollowup: null,
               realUseFollowup: null,
+              shouldContinue: async () => (await partnerAiJobIsStillProcessingPg(job.id)) !== false,
             })
-            if (dCache.error) {
+            if (dCache.cancelled) {
+              skipped += 1
+            } else if (dCache.error) {
               await setPartnerAiJobStatus(job.id, { status: 'failed', error: dCache.error })
               failed += 1
             } else {
@@ -798,8 +752,11 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         rawPayload: rawLlm,
         materialDetailFollowup,
         realUseFollowup,
+        shouldContinue: async () => (await partnerAiJobIsStillProcessingPg(job.id)) !== false,
       })
-      if (d2.error) {
+      if (d2.cancelled) {
+        skipped += 1
+      } else if (d2.error) {
         await setPartnerAiJobStatus(job.id, { status: 'failed', error: d2.error })
         failed += 1
       } else {

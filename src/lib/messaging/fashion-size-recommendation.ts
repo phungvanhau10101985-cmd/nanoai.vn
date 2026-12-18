@@ -728,8 +728,8 @@ export function enforceFashionSizeRecommendation(
 ): string {
   if (!result || result.status !== 'exact' || !result.recommendedSize) return message
   return message.replace(
-    /\b(size|cỡ)\s+(?:\d{2,3}\s*\/\s*)?(?:\d?x{0,3}l|[sml]|[2-9]xl)\b/giu,
-    (_match, prefix: string) => `${prefix} ${result.recommendedSize}`
+    /(^|[^\p{L}\p{N}])(size|cỡ)\s+(?:\d{2,3}\s*\/\s*)?(?:\d?x{0,3}l|[sml]|[2-9]xl)(?=$|[^\p{L}\p{N}])/giu,
+    (_match, lead: string, prefix: string) => `${lead}${prefix} ${result.recommendedSize}`
   )
 }
 
@@ -743,8 +743,9 @@ function rewriteUnlistedShoeSize(message: string, result: FashionSizeRecommendat
     .split(/(?<=[.!?\n])\s+/)
     .map((part) => {
       if (/không\s*có|khong\s*co|không\s*thấy|khong\s*thay/i.test(part)) return part
-      return part.replace(/\b(?:size|cỡ)\s*(3[2-9]|4[0-9]|50)\b/giu, (full, num: string) =>
-        allowed.has(num) ? full : `size ${min}–${max}`
+      return part.replace(
+        /(^|[^\p{L}\p{N}])(?:size|cỡ)\s*(3[2-9]|4[0-9]|50)(?=$|[^\p{L}\p{N}])/giu,
+        (full, lead: string, num: string) => (allowed.has(num) ? full : `${lead}size ${min}–${max}`)
       )
     })
     .join(' ')

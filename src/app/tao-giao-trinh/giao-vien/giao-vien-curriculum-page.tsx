@@ -5,7 +5,7 @@ import { markExamTeacher } from '@/lib/exam-teacher-mark'
 
 import React, { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { Sparkles, Edit3, Plus, FileText, Maximize2, MonitorPlay, X, ClipboardList, ClipboardCheck, Flag, Presentation, MoreVertical, Trash2, Eye, EyeOff, Keyboard, KeyboardOff, Pause, Play, Target, ChevronLeft, ChevronRight, ChevronDown, Tv, FolderOpen, Loader2, Check, Languages } from 'lucide-react'
+import { Sparkles, Edit3, Plus, FileText, Maximize2, Minimize2, MonitorPlay, X, ClipboardList, ClipboardCheck, Flag, Presentation, MoreVertical, Trash2, Eye, EyeOff, Keyboard, KeyboardOff, Pause, Play, Target, ChevronLeft, ChevronRight, ChevronDown, Tv, FolderOpen, Loader2, Check, Languages } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { splitContentWithEmbeds, parseQuizData, parseContentEmbeds, ContentEmbed, type EmbedType } from '../components/content-embed'
 import { parseContentToBlocks } from '../lib/curriculum-to-slides'
@@ -22,14 +22,24 @@ import { TeacherPhoneAutoPlayPicker } from '../components/teacher-phone-autoplay
 import { ComputerLessonLinkDialog, TeacherPhoneRemoteDialog } from '../components/teacher-phone-remote-dialog'
 import { StudentDisplayShareDialog, TeacherWorkspaceNotice, FullSlideToggleButton, type StudentTvNotice } from '../components/teacher-workspace-notice'
 import { ExpandedImageNav, ExpandedImageStage, expandedGalleryImageUrl, useExpandedImageSwipe } from '../components/expanded-image-nav'
+import {
+  CurriculumFullscreenOverlay,
+  applyCurriculumFullscreenScroll,
+  clientPointForCurriculumFullscreenPointer,
+  findVisibleCurriculumFsScroller,
+  readCurriculumFullscreenScroll,
+  type CurriculumFullscreenPayload,
+} from '../components/curriculum-fullscreen-overlay'
 import { AnswerScanLaunch, scanQuestionsFromSlide } from '@/components/lop/answer-scan-launch'
 import { openDetachedTeacherSlideWindow } from '@/lib/tao-giao-trinh/teacher-slide-window'
 import { TeacherWhiteboardCanvas, applyRemoteWhiteboard, emptyWhiteboardState, type WhiteboardLivePointer } from '../components/teacher-whiteboard-canvas'
 import {
   isTeacherLeftPaneWire,
   isWhiteboardWireType,
+  sanitizeSpace3DState,
   sanitizeWhiteboardCamera,
   sanitizeWhiteboardObjects,
+  serializeWhiteboardSnapshot,
   teacherSlideLeftPaneFromMode,
   clientPointForWhiteboardPointer,
   type WhiteboardState,
@@ -38,7 +48,11 @@ import { createPhoneCommandQueue, phoneOpenableUrl } from '../lib/phone-remote-c
 import { AnimatedCharReveal } from '../components/animated-char-reveal'
 import { CurriculumBlockContentWithEmbeds } from '../components/curriculum-block-content-with-embeds'
 import { SlideEnglishAssistProvider } from '../components/slide-english-assist'
-import { slidesHaveNativeBilingual, stripBilingualEnglishFromSlides } from '../lib/slide-bilingual-lines'
+import {
+  slidesHaveNativeBilingual,
+  stripBilingualEnglishFromSlides,
+  stripBilingualVietnameseFromSlides,
+} from '../lib/slide-bilingual-lines'
 import { isEnglishCurriculumSubject } from '@/lib/english-coach/standard-english-voices'
 import type { TeacherGender } from '@/lib/lop/teacher-public-name'
 import { WorksheetAnswerTypedBody } from '../components/worksheet-answer-typed-body'
@@ -1066,6 +1080,9 @@ function sessionCommandReachesOtherTeacher(type: string): boolean {
     type === 'visual-fullscreen-close' ||
     type === 'infographic-fullscreen-open' ||
     type === 'infographic-fullscreen-close' ||
+    type === 'curriculum-fullscreen-open' ||
+    type === 'curriculum-fullscreen-close' ||
+    type === 'curriculum-fullscreen-scroll' ||
     type === 'presentation-mode' ||
     type === 'infographic-draw-start' ||
     type === 'infographic-draw-point' ||
@@ -1244,9 +1261,10 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
   const blockNavRef = useRef(false)
   const [slideTitles, setSlideTitles] = useState<string[]>([])
   const [slides, setSlides] = useState<SlideItem[]>([])
+  const isEnglishLessonSubject = isEnglishCurriculumSubject(lessonSubjectId)
   const hasNativeBilingual = useMemo(
-    () => !worksheetId && !bilingualMode && slidesHaveNativeBilingual(slides),
-    [bilingualMode, slides, worksheetId]
+    () => !worksheetId && !bilingualMode && slidesHaveNativeBilingual(slides, isEnglishLessonSubject ? 'en' : 'vi'),
+    [bilingualMode, isEnglishLessonSubject, slides, worksheetId]
   )
   hasNativeBilingualRef.current = hasNativeBilingual
   /** Một ảnh infographic cho cả giáo trình (không gắn từng slide) */
@@ -1381,6 +1399,14 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
   const [desktopImageOpen, setDesktopImageOpen] = useState(false)
   const studentVisualOpenRef = useRef(false)
   const [infographicFullscreenOpen, setInfographicFullscreenOpen] = useState(false)
+  const [whiteboardFullscreenOpen, setWhiteboardFullscreenOpen] = useState(false)
+  const whiteboardFullscreenOpenRef = useRef(false)
+  whiteboardFullscreenOpenRef.current = whiteboardFullscreenOpen
+  const [curriculumFullscreenOpen, setCurriculumFullscreenOpen] = useState(false)
+  const curriculumFullscreenOpenRef = useRef(false)
+  curriculumFullscreenOpenRef.current = curriculumFullscreenOpen
+  const curriculumFsPayloadRef = useRef<CurriculumFullscreenPayload>({ title: '', sections: [], content: '', highlightIndex: -1 })
+  const curriculumFsRemoteScrollUntilRef = useRef(0)
   const [teacherExpandedCellIndex, setTeacherExpandedCellIndex] = useState<number | null>(null)
   const [quizPopupOpen, setQuizPopupOpen] = useState(false)
   /** Chuỗi slide: popup xem quiz của một slide đã qua. null = slide đang chiếu (đồng bộ học sinh như cũ). */
@@ -2369,11 +2395,14 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
         setLeftPanelMode(cached.leftPanelMode)
       }
       if (cached?.whiteboard && typeof cached.whiteboard === 'object') {
+        const wbCache = cached.whiteboard as { objects?: unknown; camera?: unknown; grid?: unknown; mode?: unknown; space3d?: unknown }
         setWhiteboardState((prev) => ({
           ...prev,
-          objects: sanitizeWhiteboardObjects(cached.whiteboard?.objects),
-          camera: sanitizeWhiteboardCamera(cached.whiteboard?.camera),
-          grid: typeof cached.whiteboard?.grid === 'boolean' ? cached.whiteboard.grid : prev.grid,
+          objects: sanitizeWhiteboardObjects(wbCache.objects),
+          camera: sanitizeWhiteboardCamera(wbCache.camera),
+          grid: typeof wbCache.grid === 'boolean' ? wbCache.grid : prev.grid,
+          ...(wbCache.mode === '3d' || wbCache.mode === '2d' ? { mode: wbCache.mode } : {}),
+          ...(wbCache.space3d ? { space3d: sanitizeSpace3DState(wbCache.space3d) } : {}),
           draft: null,
         }))
       }
@@ -2450,6 +2479,8 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
               objects: whiteboardState.objects,
               camera: whiteboardState.camera,
               grid: whiteboardState.grid,
+              ...(whiteboardState.mode ? { mode: whiteboardState.mode } : {}),
+              ...(whiteboardState.space3d ? { space3d: whiteboardState.space3d } : {}),
             },
             // Nét vẽ infographic theo slideKey - không mất sau reload.
             infographicDrawStrokesBySlide,
@@ -2483,6 +2514,8 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     whiteboardState.objects,
     whiteboardState.camera,
     whiteboardState.grid,
+    whiteboardState.mode,
+    whiteboardState.space3d,
   ])
 
   useEffect(() => {
@@ -4151,6 +4184,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
         credentials: 'same-origin',
         body: JSON.stringify({
           curriculumId,
+          subjectId: lessonSubjectId || null,
           topic,
           lessonText,
           outputLocale: getWebLocaleFromCookie(),
@@ -4220,7 +4254,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     } finally {
       setInfographicGenerating(false)
     }
-  }, [curriculumId, worksheetId, slides, fullCurriculumMarkdown, content, topic, currentIndex, curriculumInfographic, lessonInfographicCostLabel, toast, tr, sendCurriculumDataToStudent, infographicGptQuality, topicLesson])
+  }, [curriculumId, worksheetId, slides, fullCurriculumMarkdown, content, topic, currentIndex, curriculumInfographic, lessonInfographicCostLabel, toast, tr, sendCurriculumDataToStudent, infographicGptQuality, topicLesson, lessonSubjectId])
 
   const generateLessonInfographic = useCallback(async (opts?: { quiet?: boolean; force?: boolean }) => {
     const quiet = opts?.quiet === true
@@ -4286,7 +4320,10 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
         credentials: 'same-origin',
         body: JSON.stringify({
           curriculumId,
-          topic: `${topic || tr('Giáo trình', 'Curriculum', '课程', 'カリキュラム', '커리큘럼')} - ${tr('Tiết', 'Lesson', '课时', '授業', '차시')} ${activeLessonNo}`,
+          subjectId: lessonSubjectId || null,
+          topic: isEnglishLessonSubject
+            ? `${topic || 'English Curriculum'} - Lesson ${activeLessonNo}`
+            : `${topic || tr('Giáo trình', 'Curriculum', '课程', 'カリキュラム', '커리큘럼')} - ${tr('Tiết', 'Lesson', '课时', '授業', '차시')} ${activeLessonNo}`,
           lessonText,
           outputLocale: getWebLocaleFromCookie(),
           scope: 'lesson',
@@ -4364,7 +4401,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     } finally {
       setLessonInfographicGenerating(false)
     }
-  }, [curriculumId, worksheetId, activeLessonNo, content, slides, topic, tr, toast, lessonInfographicCostLabel, slideMode, personalViewSubMode, sendCurriculumDataToStudent, currentIndex, infographicGptQuality, topicLesson])
+  }, [curriculumId, worksheetId, activeLessonNo, content, slides, topic, tr, toast, lessonInfographicCostLabel, slideMode, personalViewSubMode, sendCurriculumDataToStudent, currentIndex, infographicGptQuality, topicLesson, lessonSubjectId, isEnglishLessonSubject])
 
   const infographicCostSuffix = useCallback(
     (hasExisting: boolean, costLabel: string) =>
@@ -4493,6 +4530,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
         credentials: 'same-origin',
         body: JSON.stringify({
           curriculumId,
+          subjectId: lessonSubjectId || null,
           topic: slide.title || tr('Slide', 'Slide', '幻灯片', 'スライド', '슬라이드'),
           lessonText,
           outputLocale: getWebLocaleFromCookie(),
@@ -4565,7 +4603,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       slideImageInflight.delete(inflightKey)
       if (!quiet) setSlideAssistantGenerating(false)
     }
-  }, [curriculumId, worksheetId, activeLessonNo, tr, toast, lessonInfographicCostLabel, sendCurriculumDataToStudent, infographicGptQuality, topicLesson])
+  }, [curriculumId, worksheetId, activeLessonNo, tr, toast, lessonInfographicCostLabel, sendCurriculumDataToStudent, infographicGptQuality, topicLesson, lessonSubjectId])
   const handleSwitchInfographicSource = useCallback((target: InfographicSourceView) => {
     const panel = 'visual' as const
     if (leftPanelMode !== 'visual') setLeftPanelMode(panel)
@@ -4824,9 +4862,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     publishSessionCommand({ type: 'student-curriculum-left-pane', pane: 'whiteboard' })
     publishSessionCommand({
       type: 'whiteboard-sync',
-      objects: wb.objects,
-      camera: wb.camera,
-      grid: wb.grid,
+      ...serializeWhiteboardSnapshot(wb),
     })
   }, [publishSessionCommand])
 
@@ -4851,6 +4887,23 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
         type: 'infographic-draw-sync',
         strokesBySlide: infographicDrawStrokesRef.current,
       })
+      if (!worksheetId && leftPanelMode === 'whiteboard') {
+        deliverStudentWindow({ type: 'student-curriculum-left-pane', pane: 'whiteboard' })
+      }
+      deliverStudentWindow({
+        type: 'whiteboard-sync',
+        ...serializeWhiteboardSnapshot(whiteboardStateRef.current),
+      })
+      if (whiteboardFullscreenOpenRef.current) {
+        deliverStudentWindow({ type: 'whiteboard-fullscreen-open' })
+      } else if (curriculumFullscreenOpenRef.current) {
+        const scroller = findVisibleCurriculumFsScroller()
+        deliverStudentWindow({
+          type: 'curriculum-fullscreen-open',
+          ...curriculumFsPayloadRef.current,
+          ...(scroller ? { scroll: readCurriculumFullscreenScroll(scroller) } : {}),
+        })
+      }
       return
     }
     if (event.data?.fromStudent === true && typeof event.data?.type === 'string' && event.data.type.startsWith('infographic-draw-')) {
@@ -4933,6 +4986,18 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     else channel.postMessage({ type: 'visual-fullscreen-close' })
     if (infographicFullscreenOpen) channel.postMessage({ type: 'infographic-fullscreen-open' })
     else channel.postMessage({ type: 'infographic-fullscreen-close' })
+    if (whiteboardFullscreenOpenRef.current) channel.postMessage({ type: 'whiteboard-fullscreen-open' })
+    else channel.postMessage({ type: 'whiteboard-fullscreen-close' })
+    if (curriculumFullscreenOpenRef.current) {
+      const scroller = findVisibleCurriculumFsScroller()
+      channel.postMessage({
+        type: 'curriculum-fullscreen-open',
+        ...curriculumFsPayloadRef.current,
+        ...(scroller ? { scroll: readCurriculumFullscreenScroll(scroller) } : {}),
+      })
+    } else {
+      channel.postMessage({ type: 'curriculum-fullscreen-close' })
+    }
     channel.postMessage({
       type: 'quiz-popup-open',
       value: quizPopupOpen,
@@ -4953,7 +5018,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     if (!worksheetId && leftPanelMode === 'whiteboard') {
       const wb = whiteboardStateRef.current
       channel.postMessage({ type: 'student-curriculum-left-pane', pane: 'whiteboard' })
-      channel.postMessage({ type: 'whiteboard-sync', objects: wb.objects, camera: wb.camera, grid: wb.grid })
+      channel.postMessage({ type: 'whiteboard-sync', ...serializeWhiteboardSnapshot(wb) })
     }
     channel.postMessage({ type: 'presentation-full-slide', full: fullSlideRef.current })
   }
@@ -4972,6 +5037,10 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
   }, [presentationSyncId])
 
   const openTeacherVisualFullscreen = useCallback((cellIndex?: number) => {
+    setWhiteboardFullscreenOpen(false)
+    setCurriculumFullscreenOpen(false)
+    sendToStudentView({ type: 'whiteboard-fullscreen-close' })
+    sendToStudentView({ type: 'curriculum-fullscreen-close' })
     if (phoneFollowerIdRef.current) {
       setDesktopImageOpen(true)
       setInfographicFullscreenOpen(false)
@@ -5052,6 +5121,10 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
   const openTeacherInfographicFullscreen = useCallback(() => {
     if (worksheetId) return
     if (!activeVisualInfographic) return
+    setWhiteboardFullscreenOpen(false)
+    setCurriculumFullscreenOpen(false)
+    sendToStudentView({ type: 'whiteboard-fullscreen-close' })
+    sendToStudentView({ type: 'curriculum-fullscreen-close' })
     if (phoneFollowerIdRef.current) {
       setVisualFullscreenOpen(false)
       setTeacherExpandedCellIndex(null)
@@ -5123,13 +5196,71 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     sendToStudentView({ type: 'infographic-fullscreen-close' })
   }, [sendToStudentView])
 
-  /** Không tự mở fullscreen khi vào tab Infographic — GV bấm nút mở rộng khi cần. Chỉ đóng khi rời tab Infographic (tránh fullscreen bật lại khi chuyển sang Visual). */
+  const openTeacherWhiteboardFullscreen = useCallback(() => {
+    if (worksheetId) return
+    setVisualFullscreenOpen(false)
+    setInfographicFullscreenOpen(false)
+    setCurriculumFullscreenOpen(false)
+    setTeacherExpandedCellIndex(null)
+    setLeftPanelMode('whiteboard')
+    setWhiteboardFullscreenOpen(true)
+    const wb = whiteboardStateRef.current
+    sendToStudentView({ type: 'visual-fullscreen-close' })
+    sendToStudentView({ type: 'infographic-fullscreen-close' })
+    sendToStudentView({ type: 'curriculum-fullscreen-close' })
+    sendToStudentView({ type: 'presentation-mode', mode: 'slide-interaction' })
+    sendToStudentView({ type: 'student-curriculum-left-pane', pane: 'whiteboard', panel: 'whiteboard' })
+    sendToStudentView({ type: 'whiteboard-sync', ...serializeWhiteboardSnapshot(wb) })
+    sendToStudentView({ type: 'whiteboard-fullscreen-open' })
+    setTimeout(() => {
+      if (!whiteboardFullscreenOpenRef.current) return
+      sendToStudentView({ type: 'student-curriculum-left-pane', pane: 'whiteboard', panel: 'whiteboard' })
+      sendToStudentView({ type: 'whiteboard-fullscreen-open' })
+    }, 150)
+  }, [worksheetId, sendToStudentView])
+
+  const closeTeacherWhiteboardFullscreen = useCallback(() => {
+    setWhiteboardFullscreenOpen(false)
+    sendToStudentView({ type: 'whiteboard-fullscreen-close' })
+  }, [sendToStudentView])
+
+  const openTeacherCurriculumFullscreen = useCallback(() => {
+    setVisualFullscreenOpen(false)
+    setInfographicFullscreenOpen(false)
+    setWhiteboardFullscreenOpen(false)
+    setTeacherExpandedCellIndex(null)
+    setCurriculumFullscreenOpen(true)
+    const payload = curriculumFsPayloadRef.current
+    const openMsg = { type: 'curriculum-fullscreen-open', ...payload }
+    sendToStudentView({ type: 'visual-fullscreen-close' })
+    sendToStudentView({ type: 'infographic-fullscreen-close' })
+    sendToStudentView({ type: 'whiteboard-fullscreen-close' })
+    sendToStudentView({ type: 'presentation-mode', mode: 'slide-interaction' })
+    sendToStudentView(openMsg)
+    setTimeout(() => {
+      if (!curriculumFullscreenOpenRef.current) return
+      sendToStudentView({ type: 'curriculum-fullscreen-open', ...curriculumFsPayloadRef.current })
+    }, 150)
+  }, [sendToStudentView])
+
+  const closeTeacherCurriculumFullscreen = useCallback(() => {
+    setCurriculumFullscreenOpen(false)
+    sendToStudentView({ type: 'curriculum-fullscreen-close' })
+  }, [sendToStudentView])
+
+  /** Không tự mở fullscreen khi vào tab Infographic — GV bấm nút mở rộng khi cần. Chỉ đóng khi rời tab tương ứng. */
   useEffect(() => {
     if (worksheetId) return
     if (leftPanelMode !== 'infographic' && infographicFullscreenOpen) {
       closeTeacherInfographicFullscreen()
     }
-  }, [worksheetId, leftPanelMode, infographicFullscreenOpen, closeTeacherInfographicFullscreen])
+    if (leftPanelMode !== 'whiteboard' && whiteboardFullscreenOpen) {
+      closeTeacherWhiteboardFullscreen()
+    }
+    if (leftPanelMode !== 'curriculum' && curriculumFullscreenOpen) {
+      closeTeacherCurriculumFullscreen()
+    }
+  }, [worksheetId, leftPanelMode, infographicFullscreenOpen, whiteboardFullscreenOpen, curriculumFullscreenOpen, closeTeacherInfographicFullscreen, closeTeacherWhiteboardFullscreen, closeTeacherCurriculumFullscreen])
 
   useEffect(() => {
     sendToStudentView({
@@ -5352,7 +5483,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       studentMouseRef.current?.hide()
       if (infographicDrawingRef.current) return
       const hit = e.target as HTMLElement | null
-      if (hit?.closest?.('[data-teacher-infographic-draw-pane-stage], [data-teacher-infographic-draw-fullscreen-stage], [data-teacher-whiteboard]')) return
+      if (hit?.closest?.('[data-teacher-infographic-draw-pane-stage], [data-teacher-infographic-draw-fullscreen-stage], [data-teacher-whiteboard], [data-curriculum-fs-overlay]')) return
       // Neo chrome (ctrl-*) chỉ khi chuột thật đang nằm trên đúng ô đó.
       // Trong chuỗi slide, chỗ trống của slide mới nhất không được kéo chuột ảo lên head.
       const pointInClientRect = (x: number, y: number, r: DOMRect) =>
@@ -5458,7 +5589,9 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
           const cell = children[i]
           const rect = cell.getBoundingClientRect()
           if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
-            const img = cell.querySelector('img')
+            const img =
+              (cell.querySelector('[data-expanded-stage-active="1"] img, [data-expanded-image-draw] img') as HTMLImageElement | null)
+              ?? cell.querySelector('img')
             if (img?.complete && img.naturalWidth > 0) {
               const vis = getVisibleImageBounds(img)
               const cx = vis.left + vis.width / 2
@@ -5736,7 +5869,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       return
     }
     const sendPointerClick = (e: MouseEvent) => {
-      if ((e.target as HTMLElement | null)?.closest?.('[data-teacher-whiteboard]')) return
+      if ((e.target as HTMLElement | null)?.closest?.('[data-teacher-whiteboard], [data-curriculum-fs-overlay]')) return
       const clickTarget = e.target as HTMLElement | null
       const syncEl = clickTarget?.closest('[data-pointer-sync-id]') as HTMLElement | null
       const syncId = syncEl?.getAttribute('data-pointer-sync-id') || ''
@@ -5822,7 +5955,9 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
           const cell = children[i]
           const rect = cell.getBoundingClientRect()
           if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
-            const img = cell.querySelector('img')
+            const img =
+              (cell.querySelector('[data-expanded-stage-active="1"] img, [data-expanded-image-draw] img') as HTMLImageElement | null)
+              ?? cell.querySelector('img')
             if (img?.complete && img.naturalWidth > 0) {
               const vis = getVisibleImageBounds(img)
               const cx = vis.left + vis.width / 2
@@ -6528,6 +6663,26 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
         } else {
           targetWin.postMessage({ type: 'infographic-fullscreen-close' }, window.location.origin)
         }
+        if (whiteboardFullscreenOpenRef.current) {
+          targetWin.postMessage({ type: 'student-curriculum-left-pane', pane: 'whiteboard' }, window.location.origin)
+          targetWin.postMessage({ type: 'whiteboard-sync', ...serializeWhiteboardSnapshot(whiteboardStateRef.current) }, window.location.origin)
+          targetWin.postMessage({ type: 'whiteboard-fullscreen-open' }, window.location.origin)
+        } else {
+          targetWin.postMessage({ type: 'whiteboard-fullscreen-close' }, window.location.origin)
+        }
+        if (curriculumFullscreenOpenRef.current) {
+          const scroller = findVisibleCurriculumFsScroller()
+          targetWin.postMessage(
+            {
+              type: 'curriculum-fullscreen-open',
+              ...curriculumFsPayloadRef.current,
+              ...(scroller ? { scroll: readCurriculumFullscreenScroll(scroller) } : {}),
+            },
+            window.location.origin
+          )
+        } else {
+          targetWin.postMessage({ type: 'curriculum-fullscreen-close' }, window.location.origin)
+        }
         targetWin.postMessage({ type: 'teacher-timer-sync', seconds: teacherTimerSeconds, running: teacherTimerRunning }, window.location.origin)
       } catch {
         /* ignore postMessage errors */
@@ -6848,7 +7003,9 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
   const updateSlideBlocksAndPersist = useCallback((slideIndex: number, newBlocks: Array<{ header?: string; content?: string }>, contentOverride?: string) => {
     if (bilingualModeRef.current) {
       toast({
-        title: tr('Hãy tắt chế độ Song ngữ để chỉnh sửa bản gốc Tiếng Việt.', 'Turn off Bilingual mode before editing the original Vietnamese slide.', '请先关闭双语模式再编辑越南语原稿。', 'ベトナム語原稿を編集するにはバイリンガル表示をオフにしてください。', '원본 베트남어 슬라이드를 편집하려면 이중 언어 모드를 꺼주세요.'),
+        title: isEnglishLessonSubject
+          ? tr('Hãy tắt chế độ Song ngữ để chỉnh sửa bản gốc Tiếng Anh.', 'Turn off Bilingual mode before editing the original English slide.', '请先关闭双语模式再编辑英语原稿。', '英語原稿を編集するにはバイリンガル表示をオフにしてください。', '원본 영어 슬라이드를 편집하려면 이중 언어 모드를 꺼주세요.')
+          : tr('Hãy tắt chế độ Song ngữ để chỉnh sửa bản gốc Tiếng Việt.', 'Turn off Bilingual mode before editing the original Vietnamese slide.', '请先关闭双语模式再编辑越南语原稿。', 'ベトナム語原稿を編集するにはバイリンガル表示をオフにしてください。', '원본 베트남어 슬라이드를 편집하려면 이중 언어 모드를 꺼주세요.'),
         duration: 2500,
       })
       return
@@ -6860,13 +7017,14 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     if (curriculumId) void persistSlidesRef.current(updated)
     sendUpdateSlideBlocks(slideIndex, newBlocks)
     sendCurriculumDataToStudent(updated)
-  }, [slides, curriculumId, sendUpdateSlideBlocks, sendCurriculumDataToStudent, toast, tr])
+  }, [slides, curriculumId, sendUpdateSlideBlocks, sendCurriculumDataToStudent, toast, tr, isEnglishLessonSubject])
 
   const handleToggleBilingualMode = useCallback(async () => {
-    if (worksheetId || bilingualLoading || isEnglishCurriculumSubject(lessonSubjectId)) return
+    if (worksheetId || bilingualLoading) return
+    const englishPrimary = isEnglishCurriculumSubject(lessonSubjectId)
     const currentlyShowingBilingual = bilingualModeRef.current || hasNativeBilingualRef.current
     if (currentlyShowingBilingual) {
-      // Tắt Song ngữ: nếu là slide cũ đã bật bổ sung -> khôi phục bản gốc; nếu là slide mới có sẵn -> ẩn phần tiếng Anh.
+      // Tắt Song ngữ: nếu là slide đã bật bổ sung -> khôi phục bản gốc; nếu là slide có sẵn song ngữ -> ẩn ngôn ngữ phụ.
       if (bilingualModeRef.current && vietnameseSlidesBeforeBilingualRef.current) {
         const original = vietnameseSlidesBeforeBilingualRef.current
         bilingualModeRef.current = false
@@ -6879,17 +7037,19 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       const currentBilingual = slidesRef.current
       if (currentBilingual && currentBilingual.length > 0) {
         nativeBilingualSlidesRef.current = currentBilingual
-        const viOnly = stripBilingualEnglishFromSlides(currentBilingual)
+        const primaryOnly = englishPrimary
+          ? stripBilingualVietnameseFromSlides(currentBilingual)
+          : stripBilingualEnglishFromSlides(currentBilingual)
         bilingualModeRef.current = false
         hasNativeBilingualRef.current = false
         setBilingualMode(false)
-        setSlides(viOnly)
-        sendCurriculumDataToStudent(viOnly)
+        setSlides(primaryOnly)
+        sendCurriculumDataToStudent(primaryOnly)
       }
       return
     }
 
-    // Bật Song ngữ: nếu slide mới đã có sẵn bản song ngữ trong ref -> bật lại ngay không cần gọi API.
+    // Bật Song ngữ: nếu slide đã có sẵn bản song ngữ trong ref -> bật lại ngay không cần gọi API.
     if (nativeBilingualSlidesRef.current && nativeBilingualSlidesRef.current.length > 0) {
       const restored = nativeBilingualSlidesRef.current
       nativeBilingualSlidesRef.current = null
@@ -6901,7 +7061,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       return
     }
 
-    // Slide cũ chưa có song ngữ -> kiểm tra DB cache hoặc tự sinh bổ sung & lưu DB dùng chung.
+    // Chưa có song ngữ -> kiểm tra DB cache hoặc tự sinh bổ sung & lưu DB dùng chung.
     const baseSlides = slidesRef.current
     if (!baseSlides || baseSlides.length === 0) return
     setBilingualLoading(true)
@@ -6926,7 +7086,11 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       }
       if (!res.ok || !Array.isArray(data.slides) || data.slides.length === 0) {
         toast({
-          title: data.error || tr('Không chuyển được sang Song ngữ Việt Anh.', 'Unable to switch to Bilingual Vietnamese–English.', '无法切换为越英双语。', 'ベトナム語・英語バイリンガルに切替できません。', '베트남어-영어 이중 언어로 전환할 수 없습니다.'),
+          title:
+            data.error ||
+            (englishPrimary
+              ? tr('Không bật được phụ đề Tiếng Việt cho slide Tiếng Anh.', 'Unable to enable Vietnamese subtitles for English slides.', '无法为英语课件开启越南语字幕。', '英語スライドのベトナム語字幕を有効にできません。', '영어 슬라이드 베트남어 자막을 켤 수 없습니다.')
+              : tr('Không chuyển được sang Song ngữ Việt Anh.', 'Unable to switch to Bilingual Vietnamese–English.', '无法切换为越英双语。', 'ベトナム語・英語バイリンガルに切替できません。', '베트남어-영어 이중 언어로 전환할 수 없습니다.')),
           variant: 'destructive',
           duration: 3000,
         })
@@ -6938,14 +7102,20 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       setSlides(data.slides)
       sendCurriculumDataToStudent(data.slides)
       toast({
-        title: data.cached
-          ? tr('Đã bật Song ngữ Việt Anh (từ kho dùng chung)', 'Bilingual mode enabled (from shared cache)', '已开启越英双语（来自共享缓存）', 'バイリンガル表示オン（共有キャッシュ）', '이중 언어 모드 켜짐(공유 캐시)')
-          : tr('Đã bật & lưu Song ngữ Việt Anh vào kho dùng chung', 'Bilingual slides saved to shared cache', '已开启并保存双语课件至共享库', 'バイリンガル版を共有DBに保存しました', '이중 언어 슬라이드 공유 DB 저장 완료'),
+        title: englishPrimary
+          ? data.cached
+            ? tr('Đã bật phụ đề Tiếng Việt (từ kho dùng chung)', 'Vietnamese subtitles enabled (from shared cache)', '已开启越南语字幕（来自共享缓存）', 'ベトナム語字幕オン（共有キャッシュ）', '베트남어 자막 켜짐(공유 캐시)')
+            : tr('Đã bật & lưu Song ngữ Anh Việt vào kho dùng chung', 'Bilingual EN–VI saved to shared cache', '已开启并保存英越双语至共享库', '英越バイリンガル版を共有DBに保存しました', '영-베 이중 언어 공유 DB 저장 완료')
+          : data.cached
+            ? tr('Đã bật Song ngữ Việt Anh (từ kho dùng chung)', 'Bilingual mode enabled (from shared cache)', '已开启越英双语（来自共享缓存）', 'バイリンガル表示オン（共有キャッシュ）', '이중 언어 모드 켜짐(공유 캐시)')
+            : tr('Đã bật & lưu Song ngữ Việt Anh vào kho dùng chung', 'Bilingual slides saved to shared cache', '已开启并保存双语课件至共享库', 'バイリンガル版を共有DBに保存しました', '이중 언어 슬라이드 공유 DB 저장 완료'),
         duration: 2400,
       })
     } catch {
       toast({
-        title: tr('Lỗi kết nối khi bật Song ngữ Việt Anh.', 'Network error while enabling bilingual slides.', '开启双语课件时网络出错。', 'バイリンガル切替中に通信エラーが発生しました。', '이중 언어 전환 중 네트워크 오류.'),
+        title: englishPrimary
+          ? tr('Lỗi kết nối khi bật phụ đề Tiếng Việt.', 'Network error while enabling Vietnamese subtitles.', '开启越南语字幕时网络出错。', 'ベトナム語字幕の切替中に通信エラーが発生しました。', '베트남어 자막 전환 중 네트워크 오류.')
+          : tr('Lỗi kết nối khi bật Song ngữ Việt Anh.', 'Network error while enabling bilingual slides.', '开启双语课件时网络出错。', 'バイリンガル切替中に通信エラーが発生しました。', '이중 언어 전환 중 네트워크 오류.'),
         variant: 'destructive',
         duration: 3000,
       })
@@ -6982,7 +7152,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     sendUpdateSlideBlocks(slideIndex, newBlocks)
     sendCurriculumDataToStudent(updated)
     toast({ title: tr('Đã xóa nội dung chèn', 'Embed removed', '已删除嵌入内容', '埋め込みを削除', '삽입 내용 삭제됨'), duration: 1500 })
-  }, [slides, curriculumId, sendUpdateSlideBlocks, sendCurriculumDataToStudent, toast, tr])
+  }, [slides, curriculumId, sendUpdateSlideBlocks, sendCurriculumDataToStudent, toast, tr, isEnglishLessonSubject])
 
   const gvWorksheetEditBlocks = useMemo(
     () => parseWorksheetIntoBlocks(worksheetMarkdownSource),
@@ -7365,6 +7535,13 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
           type: 'infographic-draw-sync',
           strokesBySlide: infographicDrawStrokesRef.current,
         })
+        if (!worksheetId && leftPanelMode === 'whiteboard') {
+          deliverStudentWindow({ type: 'student-curriculum-left-pane', pane: 'whiteboard' })
+        }
+        deliverStudentWindow({
+          type: 'whiteboard-sync',
+          ...serializeWhiteboardSnapshot(whiteboardStateRef.current),
+        })
       }
       if (e.data?.type === 'request-curriculum' && e.source) {
         try {
@@ -7426,7 +7603,20 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
           if (!worksheetId && leftPanelMode === 'whiteboard') {
             const wb = whiteboardStateRef.current
             src.postMessage({ type: 'student-curriculum-left-pane', pane: 'whiteboard' }, window.location.origin)
-            src.postMessage({ type: 'whiteboard-sync', objects: wb.objects, camera: wb.camera, grid: wb.grid }, window.location.origin)
+            src.postMessage({ type: 'whiteboard-sync', ...serializeWhiteboardSnapshot(wb) }, window.location.origin)
+          }
+          if (whiteboardFullscreenOpenRef.current) {
+            src.postMessage({ type: 'whiteboard-fullscreen-open' }, window.location.origin)
+          } else if (curriculumFullscreenOpenRef.current) {
+            const scroller = findVisibleCurriculumFsScroller()
+            src.postMessage(
+              {
+                type: 'curriculum-fullscreen-open',
+                ...curriculumFsPayloadRef.current,
+                ...(scroller ? { scroll: readCurriculumFullscreenScroll(scroller) } : {}),
+              },
+              window.location.origin
+            )
           }
         } catch {
           /* ignore */
@@ -7467,6 +7657,23 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
           } catch {
             /* ignore */
           }
+        }
+      }
+      if (e.data?.type === 'whiteboard-fullscreen-close') {
+        setWhiteboardFullscreenOpen(false)
+      }
+      if (e.data?.type === 'curriculum-fullscreen-close') {
+        setCurriculumFullscreenOpen(false)
+      }
+      if (e.data?.type === 'curriculum-fullscreen-scroll' && e.data?.fromStudent && e.source === studentViewWindowRef.current && curriculumFullscreenOpenRef.current) {
+        const scroller = findVisibleCurriculumFsScroller()
+        if (scroller) {
+          curriculumFsRemoteScrollUntilRef.current = Date.now() + 220
+          applyCurriculumFullscreenScroll(scroller, {
+            scrollRatio: typeof e.data.scrollRatio === 'number' ? e.data.scrollRatio : undefined,
+            sectionIndex: typeof e.data.sectionIndex === 'number' ? e.data.sectionIndex : undefined,
+            sectionOffsetPx: typeof e.data.sectionOffsetPx === 'number' ? e.data.sectionOffsetPx : undefined,
+          })
         }
       }
       if (e.data?.type === 'infographic-draw-start' && typeof e.data?.slideIndex === 'number' && e.data?.stroke && (e.source === studentViewWindowRef.current || e.data?.fromStudent === true)) {
@@ -7833,9 +8040,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       const wb = whiteboardStateRef.current
       publishSessionCommand({
         type: 'whiteboard-sync',
-        objects: wb.objects,
-        camera: wb.camera,
-        grid: wb.grid,
+        ...serializeWhiteboardSnapshot(wb),
       })
     }
   }, [worksheetId, studentViewOpened, currentVisualShowsInfographic, leftPanelMode, infographicSourceView, phoneSessionId, phoneFollowerId, publishSessionCommand])
@@ -7900,6 +8105,23 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     if (fromBlocks.length > 0) return fromBlocks
     return slide.content ? [slide.content.trim()] : []
   })()
+  const curriculumFsPayload: CurriculumFullscreenPayload = {
+    title: topic || (worksheetId ? tr('Phiếu bài tập', 'Worksheet', '练习', 'ワークシート', '워크시트') : tr('Giáo trình', 'Curriculum', '课程', 'カリキュラム', '교육과정')),
+    sections,
+    content,
+    highlightIndex,
+    matchRangesBySection: sections.map((section) => getMatchRangesInSection(section, slideTextsForMatch)),
+  }
+  curriculumFsPayloadRef.current = curriculumFsPayload
+  useEffect(() => {
+    if (!curriculumFullscreenOpen) return
+    const scroller = findVisibleCurriculumFsScroller()
+    sendToStudentView({
+      type: 'curriculum-fullscreen-open',
+      ...curriculumFsPayloadRef.current,
+      ...(scroller ? { scroll: readCurriculumFullscreenScroll(scroller) } : {}),
+    })
+  }, [curriculumFullscreenOpen, currentIndex, content, topic, highlightIndex, sendToStudentView])
   useEffect(() => {
     if (sections.length === 0 || leftPanelMode !== 'curriculum') return
     const el = firstMatchRef.current ?? sectionRefs.current[highlightIndex]
@@ -7913,7 +8135,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
   }, [])
 
   useEffect(() => {
-    if (!visualFullscreenOpen && !infographicFullscreenOpen) return
+    if (!visualFullscreenOpen && !infographicFullscreenOpen && !curriculumFullscreenOpen) return
     const onKey = (e: KeyboardEvent) => {
       if (studioKeyboardPausedRef.current) return
       const el = e.target as HTMLElement | null
@@ -7927,10 +8149,11 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       if (e.key !== 'Escape') return
       if (visualFullscreenOpen) closeTeacherVisualFullscreen()
       if (infographicFullscreenOpen) closeTeacherInfographicFullscreen()
+      if (curriculumFullscreenOpen) closeTeacherCurriculumFullscreen()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [visualFullscreenOpen, infographicFullscreenOpen, closeTeacherVisualFullscreen, closeTeacherInfographicFullscreen, goExpandedImage])
+  }, [visualFullscreenOpen, infographicFullscreenOpen, curriculumFullscreenOpen, closeTeacherVisualFullscreen, closeTeacherInfographicFullscreen, closeTeacherCurriculumFullscreen, goExpandedImage])
 
   const replaceLessonTextOnce = (haystack: string, from: string, to: string) => replaceCurriculumExercise(haystack, from, to)
 
@@ -8119,13 +8342,16 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
   applySharedWhiteboardRef.current = (raw) => {
     if (whiteboardDirtyRef.current) return
     if (!raw || typeof raw !== 'object') return
-    const src = raw as { objects?: unknown; camera?: unknown; grid?: unknown }
+    const src = raw as { objects?: unknown; camera?: unknown; grid?: unknown; mode?: unknown; space3d?: unknown }
     const objects = sanitizeWhiteboardObjects(src.objects)
     const camera = sanitizeWhiteboardCamera(src.camera)
     const grid = typeof src.grid === 'boolean' ? src.grid : whiteboardStateRef.current.grid
+    const mode = src.mode === '3d' ? '3d' as const : src.mode === '2d' ? '2d' as const : whiteboardStateRef.current.mode
+    const space3d = src.space3d !== undefined ? sanitizeSpace3DState(src.space3d) : whiteboardStateRef.current.space3d
+    const payload = { objects, camera, grid, ...(mode ? { mode } : {}), ...(space3d ? { space3d } : {}) }
     let sig = ''
     try {
-      sig = JSON.stringify({ objects, camera, grid })
+      sig = JSON.stringify(payload)
     } catch {
       return
     }
@@ -8134,16 +8360,12 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     whiteboardPostSigRef.current = sig
     commitWhiteboardRef.current({
       ...whiteboardStateRef.current,
-      objects,
-      camera,
-      grid,
+      ...payload,
       draft: whiteboardStateRef.current.draft,
     })
     sendToStudentViewRef.current({
       type: 'whiteboard-sync',
-      objects,
-      camera,
-      grid,
+      ...payload,
     })
   }
   const markWhiteboardLinkReady = () => {
@@ -8252,11 +8474,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     infographicSourceView,
     leftPanelMode,
     fullSlide,
-    whiteboard: {
-      objects: whiteboardState.objects,
-      camera: whiteboardState.camera,
-      grid: whiteboardState.grid,
-    },
+    whiteboard: serializeWhiteboardSnapshot(whiteboardState),
     teacherTimerSeconds,
     teacherTimerRunning,
     remoteAutoPlay,
@@ -8278,6 +8496,9 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       point = clientPointForWhiteboardPointer(
         {
           boardChrome: msg.boardChrome === true,
+          space3d: msg.space3d === true,
+          dx3d: typeof msg.dx3d === 'number' ? msg.dx3d : undefined,
+          dy3d: typeof msg.dy3d === 'number' ? msg.dy3d : undefined,
           relX: typeof msg.relX === 'number' ? msg.relX : undefined,
           relY: typeof msg.relY === 'number' ? msg.relY : undefined,
           worldX: typeof msg.worldX === 'number' ? msg.worldX : undefined,
@@ -8285,6 +8506,23 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
         },
         whiteboardStateRef.current.camera,
       )
+    } else if (msg.curriculumFullscreen === true) {
+      const currPt = clientPointForCurriculumFullscreenPointer({
+        sectionIndex: typeof msg.sectionIndex === 'number' ? msg.sectionIndex : undefined,
+        relX: typeof msg.relX === 'number' ? msg.relX : undefined,
+        relY: typeof msg.relY === 'number' ? msg.relY : undefined,
+      })
+      if (currPt) {
+        let rx = currPt.x
+        let ry = currPt.y
+        if (currPt.anchorEl) {
+          const revealed = revealClientPointInScroller(currPt.scroller, rx, ry)
+          if (revealed.scrolled) curriculumFsRemoteScrollUntilRef.current = Date.now() + 260
+          rx = revealed.x
+          ry = revealed.y
+        }
+        point = { x: rx, y: ry }
+      }
     } else if (typeof msg.syncAnchor === 'string' && typeof msg.relX === 'number' && typeof msg.relY === 'number') {
       const el = document.querySelector(`[data-pointer-sync-id="${CSS.escape(msg.syncAnchor)}"]`) as HTMLElement | null
       const rect = el?.getBoundingClientRect()
@@ -8551,6 +8789,36 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     } else if (type === 'infographic-fullscreen-close') {
       setInfographicFullscreenOpen(false)
       relayStudent()
+    } else if (type === 'whiteboard-fullscreen-open') {
+      setVisualFullscreenOpen(false)
+      setInfographicFullscreenOpen(false)
+      setCurriculumFullscreenOpen(false)
+      setLeftPanelMode('whiteboard')
+      setWhiteboardFullscreenOpen(true)
+      relayStudent()
+    } else if (type === 'whiteboard-fullscreen-close') {
+      setWhiteboardFullscreenOpen(false)
+      relayStudent()
+    } else if (type === 'curriculum-fullscreen-open') {
+      setVisualFullscreenOpen(false)
+      setInfographicFullscreenOpen(false)
+      setWhiteboardFullscreenOpen(false)
+      setCurriculumFullscreenOpen(true)
+      relayStudent()
+    } else if (type === 'curriculum-fullscreen-close') {
+      setCurriculumFullscreenOpen(false)
+      relayStudent()
+    } else if (type === 'curriculum-fullscreen-scroll') {
+      const scroller = findVisibleCurriculumFsScroller()
+      if (scroller) {
+        curriculumFsRemoteScrollUntilRef.current = Date.now() + 220
+        applyCurriculumFullscreenScroll(scroller, {
+          scrollRatio: typeof msg.scrollRatio === 'number' ? msg.scrollRatio : undefined,
+          sectionIndex: typeof msg.sectionIndex === 'number' ? msg.sectionIndex : undefined,
+          sectionOffsetPx: typeof msg.sectionOffsetPx === 'number' ? msg.sectionOffsetPx : undefined,
+        })
+      }
+      relayStudent()
     } else if (type === 'english-word-lookup-sync') {
       relayStudent()
     } else if (type === 'infographic-draw-start') {
@@ -8642,6 +8910,10 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
           }
         }
       }
+      if (type === 'whiteboard-3d-sync') {
+        figureSimHostRef.current = false
+        setFigureSimHost(false)
+      }
       if (type === 'whiteboard-sync' && whiteboardDirtyRef.current) {
         relayStudent()
         return
@@ -8650,11 +8922,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       const next = applyRemoteWhiteboard(whiteboardStateRef.current, msg)
       if (!whiteboardDirtyRef.current) {
         try {
-          whiteboardPostSigRef.current = JSON.stringify({
-            objects: next.objects,
-            camera: next.camera,
-            grid: next.grid,
-          })
+          whiteboardPostSigRef.current = JSON.stringify(serializeWhiteboardSnapshot(next))
         } catch {
           whiteboardPostSigRef.current = ''
         }
@@ -8663,12 +8931,10 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       const board = whiteboardStateRef.current
       relayStudent()
       // Đồng bộ nét vẽ. Không đổi cột học sinh sang bảng trắng — chỉ nút Bảng trắng mới làm việc đó.
-      if (type !== 'whiteboard-draft' && type !== 'whiteboard-camera') {
+      if (type !== 'whiteboard-draft' && type !== 'whiteboard-camera' && type !== 'whiteboard-3d-camera') {
         deliverStudentWindow({
           type: 'whiteboard-sync',
-          objects: board.objects,
-          camera: board.camera,
-          grid: board.grid,
+          ...serializeWhiteboardSnapshot(board),
         })
       }
     } else {
@@ -9125,7 +9391,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     const liveNow = whiteboardStateRef.current
     let sig = ''
     try {
-      sig = JSON.stringify({ objects: liveNow.objects, camera: liveNow.camera, grid: liveNow.grid })
+      sig = JSON.stringify(serializeWhiteboardSnapshot(liveNow))
     } catch {
       return
     }
@@ -9133,7 +9399,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     let cancel = false
     const handle = window.setTimeout(() => {
       const live = whiteboardStateRef.current
-      const body = { objects: live.objects, camera: live.camera, grid: live.grid }
+      const body = serializeWhiteboardSnapshot(live)
       let liveSig = ''
       try {
         liveSig = JSON.stringify(body)
@@ -9160,11 +9426,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
           if (typeof data.whiteboardGen === 'number') seenWhiteboardGenRef.current = data.whiteboardGen
           whiteboardPostSigRef.current = liveSig
           try {
-            const still = JSON.stringify({
-              objects: whiteboardStateRef.current.objects,
-              camera: whiteboardStateRef.current.camera,
-              grid: whiteboardStateRef.current.grid,
-            })
+            const still = JSON.stringify(serializeWhiteboardSnapshot(whiteboardStateRef.current))
             if (still === liveSig) whiteboardDirtyRef.current = false
           } catch {
             whiteboardDirtyRef.current = false
@@ -9195,7 +9457,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
         keepalive: true,
         body: JSON.stringify({
           id,
-          whiteboard: { objects: live.objects, camera: live.camera, grid: live.grid },
+          whiteboard: serializeWhiteboardSnapshot(live),
           seenRevision: seenRevisionRef.current,
           seenWhiteboardGen: seenWhiteboardGenRef.current,
         }),
@@ -10384,7 +10646,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
         >
         <div className={cn('flex items-center w-max min-w-full', narrowTeacherLayout ? 'gap-1.5 flex-nowrap justify-start' : 'gap-2 md:gap-3 flex-nowrap justify-end')}>
           <div className={cn('flex items-center shrink-0 min-w-max', narrowTeacherLayout ? 'gap-1.5 flex-nowrap' : 'gap-2 md:gap-3 flex-wrap md:flex-nowrap landscape:flex-nowrap')}>
-            {!worksheetId && slides.length > 0 && !isEnglishCurriculumSubject(lessonSubjectId) ? (() => {
+            {!worksheetId && slides.length > 0 ? (() => {
               const bilingualSwitchOn = bilingualMode || hasNativeBilingual
               return (
                 <button
@@ -10395,9 +10657,13 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                   disabled={bilingualLoading}
                   onClick={() => void handleToggleBilingualMode()}
                   title={
-                    bilingualSwitchOn
-                      ? tr('Gạt tắt để chỉ hiện Tiếng Việt', 'Turn off to show Vietnamese only', '关闭仅显示越南语', 'オフにしてベトナム語のみ表示', '꺼서 베트남어만 표시')
-                      : tr('Gạt bật Song ngữ Việt Anh (tự động dùng kho chung + nghe Anh-Anh & tra từ)', 'Turn on Bilingual Vietnamese–English (shared cache + British English audio & lookup)', '开启越英双语（共享库+英式朗读与查词）', 'バイリンガルをオン（共有キャッシュ＋英式音声・辞書）', '이중 언어 켜기(공유 캐시 + 영국식 발음/사전)')
+                    isEnglishLessonSubject
+                      ? bilingualSwitchOn
+                        ? tr('Gạt tắt để chỉ hiện Tiếng Anh', 'Turn off to show English only', '关闭仅显示英语', 'オフにして英語のみ表示', '꺼서 영어만 표시')
+                        : tr('Gạt bật Song ngữ Anh Việt để hiển thị thêm phụ đề Tiếng Việt', 'Turn on Bilingual EN–VI to show Vietnamese subtitles', '开启英越双语以显示越南语字幕', 'バイリンガルをオンにしてベトナム語字幕を表示', '이중 언어를 켜서 베트남어 자막 표시')
+                      : bilingualSwitchOn
+                        ? tr('Gạt tắt để chỉ hiện Tiếng Việt', 'Turn off to show Vietnamese only', '关闭仅显示越南语', 'オフにしてベトナム語のみ表示', '꺼서 베트남어만 표시')
+                        : tr('Gạt bật Song ngữ Việt Anh (tự động dùng kho chung + nghe Anh-Anh & tra từ)', 'Turn on Bilingual Vietnamese–English (shared cache + British English audio & lookup)', '开启越英双语（共享库+英式朗读与查词）', 'バイリンガルをオン（共有キャッシュ＋英式音声・辞書）', '이중 언어 켜기(공유 캐시 + 영국식 발음/사전)')
                   }
                   className={cn(
                     'inline-flex shrink-0 items-center rounded-lg border font-semibold whitespace-nowrap transition-colors disabled:opacity-60',
@@ -10416,10 +10682,16 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                     {narrowTeacherLayout
                       ? bilingualLoading
                         ? '...'
-                        : 'VI·EN'
+                        : isEnglishLessonSubject
+                          ? 'EN·VI'
+                          : 'VI·EN'
                       : bilingualLoading
-                        ? tr('Đang bật Song ngữ...', 'Enabling bilingual...', '开启双语中...', 'バイリンガル切替中...', '이중 언어 전환 중...')
-                        : tr('Song ngữ Việt Anh', 'Bilingual VI–EN', '越英双语', 'バイリンガル', '이중 언어')}
+                        ? isEnglishLessonSubject
+                          ? tr('Đang bật phụ đề...', 'Enabling subtitles...', '开启字幕中...', '字幕切替中...', '자막 켜는 중...')
+                          : tr('Đang bật Song ngữ...', 'Enabling bilingual...', '开启双语中...', 'バイリンガル切替中...', '이중 언어 전환 중...')
+                        : isEnglishLessonSubject
+                          ? tr('Song ngữ Anh Việt', 'Bilingual EN–VI', '英越双语', '英越バイリンガル', '영-베 이중 언어')
+                          : tr('Song ngữ Việt Anh', 'Bilingual VI–EN', '越英双语', 'バイリンガル', '이중 언어')}
                   </span>
                   {narrowTeacherLayout ? (
                     <span
@@ -10597,8 +10869,10 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       ) : (
         <div
           className={cn(
-            'flex-1 flex min-h-0 isolate w-full',
-            narrowTeacherLayout ? 'flex-col overflow-hidden' : apple.mac ? 'w-full min-w-0 flex-row overflow-hidden' : 'shrink-0 flex-row justify-end overflow-hidden'
+            'flex-1 flex min-h-0 w-full',
+            !whiteboardFullscreenOpen && 'isolate',
+            narrowTeacherLayout ? 'flex-col overflow-hidden' : apple.mac ? 'w-full min-w-0 flex-row overflow-hidden' : 'shrink-0 flex-row justify-end overflow-hidden',
+            whiteboardFullscreenOpen && '!overflow-visible'
           )}
         >
           <div
@@ -10620,16 +10894,17 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
           >
           <div
             className={cn(
-              'min-w-0 flex flex-col overflow-hidden isolate bg-slate-900/20 border-slate-700/60',
+              'min-w-0 flex flex-col bg-slate-900/20 border-slate-700/60',
+              !whiteboardFullscreenOpen && 'overflow-hidden isolate',
               narrowTeacherLayout
                 ? cn(
                     'w-full border-b border-r-0',
                     leftPanelMode === 'whiteboard' ? 'min-h-0 basis-0 flex-[1.55]' : 'h-auto shrink-0',
-                    fullSlide && 'hidden',
+                    fullSlide && !whiteboardFullscreenOpen && 'hidden',
                   )
                 : 'shrink-0 border-r',
               /* Luôn 50% — không đổi 45%/50% theo tab (nguyên nhân cụm Giáo trình|Infographic|Visual bị nhảy) */
-              !narrowTeacherLayout && (fullSlide ? 'hidden' : 'w-1/2')
+              !narrowTeacherLayout && (fullSlide && !whiteboardFullscreenOpen ? 'hidden' : 'w-1/2')
             )}
           >
             {/* Cùng chiều cao với header cột phải (md:h-14). w-full + min-w-0: nội dung markdown không làm giãn cột và đẩy cụm tab. */}
@@ -10663,34 +10938,53 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                     </button>
                   )}
                   {(() => {
+                    const hasCurriculumText = Boolean(content || sections.length > 0)
                     const canExpandCurriculumLeft =
-                      worksheetId
-                        ? currentVisualHasAny
+                      leftPanelMode === 'whiteboard'
+                        ? !worksheetId
                         : leftPanelMode === 'curriculum'
-                            ? currentVisualHasAny || !!activeVisualInfographic
-                            : currentVisualHasAny
+                          ? hasCurriculumText
+                          : leftPanelMode === 'infographic'
+                            ? !worksheetId && !!activeVisualInfographic
+                            : currentVisualHasAny || (!worksheetId && !!activeVisualInfographic)
                     const runExpand = () => {
-                      if (worksheetId) {
-                        if (currentVisualHasAny) openTeacherVisualFullscreen()
+                      if (leftPanelMode === 'whiteboard') {
+                        if (!worksheetId) {
+                          if (whiteboardFullscreenOpen) closeTeacherWhiteboardFullscreen()
+                          else openTeacherWhiteboardFullscreen()
+                        }
                         return
                       }
                       if (leftPanelMode === 'curriculum') {
-                        if (currentVisualHasAny) openTeacherVisualFullscreen()
-                        else if (activeVisualInfographic) openTeacherInfographicFullscreen()
+                        if (hasCurriculumText) {
+                          if (curriculumFullscreenOpen) closeTeacherCurriculumFullscreen()
+                          else openTeacherCurriculumFullscreen()
+                        }
+                        return
+                      }
+                      if (leftPanelMode === 'infographic') {
+                        if (!worksheetId && activeVisualInfographic) openTeacherInfographicFullscreen()
                         return
                       }
                       if (currentVisualHasAny) openTeacherVisualFullscreen()
+                      else if (!worksheetId && activeVisualInfographic) openTeacherInfographicFullscreen()
                     }
                     const expandTitle =
-                      worksheetId || leftPanelMode === 'visual'
-                        ? currentVisualHasAny
-                          ? tr('Mở rộng Visual toàn màn hình', 'Visual fullscreen', '视觉全屏', 'ビジュアル全画面', '비주얼 전체 화면')
-                          : tr('Chưa có nội dung Visual trên slide này', 'No visual content on this slide', '此幻灯片尚无视觉内容', 'このスライドにビジュアルがありません', '이 슬라이드에 비주얼 없음')
-                        : currentVisualHasAny
-                          ? tr('Mở rộng Visual toàn màn hình', 'Visual fullscreen', '视觉全屏', 'ビジュアル全画面', '비주얼 전체 화면')
-                          : activeVisualInfographic
-                            ? tr('Infographic toàn màn hình', 'Infographic fullscreen', '信息图全屏', 'インフォグラフィック全画面', '인포그래픽 전체 화면')
-                            : tr('Chưa có Visual hoặc infographic trên slide này', 'No visual or infographic for this slide', '此幻灯片尚无视觉或信息图', 'このスライドにビジュアル/インフォがありません', '이 슬라이드에 비주얼/인포 없음')
+                      leftPanelMode === 'whiteboard'
+                        ? tr('Mở rộng Bảng trắng toàn màn hình', 'Whiteboard fullscreen', '白板全屏', 'ホワイトボード全画面', '화이트보드 전체 화면')
+                        : leftPanelMode === 'curriculum'
+                          ? worksheetId
+                            ? tr('Mở rộng Phiếu bài tập toàn màn hình', 'Worksheet fullscreen', '练习全屏', 'ワークシート全画面', '워크시트 전체 화면')
+                            : tr('Mở rộng Giáo trình toàn màn hình', 'Curriculum fullscreen', '课程全屏', 'カリキュラム全画面', '교육과정 전체 화면')
+                          : leftPanelMode === 'infographic'
+                            ? activeVisualInfographic
+                              ? tr('Infographic toàn màn hình', 'Infographic fullscreen', '信息图全屏', 'インフォグラフィック全画面', '인포그래픽 전체 화면')
+                              : tr('Chưa có infographic', 'No infographic', '尚无信息图', 'インフォグラフィックがありません', '인포그래픽 없음')
+                            : currentVisualHasAny
+                              ? tr('Mở rộng Visual toàn màn hình', 'Visual fullscreen', '视觉全屏', 'ビジュアル全画面', '비주얼 전체 화면')
+                              : !worksheetId && activeVisualInfographic
+                                ? tr('Infographic toàn màn hình', 'Infographic fullscreen', '信息图全屏', 'インフォグラフィック全画面', '인포그래픽 전체 화면')
+                                : tr('Chưa có nội dung Visual trên slide này', 'No visual content on this slide', '此幻灯片尚无视觉内容', 'このスライドにビジュアルがありません', '이 슬라이드에 비주얼 없음')
                     return (
                       <button
                         type="button"
@@ -10698,7 +10992,6 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                         onMouseDown={(e) => {
                           e.preventDefault()
                           e.stopPropagation()
-                          if (canExpandCurriculumLeft) runExpand()
                         }}
                         onClick={(e) => {
                           e.preventDefault()
@@ -10723,9 +11016,34 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                 </div>
               </div>
             </div>
-            <div ref={teacherLeftColumnScrollRef} className={cn('min-w-0 flex-1 overflow-y-scroll overflow-x-hidden overscroll-y-contain p-4 space-y-3 pr-2 scroll-smooth min-h-0 text-left', leftWidePanel && 'p-0 pr-0 space-y-0 overflow-hidden')}>
+            <div ref={teacherLeftColumnScrollRef} className={cn('min-w-0 flex-1 overflow-y-scroll overflow-x-hidden overscroll-y-contain p-4 space-y-3 pr-2 scroll-smooth min-h-0 text-left', leftWidePanel && 'p-0 pr-0 space-y-0 overflow-hidden', whiteboardFullscreenOpen && '!overflow-visible')}>
               {leftPanelMode === 'whiteboard' ? (
-                <div className="flex h-full min-h-0 flex-col">
+                <div
+                  className={
+                    whiteboardFullscreenOpen
+                      ? 'fixed inset-0 z-[105] flex min-h-0 flex-col bg-slate-950'
+                      : 'flex h-full min-h-0 flex-col'
+                  }
+                >
+                  {whiteboardFullscreenOpen ? (
+                    <div
+                      data-teacher-chrome
+                      className="z-20 flex h-11 w-full shrink-0 items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/95 px-3 text-white sm:h-12 sm:px-4"
+                    >
+                      <span className="min-w-0 truncate text-sm font-medium text-sky-200">
+                        {tr('Bảng trắng', 'Whiteboard', '白板', 'ホワイトボード', '화이트보드')}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={closeTeacherWhiteboardFullscreen}
+                        className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-white/15 px-3 text-xs font-medium text-white transition-colors hover:bg-white/25 sm:text-sm"
+                        title={tr('Thu gọn', 'Exit fullscreen', '收起', '閉じる', '닫기')}
+                      >
+                        <Minimize2 className="h-4 w-4" aria-hidden />
+                        <span>{tr('Thu gọn', 'Close', '收起', '閉じる', '닫기')}</span>
+                      </button>
+                    </div>
+                  ) : null}
                   <div className="h-full min-h-0 flex-1">
                     <TeacherWhiteboardCanvas
                       state={whiteboardState}
@@ -10745,6 +11063,9 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                           type: point.click ? 'mouse-click' : 'mouse-pos',
                           whiteboard: true,
                           boardChrome: point.boardChrome === true,
+                          space3d: point.space3d === true,
+                          dx3d: point.dx3d,
+                          dy3d: point.dy3d,
                           relX: point.relX,
                           relY: point.relY,
                           worldX: point.worldX,
@@ -11794,7 +12115,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                                                 b.header
                                               )
                                             ) : (
-                                              tr('Nội dung', 'Content', '内容', '内容', '내용')
+                                              isEnglishLessonSubject ? 'Content' : tr('Nội dung', 'Content', '内容', '内容', '내용')
                                             )}
                                           </span>
                                         </div>
@@ -12485,6 +12806,31 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
           </div>
         )
       })()}
+      {curriculumFullscreenOpen && (
+        <CurriculumFullscreenOverlay
+          payload={curriculumFsPayload}
+          remoteScrollApplyUntilRef={curriculumFsRemoteScrollUntilRef}
+          onClose={closeTeacherCurriculumFullscreen}
+          onScrollSync={(scroll) => {
+            sendToStudentView({ type: 'curriculum-fullscreen-scroll', ...scroll })
+          }}
+          onLivePointer={(point) => {
+            studentMouseRef.current?.hide()
+            if (!point) {
+              sendToStudentView({ type: 'mouse-pos', curriculumFullscreen: true, hide: true })
+              return
+            }
+            sendToStudentView({
+              type: point.click ? 'mouse-click' : 'mouse-pos',
+              curriculumFullscreen: true,
+              sectionIndex: point.sectionIndex,
+              relX: point.relX,
+              relY: point.relY,
+            })
+          }}
+          tr={tr}
+        />
+      )}
       {slides[quizPopupSlideIndex] && (
         <QuizPopupDialog
           open={quizPopupOpen}

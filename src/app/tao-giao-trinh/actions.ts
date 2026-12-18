@@ -452,14 +452,25 @@ function sanitizeStudentFacingText(text: string): string {
   return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim()
 }
 
-function buildLessonSlidesFallback(lessonTitle: string, lessonMarkdown: string): WorksheetSlideRow[] {
+function buildLessonSlidesFallback(
+  lessonTitle: string,
+  lessonMarkdown: string,
+  subjectId?: string | null
+): WorksheetSlideRow[] {
   const normalized = sanitizeStudentFacingText(normalizeLessonMarkdownText(lessonMarkdown))
   if (!normalized) return []
   const pieces = normalized
     .split(/\n{2,}/)
     .map((p) => p.replace(/^[-*]\s+/gm, '').trim())
     .filter((p) => p.length > 0)
-  return buildLessonSlidesFromPieces(lessonTitle, pieces)
+  const isEnglishSubject = isEnglishCurriculumSubject(subjectId)
+  return buildLessonSlidesFromPieces(
+    lessonTitle,
+    pieces,
+    isEnglishSubject
+      ? { defaultHeader: 'Content', continuationSuffix: '(cont.)', defaultLessonTitle: 'Lesson' }
+      : undefined
+  )
 }
 
 function lessonSlideTextLength(slides: WorksheetSlideRow[]): number {
@@ -484,27 +495,49 @@ async function generateSlidesForLessonByAI(params: {
     generationConfig: { temperature: 0.2, responseMimeType: 'application/json' },
   })
   const isEnglishSubject = isEnglishCurriculumSubject(params.subjectId)
+  const fitOptions = isEnglishSubject
+    ? { defaultHeader: 'Content', continuationSuffix: '(cont.)', defaultLessonTitle: 'Lesson' }
+    : undefined
   const bilingualSlideRules = isEnglishSubject
-    ? `- Môn Tiếng Anh: giải thích quy tắc ngắn gọn bằng tiếng Việt (ngôn ngữ chính giúp học sinh hiểu nhanh) và đặt mỗi câu ví dụ / mẫu câu tiếng Anh Anh-Anh (en-GB) trên MỘT DÒNG RIÊNG rõ ràng để có nút nghe phát âm và bấm tra từ.`
+    ? `- ĐÂY LÀ GIÁO TRÌNH MÔN TIẾNG ANH — BẮT BUỘC VIẾT 100% BẰNG TIẾNG ANH ANH-ANH (British English — en-GB) CHO TOÀN BỘ CHỮ CHIẾU TRÊN SLIDE (phù hợp trình độ học sinh ${params.gradeLevelId ? gradeLevelLabel(params.gradeLevelId) : 'phổ thông'}):
+  + "title": 100% TIẾNG ANH (ví dụ: "Present Simple Tense", "Vocabulary: Daily Routines", "Pronunciation: /s/ and /z/"). TUYỆT ĐỐI KHÔNG chèn tiếng Việt vào tiêu đề slide.
+  + "header" của mỗi block: 100% TIẾNG ANH (ví dụ: "Grammar Rule", "Structure", "Examples", "Vocabulary", "Pronunciation", "Practice", "Remember"). TUYỆT ĐỐI KHÔNG dùng tiêu đề tiếng Việt như "Quy tắc", "Ví dụ", "Nội dung".
+  + "content" của mỗi block: 100% TIẾNG ANH ANH-ANH (en-GB) — quy tắc, giải thích ngắn gọn, từ vựng, cấu trúc, ví dụ và câu luyện tập đều viết bằng tiếng Anh rõ ràng, tự nhiên. Đặt MỖI câu / quy tắc / ví dụ trên MỘT DÒNG RIÊNG (cách nhau bằng \\n) để học sinh có thể bấm nghe phát âm từng dòng và bấm từng từ tiếng Anh để tra nghĩa.
+  + KHÔNG viết bản dịch hay phụ đề tiếng Việt trong slide mặc định (phụ đề tiếng Việt sẽ được hệ thống bật bổ sung riêng khi giáo viên bật chế độ Song ngữ).`
     : `- BẮT BUỘC TẠO SONG NGỮ VIỆT–ANH NGAY TỪ ĐẦU (Tiếng Việt là CHÍNH, Tiếng Anh Anh-Anh en-GB là PHỤ, phù hợp học sinh ${params.gradeLevelId ? gradeLevelLabel(params.gradeLevelId) : 'phổ thông'}):
   + "title": viết dạng "Tiêu đề tiếng Việt — English Title".
   + "header" của mỗi block: viết dạng "Quy tắc — Rule", "Ví dụ — Example" (Tiếng Việt — English).
   + "content" của mỗi block: với MỖI câu / ý / bước giải tiếng Việt (ngôn ngữ chính, dễ hiểu, bám sát SGK), viết ngay câu dịch tiếng Anh Anh-Anh (en-GB, ngôn ngữ phụ, chuẩn thuật ngữ môn học) ở DÒNG KẾ TIẾP (luân phiên 1 dòng Tiếng Việt rồi 1 dòng Tiếng Anh tương ứng của chính câu đó, cách nhau bằng ký tự xuống dòng \\n).
   + Giữ nguyên 100% số liệu, biến số, ký hiệu toán/lý/hóa và đáp án ở cả hai ngôn ngữ.`
+  const slideImageHint = isEnglishSubject
+    ? `- Mỗi slide đủ để vẽ một ảnh trợ giảng song ngữ (tiếng Anh chữ to là chính, phụ đề tiếng Việt nhỏ hơn bên dưới) và ra một câu hỏi tình huống từ ví dụ trên slide đó.`
+    : `- Mỗi slide đủ để vẽ một ảnh trợ giảng song ngữ Việt–Anh và ra một câu hỏi tình huống từ ví dụ trên slide đó.`
   const slideCountRules = `- Tạo đúng ${LESSON_SLIDES_PER_LESSON} slide, không hơn không kém. Không cắt bớt slide và không bỏ slide.
 - ${LESSON_SLIDES_PER_LESSON} slide phải chứa đủ mọi ý của tiết, theo đúng thứ tự giáo trình. Không bỏ ý để vừa số lượng. Không cắt cụt một ý giữa chừng.
 - Nếu tiết có hơn ${LESSON_SLIDES_PER_LESSON} ý: gộp các ý liền nhau vào cùng một slide và viết đủ từng ý.
 - Nếu tiết có ít hơn ${LESSON_SLIDES_PER_LESSON} ý: tách ý dài thành các phần trọn (quy tắc, ví dụ, bước giải, luyện tập có trong tiết) để đủ ${LESSON_SLIDES_PER_LESSON} slide. Không bịa ý ngoài giáo trình.
-- Mỗi slide đủ để vẽ một ảnh trợ giảng song ngữ Việt–Anh và ra một câu hỏi tình huống từ ví dụ trên slide đó.`
+${slideImageHint}`
+  const jsonSchemaExample = isEnglishSubject
+    ? `{"slides":[{"title":"English Slide Title","blocks":[{"header":"Grammar Rule","content":"..."},{"header":"Examples","content":"..."}],"teacherNotes":"Ngã rẽ: ...\\nVì sao: ..."}]}`
+    : `{"slides":[{"title":"Tiêu đề tiếng Việt — English Title","blocks":[{"header":"Quy tắc — Rule","content":"..."},{"header":"Ví dụ — Example","content":"..."}],"teacherNotes":"Ngã rẽ: ...\\nVì sao: ..."}]}`
+  const retrySchemaExample = isEnglishSubject
+    ? `{"slides":[{"title":"English Slide Title","blocks":[{"header":"Key Point","content":"..."}]}]}`
+    : `{"slides":[{"title":"Tiêu đề tiếng Việt — English Title","blocks":[{"header":"Nội dung — Content","content":"..."}]}]}`
+  const studentSlideStyleRule = isEnglishSubject
+    ? `- Slide chiếu cho học sinh: block "Grammar Rule" / "Key Point" / "Vocabulary" nêu quy tắc hoặc kiến thức ngắn gọn bằng tiếng Anh chuẩn Anh-Anh (en-GB); block "Examples" / "Practice" đưa câu ví dụ, hội thoại hoặc bài tập ngắn bằng tiếng Anh (mỗi câu một dòng riêng). Nếu nguồn giáo trình viết lời giải thích bằng tiếng Việt, hãy chuyển sang câu tiếng Anh ngắn gọn, dễ hiểu phù hợp trình độ học sinh.`
+    : `- Slide chiếu cho học sinh: "Quy tắc — Rule" là một câu hoặc một công thức (có bản tiếng Anh ngay dòng dưới). "Ví dụ — Example" là một tình huống hoặc một phép tính có số, lấy từ ví dụ giáo trình tự đặt. Nếu ví dụ đó có lời giải thì đưa đủ bước chính (mỗi dòng tiếng Việt kèm 1 dòng tiếng Anh tương ứng ngay bên dưới).`
+  const retryBlockRule = isEnglishSubject
+    ? `- Mỗi slide có các block bằng tiếng Anh như "Grammar Rule" / "Key Point", "Examples" / "Practice" (100% tiếng Anh cho title, header và content), và teacherNotes dạng "Ngã rẽ: ...\\nVì sao: ...".`
+    : `- Mỗi slide có block "Quy tắc — Rule", block "Ví dụ — Example" có số hoặc tình huống, và teacherNotes dạng "Ngã rẽ: ...\\nVì sao: ...".`
   const prompt = `Tạo slide cho đúng MỘT TIẾT học từ markdown dưới đây.
 Trả JSON:
-{"slides":[{"title":"Tiêu đề tiếng Việt — English Title","blocks":[{"header":"Quy tắc — Rule","content":"..."},{"header":"Ví dụ — Example","content":"..."}],"teacherNotes":"Ngã rẽ: ...\\nVì sao: ..."}]}
+${jsonSchemaExample}
 
 Yêu cầu:
 ${slideCountRules}
 ${bilingualSlideRules}
 - Bám mạch kiến thức của giáo trình tiết đã cho.
-- Slide chiếu cho học sinh: "Quy tắc — Rule" là một câu hoặc một công thức (có bản tiếng Anh ngay dòng dưới). "Ví dụ — Example" là một tình huống hoặc một phép tính có số, lấy từ ví dụ giáo trình tự đặt. Nếu ví dụ đó có lời giải thì đưa đủ bước chính (mỗi dòng tiếng Việt kèm 1 dòng tiếng Anh tương ứng ngay bên dưới).
+${studentSlideStyleRule}
 - teacherNotes chỉ để tạo câu hỏi và ảnh, không phải chữ chiếu: một lỗi học sinh hay mắc với đúng ví dụ đó, và một câu vì sao đáp án đúng.
 - Không thêm đề, số bài tập, số trang hay lời giải in trong sách.
 - Sắp xếp mạch nội dung theo đúng trình tự giáo trình (khởi động -> kiến thức -> luyện tập -> vận dụng nếu có).
@@ -514,30 +547,31 @@ ${bilingualSlideRules}
 - Không dùng LaTeX $...$, dùng Unicode dễ đọc.
 - Chỉ trả JSON hợp lệ.
 
-Tiêu đề tiết: ${params.lessonTitle || 'Tiết học'}
+Tiêu đề tiết: ${params.lessonTitle || (isEnglishSubject ? 'Lesson' : 'Tiết học')}
 
 Nội dung tiết:
 ---
 ${params.lessonMarkdown.slice(0, 90000)}
 ---`
   const retryPrompt = `Trả về JSON hợp lệ duy nhất theo schema sau:
-{"slides":[{"title":"Tiêu đề tiếng Việt — English Title","blocks":[{"header":"Nội dung — Content","content":"..."}]}]}
+${retrySchemaExample}
 
 Ràng buộc:
 - Chỉ dùng dữ liệu của MỘT tiết bên dưới.
 - Không markdown code fence, không giải thích.
 ${slideCountRules}
 ${bilingualSlideRules}
-- Mỗi slide có block "Quy tắc — Rule", block "Ví dụ — Example" có số hoặc tình huống, và teacherNotes dạng "Ngã rẽ: ...\\nVì sao: ...".
+${retryBlockRule}
 - Các ví dụ có lời giải phải giữ đủ bước lập luận chính.
 - Chỉ xuất nội dung phù hợp học sinh nhìn trên màn chiếu; loại bỏ toàn bộ nhãn điều phối tiết học cho giáo viên.
 - teacherNotes <= 280 ký tự.
 
-Tiêu đề tiết: ${params.lessonTitle || 'Tiết học'}
+Tiêu đề tiết: ${params.lessonTitle || (isEnglishSubject ? 'Lesson' : 'Tiết học')}
 Nội dung tiết:
 ---
 ${params.lessonMarkdown.slice(0, 90000)}
 ---`
+  const defaultHeader = isEnglishSubject ? 'Content' : 'Nội dung'
   const parseSlidesFromText = (raw: string): WorksheetSlideRow[] => {
     const text = cleanAiJsonText(raw)
     if (!text) return []
@@ -548,7 +582,7 @@ ${params.lessonMarkdown.slice(0, 90000)}
         const blocksRaw = Array.isArray(s.blocks) ? s.blocks : []
         const blocks = blocksRaw
           .map((b) => ({
-            header: sanitizeStudentFacingText(String(b?.header || 'Nội dung').trim()) || 'Nội dung',
+            header: sanitizeStudentFacingText(String(b?.header || defaultHeader).trim()) || defaultHeader,
             content: sanitizeStudentFacingText(String(b?.content || '').trim()),
           }))
           .filter((b) => b.content.length > 0)
@@ -590,9 +624,9 @@ ${params.lessonMarkdown.slice(0, 90000)}
         console.warn('[lesson-slides] retry-failed', retryErr)
       }
     }
-    const fitted = fitLessonSlidesToExactCount(chosen)
+    const fitted = fitLessonSlidesToExactCount(chosen, fitOptions)
     if (fitted.length === LESSON_SLIDES_PER_LESSON) return { slides: fitted, source }
-    const fallback = buildLessonSlidesFallback(params.lessonTitle, params.lessonMarkdown)
+    const fallback = buildLessonSlidesFallback(params.lessonTitle, params.lessonMarkdown, params.subjectId)
     console.warn('[lesson-slides] use-fallback', {
       lessonTitle: params.lessonTitle,
       aiSlides: chosen.length,
@@ -603,7 +637,7 @@ ${params.lessonMarkdown.slice(0, 90000)}
   } catch (err) {
     console.warn('[lesson-slides] ai-generate-error-use-fallback', err)
     return {
-      slides: buildLessonSlidesFallback(params.lessonTitle, params.lessonMarkdown),
+      slides: buildLessonSlidesFallback(params.lessonTitle, params.lessonMarkdown, params.subjectId),
       source: 'fallback-error',
     }
   }

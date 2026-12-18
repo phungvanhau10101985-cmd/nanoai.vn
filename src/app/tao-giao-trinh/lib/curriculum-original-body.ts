@@ -1,4 +1,5 @@
 import { CURRICULUM_MATH_CHECK_RULES } from '@/app/tao-giao-trinh/lib/curriculum-math-check'
+import { isEnglishCurriculumSubject } from '@/lib/english-coach/standard-english-voices'
 
 /** Dấu gắn khi lưu giáo án soạn theo mạch kiến thức. Tra bài theo SGK không dùng dấu này. */
 export const CURRICULUM_ORIGINAL_BODY_MARKER = '<!-- curriculum-body-policy:original-knowledge -->'
@@ -38,6 +39,10 @@ export function normalizeKnowledgePoints(raw: unknown, limit = 12): string[] {
 
 export function curriculumOriginalLessonRules(minutes: number, subjectId?: string | null): string {
   const mathRules = String(subjectId || '').trim().toLowerCase() === 'toan' ? `\n${CURRICULUM_MATH_CHECK_RULES}` : ''
+  const englishSubject = isEnglishCurriculumSubject(subjectId)
+  const languageRule = englishSubject
+    ? `- Riêng môn Tiếng Anh: tiêu đề tiết (title), các tiêu đề mục kiến thức, cấu trúc ngữ pháp, từ vựng, câu ví dụ và bài tập đều viết bằng tiếng Anh Anh-Anh (British English — en-GB) chuẩn, rõ ràng, tự nhiên; ghi chú điều phối ngắn cho giáo viên có thể dùng tiếng Anh hoặc tiếng Việt. Dùng ký hiệu Unicode, không LaTeX.`
+    : `- Dùng tiếng Việt, ký hiệu Unicode, không LaTeX.`
   return `Ràng buộc bắt buộc:
 - Bám mạch kiến thức của bài theo chuẩn GDPT 2018 và Công văn 5512: đúng ý cần dạy, đúng thứ tự ý.
 - Mỗi tiết gồm 4 hoạt động: Khởi động, Hình thành kiến thức, Luyện tập, Vận dụng.
@@ -46,5 +51,5 @@ export function curriculumOriginalLessonRules(minutes: number, subjectId?: strin
 - Ví dụ minh họa và bài tập luyện tập là bài mới cùng dạng, do bạn đặt. Lời giải ngắn do bạn viết cho chính bài đó.
 - Không chép câu chữ, đề, số liệu, hình hay lời giải mẫu in trong sách. Không ghi số trang, số bài tập của sách, không trích đoạn sách.
 - Cuối phần luyện tập có thể nhắc một dòng: học sinh làm bài in trong sách trên sách.
-- Dùng tiếng Việt, ký hiệu Unicode, không LaTeX.${mathRules}`
+${languageRule}${mathRules}`
 }

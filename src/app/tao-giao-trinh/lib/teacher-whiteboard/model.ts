@@ -4,6 +4,7 @@ import { solidCornerIndices } from './solid'
 import { figureClock, figureHandleAt, figureItem } from './figures'
 import { isWhiteboardImageSrc } from './image'
 import { isValidYoutubeVideoId } from './whiteboard-youtube'
+import { emptySpace3DState, sanitizeSpace3DCamera, sanitizeSpace3DState } from './space3d-types'
 import { textWorldBox } from './text'
 import type {
   WhiteboardCamera,
@@ -894,12 +895,18 @@ export function snapToObjects(p: WhiteboardPoint, objects: WhiteboardObject[], r
 export function applyWhiteboardMessage(state: WhiteboardState, msg: WhiteboardWireMessage | Record<string, unknown>): WhiteboardState {
   const type = typeof msg.type === 'string' ? msg.type : ''
   if (type === 'whiteboard-sync') {
+    const rawMode = (msg as { mode?: unknown }).mode
+    const mode = rawMode === '3d' ? '3d' : rawMode === '2d' ? '2d' : state.mode
+    const raw3d = (msg as { space3d?: unknown }).space3d
+    const space3d = raw3d !== undefined ? sanitizeSpace3DState(raw3d) : state.space3d
     return {
       ...state,
       objects: sanitizeWhiteboardObjects((msg as { objects?: unknown }).objects),
       camera: sanitizeWhiteboardCamera((msg as { camera?: unknown }).camera),
       draft: null,
       grid: typeof (msg as { grid?: unknown }).grid === 'boolean' ? Boolean((msg as { grid?: unknown }).grid) : state.grid,
+      ...(mode ? { mode } : {}),
+      ...(space3d ? { space3d } : {}),
     }
   }
   if (type === 'whiteboard-upsert') {
@@ -927,6 +934,33 @@ export function applyWhiteboardMessage(state: WhiteboardState, msg: WhiteboardWi
   if (type === 'whiteboard-grid' && typeof (msg as { grid?: unknown }).grid === 'boolean') {
     return { ...state, grid: Boolean((msg as { grid?: unknown }).grid) }
   }
+  if (type === 'whiteboard-mode') {
+    const rawMode = (msg as { mode?: unknown }).mode
+    if (rawMode !== '2d' && rawMode !== '3d') return state
+    return {
+      ...state,
+      mode: rawMode,
+      ...(rawMode === '3d' && !state.space3d ? { space3d: emptySpace3DState() } : {}),
+    }
+  }
+  if (type === 'whiteboard-3d-sync') {
+    return {
+      ...state,
+      mode: '3d',
+      space3d: sanitizeSpace3DState((msg as { space3d?: unknown }).space3d),
+    }
+  }
+  if (type === 'whiteboard-3d-camera') {
+    const prev3d = state.space3d ?? emptySpace3DState()
+    return {
+      ...state,
+      mode: '3d',
+      space3d: {
+        ...prev3d,
+        camera: sanitizeSpace3DCamera((msg as { camera?: unknown }).camera),
+      },
+    }
+  }
   return state
 }
 
@@ -938,6 +972,19 @@ export function isWhiteboardWireType(type: string): boolean {
     type === 'whiteboard-clear' ||
     type === 'whiteboard-camera' ||
     type === 'whiteboard-draft' ||
-    type === 'whiteboard-grid'
+    type === 'whiteboard-grid' ||
+    type === 'whiteboard-mode' ||
+    type === 'whiteboard-3d-sync' ||
+    type === 'whiteboard-3d-camera'
   )
+}
+
+export function serializeWhiteboardSnapshot(wb: WhiteboardState) {
+  return {
+    objects: wb.objects,
+    camera: wb.camera,
+    grid: wb.grid,
+    ...(wb.mode ? { mode: wb.mode } : {}),
+    ...(wb.space3d ? { space3d: wb.space3d } : {}),
+  }
 }

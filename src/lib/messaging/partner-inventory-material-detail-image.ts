@@ -65,13 +65,21 @@ export type PartnerMaterialDetailImageRequest = {
 
 const materialImageInflight = new Map<string, Promise<PartnerMaterialDetailFollowup | null>>()
 
+const INVALID_MATERIAL_PLACEHOLDER_RE = /^(?:nan|null|n\/a|na|undefined|none|-+|—+)$/i
+
+function cleanValidMaterialNote(raw: string | null | undefined): string {
+  const s = (raw ?? '').trim()
+  if (!s || INVALID_MATERIAL_PLACEHOLDER_RE.test(s)) return ''
+  return s
+}
+
 export function materialDetailPlanForInventoryRow(row: InvRow): {
   followup: PartnerMaterialDetailFollowup | null
   request: PartnerMaterialDetailImageRequest | null
 } {
   const existing = (row.material_detail_image_url ?? '').trim()
   if (/^https?:\/\//i.test(existing)) {
-    const material = (row.material_note ?? '').trim()
+    const material = cleanValidMaterialNote(row.material_note)
     return {
       followup: {
         inventoryId: row.id,
@@ -87,7 +95,7 @@ export function materialDetailPlanForInventoryRow(row: InvRow): {
 }
 
 function mergeInventoryTextForPitch(row: InvRow): string {
-  return [row.name, row.material_note, row.description, row.consult_note]
+  return [row.name, cleanValidMaterialNote(row.material_note), row.description, row.consult_note]
     .map((s) => (s ?? '').trim())
     .filter(Boolean)
     .join('\n')

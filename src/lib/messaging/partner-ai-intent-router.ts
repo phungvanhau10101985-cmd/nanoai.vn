@@ -223,6 +223,8 @@ export function resolvePartnerAiFinalRouteDecision(input: {
   followUpHeuristic: boolean
   /** Mã mẫu trần hoặc mã kế thừa. Chỉ thay `clarify` / classifier lỗi. Nhánh khác giữ nguyên. */
   explicitProductSku?: string | null
+  /** Mã SP gắn sẵn từ `page_context` (bấm chip trang SP / gửi kèm ngữ cảnh SP). Chỉ thay `clarify` / classifier lỗi. */
+  anchoredPageContextSku?: string | null
 }): PartnerAiRouteDecision {
   if (input.orderStatusAsk || input.policyAsk) {
     return createPartnerAiRouteDecision('policy_or_order_support', {
@@ -238,6 +240,15 @@ export function resolvePartnerAiFinalRouteDecision(input: {
       source: 'hard_rule',
       reason: 'bare_product_sku',
       category: explicitProductSku,
+      confidence: 1,
+    })
+  }
+  const anchoredPageContextSku = input.anchoredPageContextSku?.trim()
+  if (anchoredPageContextSku && (classifiedIntent === null || classifiedIntent === 'clarify')) {
+    return createPartnerAiRouteDecision('explicit_sku_consult', {
+      source: 'hard_rule',
+      reason: 'page_context_sku',
+      category: anchoredPageContextSku,
       confidence: 1,
     })
   }

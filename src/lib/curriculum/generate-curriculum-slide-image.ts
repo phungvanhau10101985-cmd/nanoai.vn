@@ -31,6 +31,7 @@ import { persistGeneratedCurriculumImage } from '@/app/tao-giao-trinh/lib/persis
 import { parseStoredCurriculumSlidesJson } from '@/app/tao-giao-trinh/lib/curriculum-slides-json'
 import type { SlideInfographic } from '@/app/tao-giao-trinh/lib/slide-infographic'
 import { fetchWorksheetCurriculumLessonSlidesJsonForLessonModePg, fetchWorksheetSlidesRowMetaAndJsonPg } from '@/lib/db/tao-giao-trinh-curriculum-pg'
+import { isEnglishCurriculumSubject } from '@/lib/english-coach/standard-english-voices'
 
 const MAX_SLIDE_TEXT = 28000
 const INFOGRAPHIC_TARGET_BYTES = 820 * 1024
@@ -88,7 +89,51 @@ DO NOT INCLUDE:
 - No paragraphs, numbered essay lists, fine print, footnotes, or tiny captions.
 - Do not render raw Mermaid code or syntax as text.`
 
-function imageTextLanguageLock(locale: keyof typeof OUTPUT_LANGUAGE_NAME): string {
+const ENGLISH_FLASH_INSTRUCTION = `You are an assistant for English teachers. Given the full English lesson / curriculum text (all slides combined), output ONLY valid JSON (no markdown fences) with keys:
+- "summary": string, KEY KNOWLEDGE only. 4–8 very short lines separated by newline. Each line is one grammar pattern, vocabulary group, or concept name (about 2–8 words) a student must remember. EVERY title and concept line MUST be BILINGUAL with BRITISH ENGLISH (en-GB) PRIMARY first and concise VIETNAMESE SECONDARY subtitle right after in parentheses or after " / " (for example: "Present Simple Tense / Thì hiện tại đơn", "Daily Routines (Thói quen hằng ngày)"). Never put Vietnamese before English. Do not write learning objectives, lesson goals, "students will be able to", teaching advice, checklists, or long sentences.
+- "mermaid": string, valid Mermaid diagram code (prefer flowchart TD). Max ~900 characters. No HTML. Node labels are short concept names or patterns (2–6 words), formatted bilingually with BRITISH ENGLISH primary + short VIETNAMESE secondary subtitle (e.g. "Present Simple / Hiện tại đơn"). Do not put learning objectives, paragraphs, or checklist text in nodes.
+
+The diagram maps the main English structures/concepts and how they relate across the whole lesson.`
+
+const ENGLISH_SLIDE_FLASH_INSTRUCTION = `You are an assistant for English teachers. Given ONE English slide (one idea only), output ONLY valid JSON (no markdown fences) with keys:
+- "summary": string. These are the main points a teaching-assistant picture will write on the illustration. EVERY readable title and label MUST be BILINGUAL with BRITISH ENGLISH (en-GB) as the PRIMARY text (first) and concise VIETNAMESE as the SECONDARY subtitle (right after " / " or in parentheses, e.g. "Present Simple Tense / Thì hiện tại đơn", "She goes to school / Cô ấy đi học"). Line 1 is the bilingual slide title (English first, Vietnamese second). Each following line is one main point of THIS slide only: a short rule, structure, vocabulary item, or example, about 2–12 words. Use the slide's own words. Do not copy a full paragraph or a spoken teacher line such as "các em nhìn ảnh" or "look at the picture". Do not invent a title, rule, point, or result the slide does not state. If the slide asks a question without giving the answer, list the given prompt, not a solved answer.
+- "mermaid": string, a tiny flowchart or one comparison, max ~400 characters. Node labels are the same concise main points (bilingual British English primary + short Vietnamese secondary subtitle), 2–6 words. Do not invent facts that are not in the slide.`
+
+const ENGLISH_SLIDE_IMAGE_INSTRUCTION_PREFIX = `Create ONE bilingual English-lesson teaching-assistant picture (16:9) for this one slide. The student reads the slide beside it. This picture helps that slide: an illustration combined with the main points of the same slide.
+
+COMBINE in one frame:
+- One vivid illustration of what the English slide is teaching: the people, scene, objects, actions, dialogue context, or grammar comparison in the example. Make the illustration large.
+- The main points written on that same illustration in TWO LANGUAGES with STRICT VISUAL HIERARCHY: BRITISH ENGLISH (en-GB) is the PRIMARY BIG BOLD text (on top / first) + concise VIETNAMESE is the SECONDARY SUBTITLE in noticeably smaller, lighter type directly underneath or in parentheses (for example: big bold "Present Simple Tense" with smaller subtitle "Thì hiện tại đơn" underneath). Never make Vietnamese larger than or above English.
+${SLIDE_IMAGE_FLAT_2D_AXES}
+${SLIDE_IMAGE_SPATIAL_AXES}
+- Large English type, clean smaller Vietnamese subtitle, high contrast. No watermark.
+
+DO NOT INCLUDE:
+${SLIDE_IMAGE_SPATIAL_FORBID}
+${SLIDE_IMAGE_FLAT_2D_FORBID}
+- Do not paste the slide's full paragraphs. Only the main points, on the illustration.
+- Do not print a spoken teacher line such as "các em nhìn ảnh", "quan sát ảnh", or "look at the picture".
+- Do not make a picture with no words, and do not make a page of text with no illustration.
+- Do not invent a rule, point, label, or answer the slide does not state. If the slide asks without giving the answer, draw the given prompt, not a solved answer.
+- No second scene, no second title, no objectives, no checklists, no fine print.
+- Do not render raw Mermaid code or syntax as text.`
+
+const ENGLISH_IMAGE_INSTRUCTION_PREFIX = `Create ONE bilingual English-lesson student knowledge-summary poster (16:9, classroom projection). It is a visual cheat-sheet: a student should understand the English lesson's core structures and vocabulary at a glance and read every word easily from a seat.
+
+LAYOUT:
+- One large bilingual title: BRITISH ENGLISH (en-GB) PRIMARY in big bold type on top; concise VIETNAMESE secondary subtitle in noticeably smaller clean type directly underneath.
+- 3 to 5 big cards. Each card has a short bilingual heading (British English primary big bold + concise Vietnamese smaller subtitle underneath), one key structure/pattern or simple diagram/example, and at most one short bilingual label.
+- Generous whitespace, high contrast, large English type, clean smaller Vietnamese subtitles. Harmonious colors, clean modern look. No watermark.
+
+DO NOT INCLUDE:
+- No "Mục tiêu", "Objectives", "Learning goals", "Ghi nhớ", "Remember", goals column, or checklist of lesson aims.
+- No paragraphs, numbered essay lists, fine print, footnotes, or tiny captions.
+- Do not render raw Mermaid code or syntax as text.`
+
+function imageTextLanguageLock(locale: keyof typeof OUTPUT_LANGUAGE_NAME, isEnglishSubject = false): string {
+  if (isEnglishSubject) {
+    return `TEXT ON THE IMAGE (mandatory — BILINGUAL ENGLISH PRIMARY + VIETNAMESE SUBTITLE): This is an English curriculum slide image. Every readable title, card heading, and diagram label MUST display BOTH languages with strict visual hierarchy: BRITISH ENGLISH (en-GB) is PRIMARY (large, bold, prominent, on top/first) and concise VIETNAMESE is the SECONDARY SUBTITLE (noticeably smaller, lighter clean subtitle directly underneath or in parentheses, e.g. large bold "Present Simple Tense" on top with smaller "Thì hiện tại đơn" underneath). NEVER make Vietnamese bigger than or above English. Never omit English on any title or key label, and always include its smaller Vietnamese subtitle. Keep grammar patterns/symbols clean, high-contrast, and easy to read from a classroom seat. Do not print Mermaid syntax, code, objectives panels, or small body text.`
+  }
   if (locale === 'vi') {
     return `TEXT ON THE IMAGE (mandatory — BILINGUAL VIETNAMESE PRIMARY + ENGLISH SECONDARY): Every readable title, card heading, and diagram label MUST display BOTH languages with clear visual hierarchy: VIETNAMESE is PRIMARY (larger, bold, first/on top) and concise BRITISH ENGLISH (en-GB) is SECONDARY (slightly smaller clean subtitle right underneath or in parentheses, e.g. "Trung điểm" above "Midpoint"). Never omit either language on titles or key concept labels. Keep mathematical notation as symbols (variables, coordinates, formulas, arrows). Keep every bilingual label concise, large, high-contrast, and easy to read from a classroom seat. Do not print Mermaid syntax, code, objectives panels, or small body text.`
   }
@@ -147,21 +192,28 @@ async function compressInfographicForProjection(rawPng: Buffer): Promise<{ buffe
   return { buffer: best, ext: 'webp', contentType: 'image/webp' }
 }
 
-async function loadCurriculumImageMeta(curriculumId: string): Promise<{ topicLesson: boolean; gradeLevelId: string }> {
-  if (!isPgConfigured()) return { topicLesson: false, gradeLevelId: '' }
+async function loadCurriculumImageMeta(
+  curriculumId: string
+): Promise<{ topicLesson: boolean; gradeLevelId: string; subjectId: string }> {
+  if (!isPgConfigured()) return { topicLesson: false, gradeLevelId: '', subjectId: '' }
   const row = await pgQueryOne<{
     lesson_number: string | null
     textbook_set_id: string | null
     grade_level_id: string | null
+    subject_id: string | null
   }>(
-    `select lesson_number::text as lesson_number, textbook_set_id, grade_level_id
+    `select lesson_number::text as lesson_number, textbook_set_id, grade_level_id, subject_id
      from public.worksheet_curricula
      where id = $1::uuid
      limit 1`,
     [curriculumId]
   )
   const topicLesson = Boolean(row) && (row?.textbook_set_id === 'khac' || row?.lesson_number == null || row?.lesson_number === '')
-  return { topicLesson, gradeLevelId: String(row?.grade_level_id ?? '').trim() }
+  return {
+    topicLesson,
+    gradeLevelId: String(row?.grade_level_id ?? '').trim(),
+    subjectId: String(row?.subject_id ?? '').trim(),
+  }
 }
 
 const formatCredits = (value: number) => value.toLocaleString('vi-VN', { maximumFractionDigits: 1 })
@@ -169,6 +221,7 @@ const formatCredits = (value: number) => value.toLocaleString('vi-VN', { maximum
 export type GenerateCurriculumSlideImageInput = {
   userId: string
   curriculumId: string
+  subjectId?: string | null
   topic?: string
   lessonText?: string
   outputLocale?: string
@@ -292,7 +345,9 @@ export async function generateCurriculumSlideImage(
       const listPrice = imageEngineCredit({ engine: 'gpt', gptQuality, geminiCost: 1 })
       const infographicArtifactKey = buildInfographicArtifactKey(curriculumId, scope, lessonNo, slideIndex)
       const infographicKind = scope === 'slide' ? 'infographic_slide' : scope === 'lesson' ? 'infographic_lesson' : 'infographic_curriculum'
-      const { topicLesson, gradeLevelId } = await loadCurriculumImageMeta(curriculumId)
+      const { topicLesson, gradeLevelId, subjectId: dbSubjectId } = await loadCurriculumImageMeta(curriculumId)
+      const effectiveSubjectId = String(input.subjectId ?? '').trim() || dbSubjectId
+      const isEnglishSubject = isEnglishCurriculumSubject(effectiveSubjectId)
       const gradeStyle = slideImageGradeStylePrompt(gradeLevelId)
       const requiredPrecheck = topicLesson
         ? listPrice
@@ -327,23 +382,25 @@ export async function generateCurriculumSlideImage(
         ...GEMINI_25_FLASH_NO_THINKING,
         generationConfig: { temperature: 0.4, maxOutputTokens: 4096 },
       })
+      const slideFlashInstruction = isEnglishSubject ? ENGLISH_SLIDE_FLASH_INSTRUCTION : SLIDE_FLASH_INSTRUCTION
+      const lessonFlashInstruction = isEnglishSubject ? ENGLISH_FLASH_INSTRUCTION : FLASH_INSTRUCTION
       const flashUser = scope === 'slide'
-        ? `OUTPUT_LANGUAGE code: ${outputLocale} (vi=Vietnamese, en=English, zh=Chinese, ja=Japanese, ko=Korean).
+        ? `OUTPUT_LANGUAGE code: ${outputLocale} (vi=Vietnamese, en=English, zh=Chinese, ja=Japanese, ko=Korean).${isEnglishSubject ? '\nSUBJECT_MODE: English curriculum — British English (en-GB) PRIMARY first, concise Vietnamese subtitle SECONDARY.' : ''}
 
 Slide title: ${topic || '(none)'}
 
 ONE SLIDE ONLY:
 ${lessonText}
 
-${SLIDE_FLASH_INSTRUCTION}`
-        : `OUTPUT_LANGUAGE code: ${outputLocale} (vi=Vietnamese, en=English, zh=Chinese, ja=Japanese, ko=Korean).
+${slideFlashInstruction}`
+        : `OUTPUT_LANGUAGE code: ${outputLocale} (vi=Vietnamese, en=English, zh=Chinese, ja=Japanese, ko=Korean).${isEnglishSubject ? '\nSUBJECT_MODE: English curriculum — British English (en-GB) PRIMARY first, concise Vietnamese subtitle SECONDARY.' : ''}
 
 Topic / lesson title: ${topic || '(none)'}
 
 FULL LESSON CONTENT (all slides / sections combined):
 ${lessonText}
 
-${FLASH_INSTRUCTION}`
+${lessonFlashInstruction}`
       const flashSafety = {
         safetySettings: [
           { category: HarmCategory.HARM_CATEGORY_HARASSMENT, threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH },
@@ -410,9 +467,14 @@ ${FLASH_INSTRUCTION}`
 
       const languageName = OUTPUT_LANGUAGE_NAME[outputLocale]
       const gradeStyleBlock = gradeStyle ? `\n${gradeStyle}\n` : '\n'
+      const slideImagePrefix = isEnglishSubject ? ENGLISH_SLIDE_IMAGE_INSTRUCTION_PREFIX : SLIDE_IMAGE_INSTRUCTION_PREFIX
+      const posterImagePrefix = isEnglishSubject ? ENGLISH_IMAGE_INSTRUCTION_PREFIX : IMAGE_INSTRUCTION_PREFIX
+      const posterLanguageHint = isEnglishSubject
+        ? 'British English (primary, larger bold) with concise Vietnamese subtitle (smaller underneath)'
+        : languageName
       const imagePrompt = scope === 'slide'
-        ? `${SLIDE_IMAGE_INSTRUCTION_PREFIX}\n${gradeStyleBlock}${imageTextLanguageLock(outputLocale)}\n\nMAIN POINTS TO WRITE ON THE ILLUSTRATION (these lines only, in the slide's own words):\n${summary}\n\nTHIS SLIDE (draw the illustration from here; do not paste these sentences onto the picture):\n${lessonText}\n\nLAYOUT HINT (do not print this code):\n${mermaid}`
-        : `${IMAGE_INSTRUCTION_PREFIX}\n${gradeStyleBlock}${imageTextLanguageLock(outputLocale)}\n\nLESSON KNOWLEDGE (show each line as a large formula or a short heading in ${languageName}, never as a paragraph or an objectives list):\n${summary}\n\nHOW THE IDEAS CONNECT (layout only; labels stay short and in ${languageName}; do not print the diagram code):\n${mermaid}`
+        ? `${slideImagePrefix}\n${gradeStyleBlock}${imageTextLanguageLock(outputLocale, isEnglishSubject)}\n\nMAIN POINTS TO WRITE ON THE ILLUSTRATION (these lines only, in the slide's own words):\n${summary}\n\nTHIS SLIDE (draw the illustration from here; do not paste these sentences onto the picture):\n${lessonText}\n\nLAYOUT HINT (do not print this code):\n${mermaid}`
+        : `${posterImagePrefix}\n${gradeStyleBlock}${imageTextLanguageLock(outputLocale, isEnglishSubject)}\n\nLESSON KNOWLEDGE (show each line as a large structure/formula or a short heading in ${posterLanguageHint}, never as a paragraph or an objectives list):\n${summary}\n\nHOW THE IDEAS CONNECT (layout only; labels stay short and in ${posterLanguageHint}; do not print the diagram code):\n${mermaid}`
 
       const bunnyReady = await ensureBunnyWritableBeforeImageModel()
       if (!bunnyReady.ok) return { ok: false, status: 503, error: bunnyReady.error }

@@ -127,6 +127,7 @@ async function generateBilingualBatch(params: {
   genAI: GoogleGenerativeAI
   batch: MaskedSlideEntry[]
   subjectId: string
+  isEnglishSubject: boolean
   gradeLevelId: string
   topic: string
   userId: string | null
@@ -144,7 +145,41 @@ async function generateBilingualBatch(params: {
       : { content: entry.content ?? '' }),
   }))
 
-  const prompt = `Bạn là chuyên gia sư phạm CLIL (dạy học các môn học tích hợp tiếng Anh như ngôn ngữ thứ hai trong nhà trường Việt Nam).
+  const prompt = params.isEnglishSubject
+    ? `Bạn là chuyên gia sư phạm tiếng Anh cho học sinh Việt Nam (chuẩn tiếng Anh Anh-Anh — British English en-GB).
+Nhiệm vụ: Bổ sung **PHỤ ĐỀ TIẾNG VIỆT** cho các slide giáo trình Tiếng Anh dưới đây ở chế độ **SONG NGỮ ANH–VIỆT**, trong đó **TIẾNG ANH (en-GB) luôn là NGÔN NGỮ CHÍNH đứng trước / ở dòng trên**, còn **TIẾNG VIỆT là PHỤ ĐỀ ngắn gọn đứng ngay sau / ở dòng dưới**.
+
+Thông tin bài học:
+- Môn học: ${params.subjectId || 'English'}
+- Khối lớp: ${params.gradeLevelId || 'Phổ thông'}
+- Chủ đề: ${params.topic || 'English Lesson'}
+
+QUY TẮC BẮT BUỘC:
+1) Giữ ĐÚNG số lượng slide (${params.batch.length}) và ĐÚNG số lượng blocks trong từng slide theo đúng thứ tự.
+2) Với mỗi \`title\`: viết dạng \`English Title — Tiêu đề tiếng Việt\` (tiếng Anh đứng TRƯỚC, phụ đề tiếng Việt đứng SAU dấu \` — \`). Nếu tiêu đề đầu vào có tiếng Việt, hãy chuyển phần tiếng Anh chuẩn Anh-Anh lên TRƯỚC và đặt phụ đề tiếng Việt ở SAU.
+3) Với mỗi \`blocks[i].header\`: viết dạng \`English Header — Tiêu đề mục tiếng Việt\` (ví dụ: \`Grammar Rule — Quy tắc ngữ pháp\`, \`Examples — Ví dụ\`, \`Vocabulary — Từ vựng\`, \`Practice — Luyện tập\`). Tiếng Anh BẮT BUỘC đứng TRƯỚC.
+4) Với mỗi \`content\` (hoặc \`blocks[i].content\`):
+   - Giữ nguyên hoặc chuẩn hóa câu tiếng Anh Anh-Anh (en-GB) ở DÒNG TRÊN (ngôn ngữ chính).
+   - Ngay bên dưới MỖI dòng / gạch đầu dòng / quy tắc / câu ví dụ / hội thoại tiếng Anh, đặt bản **phụ đề tiếng Việt** ngắn gọn, tự nhiên, dễ hiểu ở DÒNG KẾ TIẾP (luân phiên 1 dòng Tiếng Anh ở trên, rồi 1 dòng phụ đề Tiếng Việt tương ứng ở ngay dưới, cách nhau bằng \`\\n\`).
+   - Nếu slide đầu vào có dòng giải thích tiếng Việt mà chưa có câu tiếng Anh tương ứng, hãy viết câu tiếng Anh chuẩn Anh-Anh ở DÒNG TRÊN trước rồi đặt phụ đề tiếng Việt ở DÒNG DƯỚI để mọi cặp đều đồng nhất thứ tự Anh (chính) → Việt (phụ đề).
+   - Không viết nhãn thừa kiểu "(Tiếng Việt: ...)" hay "(Dịch: ...)"; trình bày gọn gàng bằng markdown tối giản (chỉ dùng \`- \`, \`**in đậm**\`, xuống dòng).
+5) BẢO TOÀN TUYỆT ĐỐI:
+   - Giữ NGUYÊN VẸN mọi mã giữ chỗ dạng \`[[MATH_0]]\`, \`[[EMBED_0]]\`... không được xóa, đổi số, dịch hoặc thay đổi ký tự bên trong.
+   - Không thay đổi phiên âm IPA, ký hiệu ngữ pháp, số liệu hay đáp án bài tập.
+6) Chỉ trả về JSON hợp lệ theo đúng cấu trúc:
+{
+  "slides": [
+    {
+      "title": "English Title — Tiêu đề tiếng Việt",
+      "blocks": [{ "header": "English Header — Tiêu đề mục", "content": "English line...\\nPhụ đề tiếng Việt..." }]
+    }
+  ]
+}
+(Nếu slide đầu vào chỉ có \`content\` mà không có \`blocks\`, trả về \`{ "title": "...", "content": "..." }\`.)
+
+Dữ liệu slide đầu vào:
+${JSON.stringify({ slides: inputPayload })}`
+    : `Bạn là chuyên gia sư phạm CLIL (dạy học các môn học tích hợp tiếng Anh như ngôn ngữ thứ hai trong nhà trường Việt Nam).
 Nhiệm vụ: Chuyển các slide bài giảng tiếng Việt dưới đây sang dạng **SONG NGỮ VIỆT–ANH ĐẦY ĐỦ (Mức 2)** dùng **tiếng Anh Anh-Anh (British English — en-GB)** chuẩn, tự nhiên, đúng thuật ngữ môn học và phù hợp trình độ học sinh để **cả thầy lẫn trò đều dễ hiểu, dễ dạy ngay trên lớp**.
 
 Thông tin bài học:
@@ -236,21 +271,14 @@ export async function POST(request: NextRequest) {
     }
 
     const subjectId = String(payload.subjectId ?? '').trim()
-    if (isEnglishCurriculumSubject(subjectId)) {
-      return NextResponse.json({
-        slides: rawSlides,
-        cached: true,
-        persisted: false,
-        variantCode: BILINGUAL_VARIANT_CODE,
-      })
-    }
+    const isEnglishSubject = isEnglishCurriculumSubject(subjectId)
 
     const curriculumId = isValidCurriculumUuid(payload.curriculumId) ? payload.curriculumId.trim() : null
     if (curriculumId) bindCurriculumApiCost(curriculumId)
     const lessonNo = Math.max(1, Math.floor(Number(payload.lessonNo) || 1))
     const gradeLevelId = String(payload.gradeLevelId ?? '').trim()
     const topic = String(payload.topic ?? '').trim()
-    const sourceHash = computeSlidesTextSourceHash(rawSlides)
+    const sourceHash = computeSlidesTextSourceHash(rawSlides, isEnglishSubject ? 'en-vi' : undefined)
 
     // 1) Đọc cache dùng chung từ DB trước — giáo viên & học sinh sau dùng ngay, 0đ AI.
     if (curriculumId && isPgConfigured()) {
@@ -298,6 +326,7 @@ export async function POST(request: NextRequest) {
           genAI,
           batch,
           subjectId,
+          isEnglishSubject,
           gradeLevelId,
           topic,
           userId,

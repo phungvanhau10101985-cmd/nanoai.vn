@@ -5,6 +5,7 @@ import {
   slidesHaveNativeBilingual,
   splitBilingualTitle,
   stripBilingualEnglishFromSlides,
+  stripBilingualVietnameseFromSlides,
 } from './slide-bilingual-lines'
 
 test('phân cặp đúng dòng Việt và dòng Anh tương ứng trên slide Toán song ngữ', () => {
@@ -76,4 +77,84 @@ test('tự nhận diện slide mới đã tạo sẵn Song ngữ vs slide cũ ch
   assert.equal(stripped[0].title, 'Tọa độ trung điểm')
   assert.equal(stripped[0].blocks?.[0].header, 'Quy tắc')
   assert.equal(stripped[0].blocks?.[0].content, 'Trung điểm M của AB có tọa độ M((x_A + x_B)/2; (y_A + y_B)/2).')
+})
+
+test('tách tiêu đề song ngữ Anh — Việt (giáo trình Tiếng Anh)', () => {
+  assert.deepEqual(splitBilingualTitle('Present Simple Tense — Thì hiện tại đơn'), {
+    vi: 'Thì hiện tại đơn',
+    en: 'Present Simple Tense',
+  })
+  assert.deepEqual(splitBilingualTitle('Grammar Rule — Quy tắc ngữ pháp'), {
+    vi: 'Quy tắc ngữ pháp',
+    en: 'Grammar Rule',
+  })
+  assert.equal(splitBilingualTitle('Present Simple Tense'), null)
+})
+
+test('phân cặp đúng Anh chính — phụ đề Việt dưới trên giáo trình Tiếng Anh', () => {
+  const text = [
+    'We use the present simple for daily habits and routines.',
+    'Chúng ta dùng thì hiện tại đơn cho thói quen hằng ngày.',
+    'She goes to school at seven o’clock every morning.',
+    'Cô ấy đi học lúc bảy giờ mỗi sáng.',
+  ].join('\n')
+
+  const lines = parseBilingualVisualLines(text, 'en')
+  assert.equal(lines.length, 4)
+
+  // Cặp 1: EN chính + VI phụ đề
+  assert.equal(lines[0].kind, 'en')
+  assert.equal(lines[0].startsNewPair, false)
+  assert.equal(lines[0].pairedWithAbovePrimary, false)
+  assert.ok(lines[0].speakText?.startsWith('We use the present simple'))
+
+  assert.equal(lines[1].kind, 'vi')
+  assert.equal(lines[1].startsNewPair, false)
+  assert.equal(lines[1].pairedWithAbovePrimary, true)
+
+  // Cặp 2: EN chính bắt đầu cặp mới + VI phụ đề
+  assert.equal(lines[2].kind, 'en')
+  assert.equal(lines[2].startsNewPair, true)
+  assert.equal(lines[2].pairedWithAbovePrimary, false)
+
+  assert.equal(lines[3].kind, 'vi')
+  assert.equal(lines[3].startsNewPair, false)
+  assert.equal(lines[3].pairedWithAbovePrimary, true)
+})
+
+test('nhận diện & ẩn phụ đề tiếng Việt trên slide giáo trình Tiếng Anh', () => {
+  const enOnlySlides = [
+    {
+      title: 'Present Simple Tense',
+      blocks: [
+        {
+          header: 'Grammar Rule',
+          content: 'We use the present simple for daily habits.\nShe plays tennis on Sundays.',
+        },
+      ],
+    },
+  ]
+  const enViSlides = [
+    {
+      title: 'Present Simple Tense — Thì hiện tại đơn',
+      blocks: [
+        {
+          header: 'Grammar Rule — Quy tắc ngữ pháp',
+          content:
+            'We use the present simple for daily habits.\nChúng ta dùng thì hiện tại đơn cho thói quen hằng ngày.\nShe plays tennis on Sundays.\nCô ấy chơi quần vợt vào các ngày Chủ nhật.',
+        },
+      ],
+    },
+  ]
+
+  assert.equal(slidesHaveNativeBilingual(enOnlySlides, 'en'), false)
+  assert.equal(slidesHaveNativeBilingual(enViSlides, 'en'), true)
+
+  const stripped = stripBilingualVietnameseFromSlides(enViSlides)
+  assert.equal(stripped[0].title, 'Present Simple Tense')
+  assert.equal(stripped[0].blocks?.[0].header, 'Grammar Rule')
+  assert.equal(
+    stripped[0].blocks?.[0].content,
+    'We use the present simple for daily habits.\nShe plays tennis on Sundays.'
+  )
 })

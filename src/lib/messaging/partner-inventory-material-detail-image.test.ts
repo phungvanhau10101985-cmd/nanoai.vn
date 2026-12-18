@@ -35,3 +35,12 @@ test('uncached image schedules generation for the same inventory only', () => {
     inventoryId: '04671253-cc4d-47a2-8e12-d0964e19e7f8',
   })
 })
+
+test('placeholder material_note values like nan/null/n/a do not emit "Chất liệu: nan"', () => {
+  for (const bad of ['nan', 'NaN', 'null', 'N/A', 'none', '---', '—']) {
+    const plan = materialDetailPlanForInventoryRow(
+      row('04671253-cc4d-47a2-8e12-d0964e19e7f8', 'https://cdn.gudo.vn/cf2717-material.png', bad)
+    )
+    assert.equal(plan.followup?.pitchText, undefined)
+  }
+})

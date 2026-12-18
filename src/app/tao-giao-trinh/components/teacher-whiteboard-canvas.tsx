@@ -7,6 +7,7 @@ import { WhiteboardRulerGraphic, type RulerDragMode } from './teacher-whiteboard
 import { FigureEditor, FigureMenu, GraphPreview } from './teacher-whiteboard-figure-panel'
 import { WhiteboardMapPicker } from './teacher-whiteboard-map-picker'
 import { WhiteboardYoutubePicker } from './teacher-whiteboard-youtube-picker'
+import { TeacherWhiteboard3DCanvas } from './teacher-whiteboard-3d-canvas'
 import { defaultFigureScope, figureBandOf, type FigureScope } from '../lib/teacher-whiteboard/figure-grade'
 import { captionIndexFromProbe, setFigureCaptionLocale } from '../lib/teacher-whiteboard/figure-caption'
 import { cn } from '@/lib/utils'
@@ -20,6 +21,7 @@ import {
   WHITEBOARD_TEXT_SIZES,
   WHITEBOARD_TEXT_WIDTH,
   applyWhiteboardMessage,
+  emptySpace3DState,
   emptyWhiteboardState,
   hitTestDraft,
   hitTestTop,
@@ -78,6 +80,7 @@ import {
   type WhiteboardObject,
   type WhiteboardYoutube,
   type WhiteboardState,
+  type Space3DState,
   type WhiteboardTool,
   type WhiteboardWireMessage,
   footNameForNewPoint,
@@ -520,6 +523,9 @@ function isEditableKeyTarget(target: EventTarget | null): boolean {
 
 export type WhiteboardLivePointer = {
   boardChrome?: boolean
+  space3d?: boolean
+  dx3d?: number
+  dy3d?: number
   relX?: number
   relY?: number
   worldX?: number
@@ -783,6 +789,8 @@ export function TeacherWhiteboardCanvas({
   const fillPickRef = useRef<{ id: string; sx: number; sy: number; world: { x: number; y: number }; mode: 'move' | 'rotate' } | null>(null)
   const draftTimerRef = useRef<number | null>(null)
   const camTimerRef = useRef<number | null>(null)
+  const space3dCamTimerRef = useRef<number | null>(null)
+  const space3dCamLastSentRef = useRef(0)
   const simRef = useRef(0)
   const simHostRef = useRef(simHost)
   simHostRef.current = simHost
@@ -1108,6 +1116,17 @@ export function TeacherWhiteboardCanvas({
         const rect = view.getBoundingClientRect()
         const inside = e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom
         if (inside && rect.width > 1 && rect.height > 1) {
+          if (stateRef.current.mode === '3d') {
+            report({
+              space3d: true,
+              dx3d: (e.clientX - rect.left) - rect.width * 0.5,
+              dy3d: (e.clientY - rect.top) - rect.height * 0.54,
+              relX: Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)),
+              relY: Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)),
+              click,
+            })
+            return
+          }
           const world = screenToWorld(e.clientX - rect.left, e.clientY - rect.top, stateRef.current.camera, rect.width, rect.height)
           report({ worldX: world.x, worldY: world.y, click })
           return
@@ -1225,6 +1244,7 @@ export function TeacherWhiteboardCanvas({
     if (!wrap) return
     const opts: AddEventListenerOptions = { passive: false, capture: true }
     const onTouchStart = (e: TouchEvent) => {
+      if (stateRef.current.mode === '3d') return
       if (e.touches.length < 2) return
       e.preventDefault()
       const api = pinchApiRef.current
@@ -1241,6 +1261,7 @@ export function TeacherWhiteboardCanvas({
       }
     }
     const onTouchMove = (e: TouchEvent) => {
+      if (stateRef.current.mode === '3d') return
       if (e.touches.length < 2) return
       e.preventDefault()
       if (pinchApiRef.current.readOnly) return
@@ -1598,6 +1619,7 @@ export function TeacherWhiteboardCanvas({
     setLineMenu(false)
     setDimMenu(false)
     setSolidMenu(false)
+    setRulerMenu(false)
     setFigureMenu(false)
     setColorMenu(false)
     const canvas = canvasRef.current
@@ -2698,6 +2720,7 @@ export function TeacherWhiteboardCanvas({
   useEffect(() => {
     if (readOnly) return
     const onKeyDown = (e: KeyboardEvent) => {
+      if (stateRef.current.mode === '3d') return
       if (isEditableKeyTarget(e.target)) return
       const api = keysRef.current
       const key = e.key
@@ -3371,7 +3394,7 @@ export function TeacherWhiteboardCanvas({
       window.removeEventListener('resize', measureDock)
       ro?.disconnect()
     }
-  }, [measureDock, readOnly])
+  }, [measureDock, readOnly, state.mode])
   const scrollDock = (delta: number) => {
     const el = dockScrollRef.current
     if (!el) return
@@ -3398,7 +3421,7 @@ export function TeacherWhiteboardCanvas({
     <span className="pointer-events-none block w-full truncate text-center text-[8px] font-medium leading-[11px] tracking-tight opacity-90 max-md:text-[9px] max-md:leading-[10px]">{label}</span>
   )
   const glyph = (node: ReactNode) => <span className="flex h-4 shrink-0 items-center justify-center max-md:h-4">{node}</span>
-  const dockScroller = 'mx-auto w-full max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-white/25 bg-black/75 text-white shadow-lg backdrop-blur-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
+  const dockScroller = 'mx-auto w-fit max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-white/25 bg-black/75 text-white shadow-lg backdrop-blur-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
   const dockRow = 'flex w-max flex-nowrap items-center gap-0.5 px-1.5 py-1 max-md:gap-1 max-md:px-1.5 max-md:py-1'
   const cornerCls = 'absolute z-30 h-8 w-8 touch-none rounded-sm border-2 border-sky-400/90 bg-white/85 shadow'
   const placeMenu = (node: ReactNode) => {
@@ -3516,6 +3539,62 @@ export function TeacherWhiteboardCanvas({
     const h = wrapRef.current?.clientHeight || boardSize.h
     return moveHandleSpots(ctx, state.objects, selectedIds, state.camera, w, h, textDraft?.id ?? null)
   })()
+  const is3DMode = state.mode === '3d'
+  const activeSpace3D = state.space3d ?? emptySpace3DState()
+  const handleSpace3DChange = (next3d: Space3DState, cameraOnly = false) => {
+    const next: WhiteboardState = { ...stateRef.current, mode: '3d', space3d: next3d }
+    stateRef.current = next
+    onStateChange(next)
+    if (cameraOnly) {
+      const now = performance.now()
+      const elapsed = now - space3dCamLastSentRef.current
+      if (space3dCamTimerRef.current) {
+        window.clearTimeout(space3dCamTimerRef.current)
+        space3dCamTimerRef.current = null
+      }
+      if (elapsed >= 45) {
+        space3dCamLastSentRef.current = now
+        emit({ type: 'whiteboard-3d-camera', camera: next3d.camera })
+      } else {
+        space3dCamTimerRef.current = window.setTimeout(() => {
+          space3dCamTimerRef.current = null
+          space3dCamLastSentRef.current = performance.now()
+          const latest = stateRef.current.space3d?.camera ?? next3d.camera
+          emit({ type: 'whiteboard-3d-camera', camera: latest })
+        }, Math.max(16, 48 - elapsed))
+      }
+      return
+    }
+    if (space3dCamTimerRef.current) {
+      window.clearTimeout(space3dCamTimerRef.current)
+      space3dCamTimerRef.current = null
+    }
+    space3dCamLastSentRef.current = performance.now()
+    emit({ type: 'whiteboard-3d-sync', space3d: next3d })
+  }
+  const toggleSpaceMode = () => {
+    closeAllFloatingMenus()
+    discardOpenAsk()
+    clearDim()
+    disarmSolid()
+    setInteractiveYoutubeId(null)
+    if (stateRef.current.mode === '3d') {
+      const next: WhiteboardState = { ...stateRef.current, mode: '2d' }
+      stateRef.current = next
+      setState(next, { type: 'whiteboard-mode', mode: '2d' })
+      requestAnimationFrame(() => {
+        paint()
+        paintMap()
+      })
+      return
+    }
+    const space3d = stateRef.current.space3d ?? emptySpace3DState()
+    const next: WhiteboardState = { ...stateRef.current, mode: '3d', space3d }
+    stateRef.current = next
+    onStateChange(next)
+    emit({ type: 'whiteboard-mode', mode: '3d' })
+    emit({ type: 'whiteboard-3d-sync', space3d })
+  }
   return (
     <div ref={rootRef} className={cn('relative flex h-full min-h-0 w-full flex-col bg-slate-200 touch-none', className)} data-teacher-whiteboard>
       <div
@@ -3524,6 +3603,38 @@ export function TeacherWhiteboardCanvas({
         className="relative min-h-0 flex-1 overflow-hidden overscroll-none touch-none"
         style={{ touchAction: 'none' }}
       >
+        {is3DMode ? (
+          <div className="absolute inset-0 z-[35]" data-teacher-whiteboard-3d>
+            <TeacherWhiteboard3DCanvas
+              space3d={activeSpace3D}
+              onSpace3DChange={handleSpace3DChange}
+              onToggle2DMode={readOnly ? undefined : toggleSpaceMode}
+              readOnly={readOnly}
+              simHost={simHost}
+              followedSimRef={followedSimRef}
+              onSim={onSim}
+              onClaimSim={onClaimSim}
+              tr={tr}
+            />
+          </div>
+        ) : null}
+        {!readOnly && !is3DMode ? (
+          <button
+            type="button"
+            data-whiteboard-mode-toggle
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation()
+              toggleSpaceMode()
+            }}
+            aria-label={tr('Chuyển sang bảng trắng không gian 3D', 'Switch to 3D spatial whiteboard', '切换到三维3D白板', '3D空間ボードに切替', '3D 공간 보드로 전환')}
+            title={tr('Đang ở bảng phẳng 2D · Bấm để mở bảng không gian 3D (Hình học & thí nghiệm 3D)', 'In 2D flat board · Click for 3D space (3D Geometry & Labs)', '当前为2D平面 · 点击进入3D空间', '2D平面モード · クリックで3D空間へ', '2D 평면 모드 · 클릭하여 3D 공간으로')}
+            className="absolute left-1/2 top-2 z-[38] inline-flex h-8 -translate-x-1/2 touch-manipulation items-center gap-1 rounded-xl border border-sky-400/90 bg-white/95 px-3 text-[11px] font-bold text-sky-700 shadow-sm backdrop-blur-sm transition-all hover:bg-sky-50 active:scale-95"
+          >
+            <Cuboid className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            <span>3D</span>
+          </button>
+        ) : null}
         {imageError ? (
           <p className="pointer-events-none absolute left-1/2 top-2 z-20 max-w-[90%] -translate-x-1/2 rounded-full bg-white px-3 py-1 text-center text-[12px] text-slate-700 shadow">
             {imageError}
@@ -3876,7 +3987,7 @@ export function TeacherWhiteboardCanvas({
               </svg>
             ) : null}
             <div
-              className="absolute bottom-2 left-1/2 z-30 flex w-[min(98%,1080px)] -translate-x-1/2 flex-col gap-1 overflow-visible max-md:bottom-[max(0.35rem,env(safe-area-inset-bottom))] max-md:left-1 max-md:right-1 max-md:w-auto max-md:translate-x-0"
+              className="absolute bottom-2 left-1/2 z-30 flex w-fit max-w-[min(98%,1080px)] -translate-x-1/2 flex-col gap-1 overflow-visible max-md:bottom-[max(0.35rem,env(safe-area-inset-bottom))] max-md:left-1 max-md:right-1 max-md:w-auto max-md:max-w-none max-md:translate-x-0"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
             >
@@ -3925,9 +4036,269 @@ export function TeacherWhiteboardCanvas({
                 </p>
               ) : null}
               <div className="relative min-w-0">
+              {/* Popover menus đặt NGOÀI dockScroller (overflow-x-auto) để không bị cắt mất theo chiều dọc trên desktop */}
+              {solidMenu ? placeMenu(
+                <div
+                  className={menuBox('absolute bottom-full left-1/2 z-40 mb-1.5 w-[min(320px,calc(100vw-1.5rem))] -translate-x-1/2 overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white p-1.5 text-slate-900 shadow-xl')}
+                  style={visibleFrame.narrow ? undefined : { maxHeight: Math.max(160, Math.min(420, (boardSize.h || 600) - 72)) }}
+                  onWheel={(e) => e.stopPropagation()}
+                >
+                  <p className="px-1 pt-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{tr('Khối 3D', '3D solids', '立体', '立体', '입체')}</p>
+                  <div className="grid grid-cols-4 gap-0.5">
+                    {SOLID_KINDS.map((kind) => {
+                      const label = SOLID_LABEL[kind]
+                      return (
+                        <button
+                          key={kind}
+                          type="button"
+                          className={cn('flex flex-col items-center rounded-lg px-0.5 py-1 hover:bg-slate-100', (solidKind === kind || solidAsk === kind) && 'bg-sky-50')}
+                          onClick={() => {
+                            clearDim()
+                            solidKindRef.current = null
+                            solidMeasuresRef.current = null
+                            setSolidKind(null)
+                            setSolidAsk(kind)
+                            setSolidFields({})
+                            setSolidError('')
+                            setSolidMenu(false)
+                            setTool('select')
+                          }}
+                        >
+                          <SolidGlyph kind={kind} />
+                          <span className="text-center text-[9px] leading-tight">{tr(label[0], label[1], label[2], label[3], label[4])}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              ) : null}
+
+              {figureMenu && !figurePick ? placeMenu(<FigureMenu sheet={visibleFrame.narrow} tr={tr} band={figureBand} scope={figureScope} onScope={setFigureScope} onClose={() => setFigureMenu(false)} onInsertImage={() => {
+                setFigureMenu(false)
+                imageFileRef.current?.click()
+              }} onInsertMap={() => {
+                setFigureMenu(false)
+                setFigurePick(null)
+                setYoutubePickerOpen(false)
+                setMapPickerOpen(true)
+              }} onInsertYoutube={() => {
+                setFigureMenu(false)
+                setFigurePick(null)
+                setMapPickerOpen(false)
+                setYoutubePickerOpen(true)
+              }} onPick={(id) => {
+                const item = figureItem(id)
+                if (!item) return
+                setFigureParams(freshFigureParams(item, figureBand, figureScope))
+                setFigurePick(id)
+                setFigureMenu(false)
+              }} mathPlot={(
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    addGraph()
+                  }}
+                >
+                  <div className="grid grid-cols-2 items-stretch gap-2 max-md:grid-cols-1">
+                    <div className="min-w-0 space-y-1.5">
+                  <p className="text-[11px] font-semibold text-slate-500">
+                    {tr('Vẽ đồ thị', 'Plot a graph', '绘制图像', 'グラフを描く', '그래프 그리기')}
+                  </p>
+                  <input
+                    value={expr}
+                    onChange={(event) => setExpr(event.target.value)}
+                    className="h-8 w-full rounded border border-slate-300 px-2 text-[12px] text-slate-900 outline-none"
+                    placeholder={tr('y=x^2  hoặc  y=sin(x)', 'y=x^2  or  y=sin(x)', 'y=x^2 或 y=sin(x)', 'y=x^2 または y=sin(x)', 'y=x^2 또는 y=sin(x)')}
+                    aria-label={tr('Công thức đồ thị', 'Graph formula', '图像公式', 'グラフ式', '그래프 식')}
+                  />
+                  {(() => {
+                    const graphs = state.objects.filter((item): item is WhiteboardGraph => item.kind === 'graph')
+                    const host = graphs.find((item) => item.id === axisChoice)
+                    const axisLabel = host
+                      ? `${host.axis}=${host.expr}`
+                      : tr('Độc lập', 'Separate', '独立', '独立', '독립')
+                    return (
+                      <div className="flex items-start gap-1">
+                        <div className="min-w-0 flex-1">
+                          <button
+                            type="button"
+                            className="flex h-8 w-full items-center justify-between gap-1 rounded border border-slate-300 px-2 text-left text-[12px]"
+                            aria-expanded={axisMenu}
+                            aria-label={tr('Hệ trục', 'Axes', '坐标系', '座標', '좌표')}
+                            title={tr('Chọn hệ trục', 'Choose axes', '选择坐标系', '座標を選ぶ', '좌표 선택')}
+                            onClick={() => setAxisMenu((open) => !open)}
+                          >
+                            <span className="truncate">{axisLabel}</span>
+                            <ChevronDown className="h-3 w-3 shrink-0 text-slate-500" aria-hidden />
+                          </button>
+                          {axisMenu ? (
+                            <div className="mt-1 max-h-28 overflow-auto rounded border border-slate-200 py-0.5">
+                              <button
+                                type="button"
+                                className={cn('block w-full px-2 py-1 text-left text-[12px] hover:bg-sky-50', !host && 'bg-sky-50')}
+                                onClick={() => {
+                                  setAxisChoice('solo')
+                                  setAxisMenu(false)
+                                }}
+                              >
+                                {tr('Độc lập', 'Separate', '独立', '独立', '독립')}
+                              </button>
+                              {graphs.map((graph) => (
+                                <button
+                                  key={graph.id}
+                                  type="button"
+                                  className={cn('block w-full truncate px-2 py-1 text-left text-[12px] hover:bg-sky-50', host?.id === graph.id && 'bg-sky-50')}
+                                  onClick={() => {
+                                    setAxisChoice(graph.id)
+                                    setAxisMenu(false)
+                                  }}
+                                >
+                                  {`${graph.axis}=${graph.expr}`}
+                                </button>
+                              ))}
+                            </div>
+                          ) : null}
+                        </div>
+                        <button type="submit" className="h-8 shrink-0 rounded bg-sky-600 px-2.5 text-[12px] font-medium text-white">
+                          {tr('Vẽ hàm', 'Plot', '绘图', '描画', '그리기')}
+                        </button>
+                      </div>
+                    )
+                  })()}
+                  {exprError ? <p className="text-[11px] font-medium text-red-600">{exprError}</p> : null}
+                    </div>
+                    <GraphPreview
+                      expr={expr}
+                      color={color}
+                      shared={(() => {
+                        const graphs = state.objects.filter((item): item is WhiteboardGraph => item.kind === 'graph')
+                        const host = graphs.find((item) => item.id === axisChoice)
+                        if (!host) return []
+                        return graphs
+                          .filter((graph) => graph.id === host.id || (Boolean(host.frameId) && graph.frameId === host.frameId))
+                          .map((graph) => ({ expr: `${graph.axis}=${graph.expr}`, color: graph.color }))
+                      })()}
+                      empty={tr('Chưa đọc được công thức', 'Could not read the formula', '无法读取公式', '式を読めません', '수식을 읽지 못했습니다')}
+                    />
+                  </div>
+                </form>
+              )} />) : null}
+
+              {rulerMenu ? placeMenu(
+                <div
+                  className={menuBox('absolute bottom-full left-1/2 z-40 mb-1.5 w-56 -translate-x-1/2 overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white p-1 text-slate-900 shadow-xl')}
+                  style={visibleFrame.narrow ? undefined : { maxHeight: Math.max(160, Math.min(420, (boardSize.h || 600) - 72)) }}
+                  onWheel={(e) => e.stopPropagation()}
+                >
+                  <p className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{tr('Chọn thước', 'Rulers', '尺子', '定規', '자')}</p>
+                  {WHITEBOARD_RULER_KINDS.map((id) => {
+                    const label = RULER_LABEL[id]
+                    const active = ruler != null && rulerKindOf(ruler) === id
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        className={cn('flex w-full items-center rounded-lg px-2 py-1.5 text-left text-[12px] font-medium hover:bg-slate-100', active && 'bg-sky-50')}
+                        onClick={() => chooseRuler(id)}
+                      >
+                        <RulerGlyph id={id} />
+                        {tr(label.vi, label.en, label.zh, label.ja, label.ko)}
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : null}
+
+              {dimMenu ? placeMenu(
+                <div
+                  className={menuBox('absolute bottom-full left-1/2 z-40 mb-1.5 w-56 -translate-x-1/2 overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white p-1 text-slate-900 shadow-xl')}
+                  style={visibleFrame.narrow ? undefined : { maxHeight: Math.max(160, Math.min(420, (boardSize.h || 600) - 72)) }}
+                  onWheel={(e) => e.stopPropagation()}
+                >
+                  <p className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{tr('Công cụ đo', 'Dimensions', '标注', '寸法', '치수')}</p>
+                  {WHITEBOARD_DIM_TOOLS.map((id) => {
+                    const label = DIM_LABEL[id]
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        className={cn('flex w-full items-center rounded-lg px-2 py-1.5 text-left text-[12px] font-medium hover:bg-slate-100', dimTool === id && 'bg-sky-50')}
+                        onClick={() => chooseDim(id)}
+                      >
+                        <DimGlyph id={id} />
+                        {tr(label.vi, label.en, label.zh, label.ja, label.ko)}
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : null}
+
+              {lineMenu ? placeMenu(
+                <div
+                  className={menuBox('absolute bottom-full left-1/2 z-40 mb-1.5 w-60 -translate-x-1/2 overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white p-1 text-slate-900 shadow-xl')}
+                  style={visibleFrame.narrow ? undefined : { maxHeight: Math.max(160, Math.min(420, (boardSize.h || 600) - 72)) }}
+                  onWheel={(e) => e.stopPropagation()}
+                >
+                  <p className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{tr('Độ dày', 'Weight', '线宽', '線の太さ', '선 굵기')}</p>
+                  {LINE_WEIGHTS.map((item) => (
+                    <button
+                      key={item.size}
+                      type="button"
+                      className={cn('flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-slate-100', brush === item.size && 'bg-sky-50')}
+                      onClick={() => {
+                        setBrush(item.size)
+                        setLineMenu(false)
+                      }}
+                    >
+                      <LineTypeMark id="continuous" ink="#111827" weight={item.sw} />
+                      <span className="text-[11px] font-medium">{tr(item.vi, item.en, item.zh, item.ja, item.ko)}</span>
+                    </button>
+                  ))}
+                  <p className="mt-1 px-2 pt-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{tr('Kiểu nét', 'Linetype', '线型', '線種', '선 종류')}</p>
+                  {LINE_TYPE_CHOICES.map((choice) => (
+                    <button
+                      key={choice.id}
+                      type="button"
+                      className={cn('flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-slate-100', lineType === choice.id && 'bg-sky-50')}
+                      onClick={() => {
+                        setLineType(choice.id)
+                        setLineMenu(false)
+                      }}
+                    >
+                      <LineTypeMark id={choice.id} ink="#111827" />
+                      <span className="min-w-0">
+                        <span className="block text-[11px] font-semibold uppercase tracking-wide">{choice.cad}</span>
+                        <span className="block text-[10px] text-slate-500">{tr(choice.vi, choice.en, choice.zh, choice.ja, choice.ko)}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+
+              {colorMenu ? placeMenu(
+                <div
+                  className={menuBox('absolute bottom-full left-1/2 z-40 mb-1.5 flex -translate-x-1/2 gap-1.5 rounded-xl border border-slate-200 bg-white p-2 shadow-xl max-md:flex-wrap')}
+                  onWheel={(e) => e.stopPropagation()}
+                >
+                  {WHITEBOARD_COLORS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => {
+                        setColor(c)
+                        setColorMenu(false)
+                      }}
+                      className={cn('h-6 w-6 rounded-full border', color === c ? 'border-sky-600 ring-2 ring-sky-300' : 'border-slate-300')}
+                      style={{ backgroundColor: c }}
+                      aria-label={c}
+                    />
+                  ))}
+                </div>
+              ) : null}
+
               <div ref={dockScrollRef} className={dockScroller}>
               <div ref={dockRowRef} className={cn(dockRow, dockEdge.left || dockEdge.right ? 'justify-start' : 'mx-auto justify-center')}>
-                <button type="button" className={iconBtn(tool === 'pen' && !dimTool && interactiveYoutubeId == null)} title={`${tr('Vẽ', 'Draw', '画笔', '描画', '그리기')} (B)`} aria-label={tr('Vẽ', 'Draw', '画笔', '描画', '그리기')} onClick={() => { setInteractiveYoutubeId(null); clearDim(); disarmSolid(); setTool('pen') }}>{glyph(<PenLine className="h-4 w-4" aria-hidden />)}{cap(tr('Vẽ', 'Draw', '画笔', '描画', '그리기'))}</button>
+                <button type="button" className={iconBtn(tool === 'pen' && !dimTool && interactiveYoutubeId == null)} title={`${tr('Vẽ', 'Draw', '画笔', '描画', '그리기')} (B)`} aria-label={tr('Vẽ', 'Draw', '画笔', '描画', '그리기')} onClick={() => { closeAllFloatingMenus(); setInteractiveYoutubeId(null); clearDim(); disarmSolid(); setTool('pen') }}>{glyph(<PenLine className="h-4 w-4" aria-hidden />)}{cap(tr('Vẽ', 'Draw', '画笔', '描画', '그리기'))}</button>
                 <button
                   type="button"
                   className={cn(iconBtn(false), selectedIds.length === 0 && 'opacity-40')}
@@ -3938,29 +4309,29 @@ export function TeacherWhiteboardCanvas({
                   aria-label={selectedIds.length > 0
                     ? tr('Xóa phần đang chọn', 'Delete selection', '删除所选', '選択を削除', '선택 삭제')
                     : tr('Chọn phần tử rồi xóa', 'Select an item, then delete', '先选择再删除', '選択してから削除', '선택 후 삭제')}
-                  onClick={() => removeSelected()}
+                  onClick={() => { closeAllFloatingMenus(); removeSelected() }}
                 >
                   {glyph(<Trash2 className="h-4 w-4" aria-hidden />)}
                   {cap(tr('Xóa', 'Del', '删除', '削除', '삭제'))}
                 </button>
-                <button type="button" className={iconBtn(tool === 'select' && !dimTool && solidKind == null && interactiveYoutubeId == null)} title={`${tr('Chọn', 'Select', '选择', '選択', '선택')} (V)`} aria-label={tr('Chọn', 'Select', '选择', '選択', '선택')} onClick={() => { setInteractiveYoutubeId(null); clearDim(); disarmSolid(); setTool('select') }}>{glyph(<MousePointer2 className="h-4 w-4" aria-hidden />)}{cap(tr('Chọn', 'Select', '选择', '選択', '선택'))}</button>
+                <button type="button" className={iconBtn(tool === 'select' && !dimTool && solidKind == null && interactiveYoutubeId == null)} title={`${tr('Chọn', 'Select', '选择', '選択', '선택')} (V)`} aria-label={tr('Chọn', 'Select', '选择', '選択', '선택')} onClick={() => { closeAllFloatingMenus(); setInteractiveYoutubeId(null); clearDim(); disarmSolid(); setTool('select') }}>{glyph(<MousePointer2 className="h-4 w-4" aria-hidden />)}{cap(tr('Chọn', 'Select', '选择', '選択', '선택'))}</button>
                 <button
                   type="button"
                   className={iconBtn(tool === 'pan' && interactiveYoutubeId == null)}
-                  onClick={() => { setInteractiveYoutubeId(null); clearDim(); disarmSolid(); discardOpenAsk(); setTool('pan') }}
+                  onClick={() => { closeAllFloatingMenus(); setInteractiveYoutubeId(null); clearDim(); disarmSolid(); discardOpenAsk(); setTool('pan') }}
                   title={`${tr('Pan', 'Pan', '平移', 'パン', '이동')} (H)`}
                   aria-label={tr('Pan', 'Pan', '平移', 'パン', '이동')}
                 >
                   {glyph(<Hand className="h-3.5 w-3.5" aria-hidden />)}
                   {cap(tr('Kéo', 'Pan', '平移', 'パン', '이동'))}
                 </button>
-                <button type="button" className={iconBtn(tool === 'eraser' && interactiveYoutubeId == null)} title={`${tr('Tẩy', 'Erase', '橡皮', '消しゴム', '지우기')} (E)`} aria-label={tr('Tẩy', 'Erase', '橡皮', '消しゴム', '지우기')} onClick={() => { setInteractiveYoutubeId(null); clearDim(); disarmSolid(); setTool('eraser') }}>{glyph(<Eraser className="h-4 w-4" aria-hidden />)}{cap(tr('Tẩy', 'Erase', '橡皮', '消去', '지우기'))}</button>
+                <button type="button" className={iconBtn(tool === 'eraser' && interactiveYoutubeId == null)} title={`${tr('Tẩy', 'Erase', '橡皮', '消しゴム', '지우기')} (E)`} aria-label={tr('Tẩy', 'Erase', '橡皮', '消しゴム', '지우기')} onClick={() => { closeAllFloatingMenus(); setInteractiveYoutubeId(null); clearDim(); disarmSolid(); setTool('eraser') }}>{glyph(<Eraser className="h-4 w-4" aria-hidden />)}{cap(tr('Tẩy', 'Erase', '橡皮', '消去', '지우기'))}</button>
                 <button
                   type="button"
                   className={iconBtn(tool === 'fill' && interactiveYoutubeId == null)}
                   title={`${tr('Tô', 'Fill', '填充', '塗り', '칠')} (F)`}
                   aria-label={tr('Tô', 'Fill', '填充', '塗り', '칠')}
-                  onClick={() => { setInteractiveYoutubeId(null); clearDim(); disarmSolid(); setTool('fill') }}
+                  onClick={() => { closeAllFloatingMenus(); setInteractiveYoutubeId(null); clearDim(); disarmSolid(); setTool('fill') }}
                 >
                   {glyph(<PaintBucket className="h-4 w-4" aria-hidden />)}
                   {cap(tr('Tô', 'Fill', '填充', '塗り', '칠'))}
@@ -3970,366 +4341,102 @@ export function TeacherWhiteboardCanvas({
                   className={iconBtn(tool === 'text' || textDraft != null)}
                   title={`${tr('Chữ', 'Text', '文字', '文字', '글자')} (T)`}
                   aria-label={tr('Chữ', 'Text', '文字', '文字', '글자')}
-                  onClick={() => { setInteractiveYoutubeId(null); clearDim(); disarmSolid(); setTool('text') }}
+                  onClick={() => { closeAllFloatingMenus(); setInteractiveYoutubeId(null); clearDim(); disarmSolid(); setTool('text') }}
                 >
                   {glyph(<Type className="h-4 w-4" aria-hidden />)}
                   {cap(tr('Chữ', 'Text', '文字', '文字', '글자'))}
                 </button>
-                <div className="relative">
-                  <button
-                    type="button"
-                    className={iconBtn(solidMenu || solidKind != null || solidAsk != null)}
-                    aria-expanded={solidMenu}
-                    aria-label={tr('Khối', 'Solid', '立体', '立体', '입체')}
-                    title={tr('Chọn khối 3D', 'Choose a 3D solid', '选择立体', '立体を選ぶ', '입체를 고르기')}
-                    onClick={() => {
-                      setLineMenu(false)
-                      setDimMenu(false)
-                      setRulerMenu(false)
-                      setAxisMenu(false)
-                      setFigureMenu(false)
-                      setColorMenu(false)
-                      setSolidMenu((open) => !open)
-                    }}
-                  >
-                    {glyph(<Cuboid className="h-4 w-4" aria-hidden />)}
-                    {cap(tr('Khối', 'Solid', '立体', '立体', '입체'))}
-                  </button>
-                  {solidMenu ? placeMenu(
-                    <div className={menuBox('absolute bottom-full left-1/2 z-40 mb-1 w-[300px] -translate-x-1/2 rounded-xl border border-slate-200 bg-white p-1.5 text-slate-900 shadow-xl')}>
-                      <p className="px-1 pt-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{tr('Khối 3D', '3D solids', '立体', '立体', '입체')}</p>
-                      <div className="grid grid-cols-4 gap-0.5">
-                        {SOLID_KINDS.map((kind) => {
-                          const label = SOLID_LABEL[kind]
-                          return (
-                            <button
-                              key={kind}
-                              type="button"
-                              className={cn('flex flex-col items-center rounded-lg px-0.5 py-1 hover:bg-slate-100', (solidKind === kind || solidAsk === kind) && 'bg-sky-50')}
-                              onClick={() => {
-                                clearDim()
-                                solidKindRef.current = null
-                                solidMeasuresRef.current = null
-                                setSolidKind(null)
-                                setSolidAsk(kind)
-                                setSolidFields({})
-                                setSolidError('')
-                                setSolidMenu(false)
-                                setTool('select')
-                              }}
-                            >
-                              <SolidGlyph kind={kind} />
-                              <span className="text-center text-[9px] leading-tight">{tr(label[0], label[1], label[2], label[3], label[4])}</span>
-                            </button>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-                <div className="relative">
-                  <button
-                    type="button"
-                    className={iconBtn(figureMenu || figurePick != null || mapPickerOpen || youtubePickerOpen)}
-                    aria-expanded={figureMenu}
-                    aria-label={tr('Chèn', 'Insert', '插入', '挿入', '삽입')}
-                    title={tr('Chèn công thức, sơ đồ, bản đồ, YouTube và ảnh', 'Insert a formula, diagram, map, YouTube, or image', '插入公式、图、地图、YouTube或图片', '公式・図・地図・YouTube・画像を挿入', '공식, 도식, 지도, YouTube, 이미지 넣기')}
-                    onClick={() => {
-                      setLineMenu(false)
-                      setDimMenu(false)
-                      setSolidMenu(false)
-                      setRulerMenu(false)
-                      setAxisMenu(false)
-                      setColorMenu(false)
-                      setFigureMenu((open) => !open)
-                    }}
-                  >
-                    {glyph(<Shapes className="h-4 w-4" aria-hidden />)}
-                    {cap(tr('Chèn', 'Add', '插入', '挿入', '삽입'))}
-                  </button>
-                  {figureMenu && !figurePick ? placeMenu(<FigureMenu sheet={visibleFrame.narrow} tr={tr} band={figureBand} scope={figureScope} onScope={setFigureScope} onClose={() => setFigureMenu(false)} onInsertImage={() => {
-                    setFigureMenu(false)
-                    imageFileRef.current?.click()
-                  }} onInsertMap={() => {
-                    setFigureMenu(false)
-                    setFigurePick(null)
-                    setYoutubePickerOpen(false)
-                    setMapPickerOpen(true)
-                  }} onInsertYoutube={() => {
-                    setFigureMenu(false)
-                    setFigurePick(null)
-                    setMapPickerOpen(false)
-                    setYoutubePickerOpen(true)
-                  }} onPick={(id) => {
-                    const item = figureItem(id)
-                    if (!item) return
-                    setFigureParams(freshFigureParams(item, figureBand, figureScope))
-                    setFigurePick(id)
-                    setFigureMenu(false)
-                  }} mathPlot={(
-                    <form
-                      onSubmit={(event) => {
-                        event.preventDefault()
-                        addGraph()
-                      }}
-                    >
-                      <div className="grid grid-cols-2 items-stretch gap-2 max-md:grid-cols-1">
-                        <div className="min-w-0 space-y-1.5">
-                      <p className="text-[11px] font-semibold text-slate-500">
-                        {tr('Vẽ đồ thị', 'Plot a graph', '绘制图像', 'グラフを描く', '그래프 그리기')}
-                      </p>
-                      <input
-                        value={expr}
-                        onChange={(event) => setExpr(event.target.value)}
-                        className="h-8 w-full rounded border border-slate-300 px-2 text-[12px] text-slate-900 outline-none"
-                        placeholder={tr('y=x^2  hoặc  y=sin(x)', 'y=x^2  or  y=sin(x)', 'y=x^2 或 y=sin(x)', 'y=x^2 または y=sin(x)', 'y=x^2 또는 y=sin(x)')}
-                        aria-label={tr('Công thức đồ thị', 'Graph formula', '图像公式', 'グラフ式', '그래프 식')}
-                      />
-                      {(() => {
-                        const graphs = state.objects.filter((item): item is WhiteboardGraph => item.kind === 'graph')
-                        const host = graphs.find((item) => item.id === axisChoice)
-                        const axisLabel = host
-                          ? `${host.axis}=${host.expr}`
-                          : tr('Độc lập', 'Separate', '独立', '独立', '독립')
-                        return (
-                          <div className="flex items-start gap-1">
-                            <div className="min-w-0 flex-1">
-                              <button
-                                type="button"
-                                className="flex h-8 w-full items-center justify-between gap-1 rounded border border-slate-300 px-2 text-left text-[12px]"
-                                aria-expanded={axisMenu}
-                                aria-label={tr('Hệ trục', 'Axes', '坐标系', '座標', '좌표')}
-                                title={tr('Chọn hệ trục', 'Choose axes', '选择坐标系', '座標を選ぶ', '좌표 선택')}
-                                onClick={() => setAxisMenu((open) => !open)}
-                              >
-                                <span className="truncate">{axisLabel}</span>
-                                <ChevronDown className="h-3 w-3 shrink-0 text-slate-500" aria-hidden />
-                              </button>
-                              {axisMenu ? (
-                                <div className="mt-1 max-h-28 overflow-auto rounded border border-slate-200 py-0.5">
-                                  <button
-                                    type="button"
-                                    className={cn('block w-full px-2 py-1 text-left text-[12px] hover:bg-sky-50', !host && 'bg-sky-50')}
-                                    onClick={() => {
-                                      setAxisChoice('solo')
-                                      setAxisMenu(false)
-                                    }}
-                                  >
-                                    {tr('Độc lập', 'Separate', '独立', '独立', '독립')}
-                                  </button>
-                                  {graphs.map((graph) => (
-                                    <button
-                                      key={graph.id}
-                                      type="button"
-                                      className={cn('block w-full truncate px-2 py-1 text-left text-[12px] hover:bg-sky-50', host?.id === graph.id && 'bg-sky-50')}
-                                      onClick={() => {
-                                        setAxisChoice(graph.id)
-                                        setAxisMenu(false)
-                                      }}
-                                    >
-                                      {`${graph.axis}=${graph.expr}`}
-                                    </button>
-                                  ))}
-                                </div>
-                              ) : null}
-                            </div>
-                            <button type="submit" className="h-8 shrink-0 rounded bg-sky-600 px-2.5 text-[12px] font-medium text-white">
-                              {tr('Vẽ hàm', 'Plot', '绘图', '描画', '그리기')}
-                            </button>
-                          </div>
-                        )
-                      })()}
-                      {exprError ? <p className="text-[11px] font-medium text-red-600">{exprError}</p> : null}
-                        </div>
-                        <GraphPreview
-                          expr={expr}
-                          color={color}
-                          shared={(() => {
-                            const graphs = state.objects.filter((item): item is WhiteboardGraph => item.kind === 'graph')
-                            const host = graphs.find((item) => item.id === axisChoice)
-                            if (!host) return []
-                            return graphs
-                              .filter((graph) => graph.id === host.id || (Boolean(host.frameId) && graph.frameId === host.frameId))
-                              .map((graph) => ({ expr: `${graph.axis}=${graph.expr}`, color: graph.color }))
-                          })()}
-                          empty={tr('Chưa đọc được công thức', 'Could not read the formula', '无法读取公式', '式を読めません', '수식을 읽지 못했습니다')}
-                        />
-                      </div>
-                    </form>
-                  )} />) : null}
-                </div>
-                <div className="relative">
-                  <button
-                    type="button"
-                    className={iconBtn(ruler != null || rulerMenu)}
-                    aria-expanded={rulerMenu}
-                    aria-label={tr('Thước', 'Ruler', '尺子', '定規', '자')}
-                    title={tr('Chọn loại thước', 'Choose a ruler', '选择尺子', '定規を選ぶ', '자를 고르기')}
-                    onClick={() => {
-                      setLineMenu(false)
-                      setDimMenu(false)
-                      setSolidMenu(false)
-                      setColorMenu(false)
-                      setRulerMenu((open) => !open)
-                    }}
-                  >
-                    {glyph(<Ruler className="h-4 w-4" aria-hidden />)}
-                    {cap(tr('Thước', 'Ruler', '尺子', '定規', '자'))}
-                  </button>
-                  {rulerMenu ? placeMenu(
-                    <div className={menuBox('absolute bottom-full left-1/2 z-40 mb-1 w-52 -translate-x-1/2 rounded-xl border border-slate-200 bg-white p-1 text-slate-900 shadow-xl')}>
-                      <p className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{tr('Chọn thước', 'Rulers', '尺子', '定規', '자')}</p>
-                      {WHITEBOARD_RULER_KINDS.map((id) => {
-                        const label = RULER_LABEL[id]
-                        const active = ruler != null && rulerKindOf(ruler) === id
-                        return (
-                          <button
-                            key={id}
-                            type="button"
-                            className={cn('flex w-full items-center rounded-lg px-2 py-1.5 text-left text-[12px] font-medium hover:bg-slate-100', active && 'bg-sky-50')}
-                            onClick={() => chooseRuler(id)}
-                          >
-                            <RulerGlyph id={id} />
-                            {tr(label.vi, label.en, label.zh, label.ja, label.ko)}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  ) : null}
-                </div>
-                <div className="relative">
-                  <button
-                    type="button"
-                    className={cn(iconBtn(dimTool != null || dimMenu), 'w-9 gap-0 max-md:w-14')}
-                    aria-expanded={dimMenu}
-                    aria-label={tr('Dim', 'Dim', '标注', '寸法', '치수')}
-                    title={tr('Công cụ đo Dim', 'Dimension tools', '标注工具', '寸法ツール', '치수 도구')}
-                    onClick={() => {
-                      setRulerMenu(false)
-                      setLineMenu(false)
-                      setSolidMenu(false)
-                      setColorMenu(false)
-                      disarmSolid()
-                      setDimMenu((open) => !open)
-                    }}
-                  >
-                    {glyph(<><RulerDimensionLine className="h-4 w-4" aria-hidden /><ChevronDown className="h-3 w-3" aria-hidden /></>)}
-                    {cap(tr('Đo', 'Dim', '标注', '寸法', '치수'))}
-                  </button>
-                  {dimMenu ? placeMenu(
-                    <div className={menuBox('absolute bottom-full left-1/2 z-40 mb-1 max-h-[70vh] w-52 -translate-x-1/2 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 text-slate-900 shadow-xl')}>
-                      <p className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{tr('Công cụ đo', 'Dimensions', '标注', '寸法', '치수')}</p>
-                      {WHITEBOARD_DIM_TOOLS.map((id) => {
-                        const label = DIM_LABEL[id]
-                        return (
-                          <button
-                            key={id}
-                            type="button"
-                            className={cn('flex w-full items-center rounded-lg px-2 py-1.5 text-left text-[12px] font-medium hover:bg-slate-100', dimTool === id && 'bg-sky-50')}
-                            onClick={() => chooseDim(id)}
-                          >
-                            <DimGlyph id={id} />
-                            {tr(label.vi, label.en, label.zh, label.ja, label.ko)}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  ) : null}
-                </div>
-                <div className="relative">
-                  <button
-                    type="button"
-                    className={cn(btn(lineMenu), 'inline-flex h-7 flex-col items-center justify-center gap-0 px-1 py-0 leading-none max-md:h-11 max-md:py-0')}
-                    title={tr('Kiểu nét', 'Linetype', '线型', '線種', '선 종류')}
-                    aria-expanded={lineMenu}
-                    aria-label={tr('Kiểu nét', 'Linetype', '线型', '線種', '선 종류')}
-                    onClick={() => {
-                      setRulerMenu(false)
-                      setDimMenu(false)
-                      setSolidMenu(false)
-                      setColorMenu(false)
-                      setLineMenu((open) => !open)
-                    }}
-                  >
-                    {glyph(<LineTypeMark id={lineType} ink="#ffffff" weight={LINE_WEIGHTS.find((item) => item.size === brush)?.sw ?? 1.15} />)}
-                    {cap(tr('Nét', 'Line', '线型', '線', '선'))}
-                  </button>
-                  {lineMenu ? placeMenu(
-                    <div className={menuBox('absolute bottom-full left-1/2 z-40 mb-1 max-h-[70vh] w-56 -translate-x-1/2 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 text-slate-900 shadow-xl')}>
-                      <p className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{tr('Độ dày', 'Weight', '线宽', '線の太さ', '선 굵기')}</p>
-                      {LINE_WEIGHTS.map((item) => (
-                        <button
-                          key={item.size}
-                          type="button"
-                          className={cn('flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-slate-100', brush === item.size && 'bg-sky-50')}
-                          onClick={() => {
-                            setBrush(item.size)
-                            setLineMenu(false)
-                          }}
-                        >
-                          <LineTypeMark id="continuous" ink="#111827" weight={item.sw} />
-                          <span className="text-[11px] font-medium">{tr(item.vi, item.en, item.zh, item.ja, item.ko)}</span>
-                        </button>
-                      ))}
-                      <p className="mt-1 px-2 pt-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{tr('Kiểu nét', 'Linetype', '线型', '線種', '선 종류')}</p>
-                      {LINE_TYPE_CHOICES.map((choice) => (
-                        <button
-                          key={choice.id}
-                          type="button"
-                          className={cn('flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-slate-100', lineType === choice.id && 'bg-sky-50')}
-                          onClick={() => {
-                            setLineType(choice.id)
-                            setLineMenu(false)
-                          }}
-                        >
-                          <LineTypeMark id={choice.id} ink="#111827" />
-                          <span className="min-w-0">
-                            <span className="block text-[11px] font-semibold uppercase tracking-wide">{choice.cad}</span>
-                            <span className="block text-[10px] text-slate-500">{tr(choice.vi, choice.en, choice.zh, choice.ja, choice.ko)}</span>
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-                <div className="relative">
-                  <button
-                    type="button"
-                    className={iconBtn(colorMenu)}
-                    aria-expanded={colorMenu}
-                    aria-label={tr('Màu', 'Color', '颜色', '色', '색')}
-                    title={tr('Chọn màu', 'Choose a color', '选择颜色', '色を選ぶ', '색 선택')}
-                    onClick={() => {
-                      setLineMenu(false)
-                      setDimMenu(false)
-                      setSolidMenu(false)
-                      setRulerMenu(false)
-                      setFigureMenu(false)
-                      setAxisMenu(false)
-                      setColorMenu((open) => !open)
-                    }}
-                  >
-                    {glyph(<span className="h-3.5 w-3.5 rounded-sm border border-white/80" style={{ backgroundColor: color }} />)}
-                    {cap(tr('Màu', 'Color', '颜色', '色', '색'))}
-                  </button>
-                  {colorMenu ? placeMenu(
-                    <div className={menuBox('absolute bottom-full left-1/2 z-40 mb-1 flex -translate-x-1/2 gap-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl max-md:flex-wrap')}>
-                      {WHITEBOARD_COLORS.map((c) => (
-                        <button
-                          key={c}
-                          type="button"
-                          onClick={() => {
-                            setColor(c)
-                            setColorMenu(false)
-                          }}
-                          className={cn('h-5 w-5 rounded-full border', color === c ? 'border-sky-600 ring-2 ring-sky-300' : 'border-slate-300')}
-                          style={{ backgroundColor: c }}
-                          aria-label={c}
-                        />
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
+                <button
+                  type="button"
+                  className={iconBtn(solidMenu || solidKind != null || solidAsk != null)}
+                  aria-expanded={solidMenu}
+                  aria-label={tr('Khối', 'Solid', '立体', '立体', '입체')}
+                  title={tr('Chọn khối 3D', 'Choose a 3D solid', '选择立体', '立体を選ぶ', '입체를 고르기')}
+                  onClick={() => {
+                    const next = !solidMenu
+                    closeAllFloatingMenus()
+                    setSolidMenu(next)
+                  }}
+                >
+                  {glyph(<Cuboid className="h-4 w-4" aria-hidden />)}
+                  {cap(tr('Khối', 'Solid', '立体', '立体', '입체'))}
+                </button>
+                <button
+                  type="button"
+                  className={iconBtn(figureMenu || figurePick != null || mapPickerOpen || youtubePickerOpen)}
+                  aria-expanded={figureMenu}
+                  aria-label={tr('Chèn', 'Insert', '插入', '挿入', '삽입')}
+                  title={tr('Chèn công thức, sơ đồ, bản đồ, YouTube và ảnh', 'Insert a formula, diagram, map, YouTube, or image', '插入公式、图、地图、YouTube或图片', '公式・図・地図・YouTube・画像を挿入', '공식, 도식, 지도, YouTube, 이미지 넣기')}
+                  onClick={() => {
+                    const next = !figureMenu
+                    closeAllFloatingMenus()
+                    setFigureMenu(next)
+                  }}
+                >
+                  {glyph(<Shapes className="h-4 w-4" aria-hidden />)}
+                  {cap(tr('Chèn', 'Add', '插入', '挿入', '삽입'))}
+                </button>
+                <button
+                  type="button"
+                  className={iconBtn(ruler != null || rulerMenu)}
+                  aria-expanded={rulerMenu}
+                  aria-label={tr('Thước', 'Ruler', '尺子', '定規', '자')}
+                  title={tr('Chọn loại thước', 'Choose a ruler', '选择尺子', '定規を選ぶ', '자를 고르기')}
+                  onClick={() => {
+                    const next = !rulerMenu
+                    closeAllFloatingMenus()
+                    setRulerMenu(next)
+                  }}
+                >
+                  {glyph(<Ruler className="h-4 w-4" aria-hidden />)}
+                  {cap(tr('Thước', 'Ruler', '尺子', '定規', '자'))}
+                </button>
+                <button
+                  type="button"
+                  className={cn(iconBtn(dimTool != null || dimMenu), 'w-9 gap-0 max-md:w-14')}
+                  aria-expanded={dimMenu}
+                  aria-label={tr('Dim', 'Dim', '标注', '寸法', '치수')}
+                  title={tr('Công cụ đo Dim', 'Dimension tools', '标注工具', '寸法ツール', '치수 도구')}
+                  onClick={() => {
+                    const next = !dimMenu
+                    closeAllFloatingMenus()
+                    disarmSolid()
+                    setDimMenu(next)
+                  }}
+                >
+                  {glyph(<><RulerDimensionLine className="h-4 w-4" aria-hidden /><ChevronDown className="h-3 w-3" aria-hidden /></>)}
+                  {cap(tr('Đo', 'Dim', '标注', '寸法', '치수'))}
+                </button>
+                <button
+                  type="button"
+                  className={cn(btn(lineMenu), 'inline-flex h-7 flex-col items-center justify-center gap-0 px-1 py-0 leading-none max-md:h-11 max-md:py-0')}
+                  title={tr('Kiểu nét', 'Linetype', '线型', '線種', '선 종류')}
+                  aria-expanded={lineMenu}
+                  aria-label={tr('Kiểu nét', 'Linetype', '线型', '線種', '선 종류')}
+                  onClick={() => {
+                    const next = !lineMenu
+                    closeAllFloatingMenus()
+                    setLineMenu(next)
+                  }}
+                >
+                  {glyph(<LineTypeMark id={lineType} ink="#ffffff" weight={LINE_WEIGHTS.find((item) => item.size === brush)?.sw ?? 1.15} />)}
+                  {cap(tr('Nét', 'Line', '线型', '線', '선'))}
+                </button>
+                <button
+                  type="button"
+                  className={iconBtn(colorMenu)}
+                  aria-expanded={colorMenu}
+                  aria-label={tr('Màu', 'Color', '颜色', '色', '색')}
+                  title={tr('Chọn màu', 'Choose a color', '选择颜色', '色を選ぶ', '색 선택')}
+                  onClick={() => {
+                    const next = !colorMenu
+                    closeAllFloatingMenus()
+                    setColorMenu(next)
+                  }}
+                >
+                  {glyph(<span className="h-3.5 w-3.5 rounded-sm border border-white/80" style={{ backgroundColor: color }} />)}
+                  {cap(tr('Màu', 'Color', '颜色', '色', '색'))}
+                </button>
                 <button type="button" className={iconBtn(false)} title={`${tr('Undo', 'Undo', '撤销', '元に戻す', '실행 취소')} (Ctrl+Z)`} aria-label={tr('Undo', 'Undo', '撤销', '元に戻す', '실행 취소')} onClick={undo}>{glyph(<Undo2 className="h-4 w-4" aria-hidden />)}{cap(tr('Lùi', 'Undo', '撤销', '戻す', '취소'))}</button>
                 <button
                   type="button"

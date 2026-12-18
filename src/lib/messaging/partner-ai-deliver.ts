@@ -86,8 +86,18 @@ export async function deliverAutomatedPartnerMessage(params: {
   rawPayload: Json
   materialDetailFollowup?: PartnerMaterialDetailFollowup | null
   realUseFollowup?: PartnerRealUseImageFollowup | null
-}): Promise<{ error?: string }> {
-  const { conversation, settings, body, rawPayload, materialDetailFollowup, realUseFollowup } = params
+  /** Kiểm tra trước mỗi bong bóng kế tiếp (sau sleep) — trả false để dừng nếu có tin khách mới / job đã bị hủy. */
+  shouldContinue?: () => Promise<boolean>
+}): Promise<{ error?: string; cancelled?: boolean }> {
+  const {
+    conversation,
+    settings,
+    body,
+    rawPayload,
+    materialDetailFollowup,
+    realUseFollowup,
+    shouldContinue,
+  } = params
   const base = body.trim()
   if (!base) return { error: 'Empty body' }
 
@@ -138,6 +148,7 @@ export async function deliverAutomatedPartnerMessage(params: {
     for (let fi = 0; fi < outboundTexts.length; fi++) {
       if (fi > 0) {
         await sleep(automatedReplyNextChunkDelayMs(outboundTexts[fi - 1]))
+        if (shouldContinue && !(await shouldContinue())) return { cancelled: true }
       }
       const part = outboundTexts[fi]
       const sent = await sendFacebookMessengerText(externalId, part, pageToken)
@@ -145,6 +156,7 @@ export async function deliverAutomatedPartnerMessage(params: {
     }
     if (imageFollowup?.publicUrl) {
       await sleep(automatedReplyNextChunkDelayMs(outboundTexts[outboundTexts.length - 1]))
+      if (shouldContinue && !(await shouldContinue())) return { cancelled: true }
       const imgSent = await sendFacebookMessengerImageUrl(externalId, imageFollowup.publicUrl, pageToken)
       if ('error' in imgSent) return { error: imgSent.error }
     }
@@ -156,6 +168,7 @@ export async function deliverAutomatedPartnerMessage(params: {
     for (let zi = 0; zi < outboundTexts.length; zi++) {
       if (zi > 0) {
         await sleep(automatedReplyNextChunkDelayMs(outboundTexts[zi - 1]))
+        if (shouldContinue && !(await shouldContinue())) return { cancelled: true }
       }
       const part = outboundTexts[zi]
       const sent = await sendZaloOaText(externalId, part, tok)
@@ -170,6 +183,7 @@ export async function deliverAutomatedPartnerMessage(params: {
       (conversation.channel === 'widget' || conversation.channel === 'internal')
     ) {
       await sleep(automatedReplyNextChunkDelayMs(outboundTexts[i - 1]))
+      if (shouldContinue && !(await shouldContinue())) return { cancelled: true }
     }
     const isLast = i === n - 1
     const imageWillFollowInThread =
@@ -205,6 +219,7 @@ export async function deliverAutomatedPartnerMessage(params: {
     (conversation.channel === 'widget' || conversation.channel === 'internal')
   ) {
     await sleep(automatedReplyNextChunkDelayMs(outboundTexts[outboundTexts.length - 1]))
+    if (shouldContinue && !(await shouldContinue())) return { cancelled: true }
     const storagePath =
       imageFollowup.storagePath?.trim() ||
       (imageKind === 'real_use'

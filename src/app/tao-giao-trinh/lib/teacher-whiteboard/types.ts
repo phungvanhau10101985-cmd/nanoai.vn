@@ -1,3 +1,5 @@
+import type { Space3DCamera, Space3DState, WhiteboardMode } from './space3d-types'
+
 export type WhiteboardPoint = { x: number; y: number }
 
 export type WhiteboardCamera = { x: number; y: number; scale: number }
@@ -231,18 +233,25 @@ export type WhiteboardState = {
   camera: WhiteboardCamera
   draft: WhiteboardDraft | null
   grid: boolean
+  /** Chế độ bảng trắng: '2d' phẳng (mặc định) hoặc '3d' không gian Oxyz. */
+  mode?: WhiteboardMode
+  /** Dữ liệu bảng trắng không gian 3 chiều (giữ tách biệt với nét 2D khi chuyển qua lại). */
+  space3d?: Space3DState
 }
 
 export type TeacherLeftPaneWire = 'visual' | 'infographic' | 'whiteboard'
 
 export type WhiteboardWireMessage =
-  | { type: 'whiteboard-sync'; objects: WhiteboardObject[]; camera: WhiteboardCamera; grid?: boolean }
+  | { type: 'whiteboard-sync'; objects: WhiteboardObject[]; camera: WhiteboardCamera; grid?: boolean; mode?: WhiteboardMode; space3d?: Space3DState }
   | { type: 'whiteboard-upsert'; object: WhiteboardObject }
   | { type: 'whiteboard-remove'; ids: string[] }
   | { type: 'whiteboard-clear' }
   | { type: 'whiteboard-camera'; camera: WhiteboardCamera }
   | { type: 'whiteboard-draft'; draft: WhiteboardDraft | null }
   | { type: 'whiteboard-grid'; grid: boolean }
+  | { type: 'whiteboard-mode'; mode: WhiteboardMode }
+  | { type: 'whiteboard-3d-sync'; space3d: Space3DState }
+  | { type: 'whiteboard-3d-camera'; camera: Space3DCamera }
 
 export const WHITEBOARD_COLORS = ['#111827', '#ef4444', '#22c55e', '#3b82f6', '#f59e0b', '#ffffff'] as const
 export const WHITEBOARD_BRUSH = [2, 5] as const

@@ -3,7 +3,7 @@
 
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { X, ArrowRight, TrendingUp, CalendarCheck, Lightbulb, BookOpen, Target, ClipboardList, Maximize2, Monitor, MonitorPlay, Timer, Link2, Copy, ExternalLink, ChevronLeft, ChevronRight, Tv } from 'lucide-react'
+import { X, ArrowRight, TrendingUp, CalendarCheck, Lightbulb, BookOpen, Target, ClipboardList, Maximize2, Minimize2, Monitor, MonitorPlay, Timer, Link2, Copy, ExternalLink, ChevronLeft, ChevronRight, Tv } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -25,6 +25,7 @@ import {
   type SyncedWordLookupState,
 } from './slide-english-assist'
 import { slidesHaveNativeBilingual } from '../lib/slide-bilingual-lines'
+import { isEnglishCurriculumSubject } from '@/lib/english-coach/standard-english-voices'
 import type { TeacherGender } from '@/lib/lop/teacher-public-name'
 import { WorksheetBlockContentWithEmbeds } from './worksheet-block-content-with-embeds'
 import { EmbedInsertDialog } from './embed-insert-dialog'
@@ -32,6 +33,14 @@ import { PresentationControlBar } from './presentation-control-bar'
 import { TeacherPhoneRemoteDialog } from './teacher-phone-remote-dialog'
 import { StudentDisplayShareDialog, StudentReturnCursorGuide, FullSlideToggleButton, type StudentTvNotice } from './teacher-workspace-notice'
 import { ExpandedImageNav, ExpandedImageStage, expandedGalleryImageUrl, useExpandedImageSwipe } from './expanded-image-nav'
+import {
+  CurriculumFullscreenOverlay,
+  applyCurriculumFullscreenScroll,
+  clientPointForCurriculumFullscreenPointer,
+  findVisibleCurriculumFsScroller,
+  type CurriculumFullscreenPayload,
+  type CurriculumFullscreenScrollMsg,
+} from './curriculum-fullscreen-overlay'
 import { pickChainImageSlideIndex, resolveStudentImageSlideIndex } from './student-chain-image-index'
 import {
   SLIDE_POINTER_CHAIN_BLOCK_CLASS,
@@ -1368,8 +1377,16 @@ function keepVirtualMouseOutOfStudentModeHead(
   return { x: cx, y: cy }
 }
 
+function pickVisibleVisualImg(container: ParentNode | null): HTMLImageElement | null {
+  if (!container) return null
+  const preferred = container.querySelector('[data-expanded-stage-active="1"] img, [data-expanded-image-draw] img') as HTMLImageElement | null
+  if (preferred && preferred.complete && preferred.naturalWidth > 0) return preferred
+  const fallback = container.querySelector('img') as HTMLImageElement | null
+  return fallback && fallback.complete && fallback.naturalWidth > 0 ? fallback : null
+}
+
 function studentPointerScrollAnchor(data: Record<string, unknown> | null | undefined): HTMLElement | null {
-  if (!data || data.quizPopup === true || data.whiteboard === true || data.infographicToolbar === true || data.visualFrame === true) return null
+  if (!data || data.quizPopup === true || data.whiteboard === true || data.curriculumFullscreen === true || data.infographicToolbar === true || data.visualFrame === true) return null
   if (typeof data.syncAnchor === 'string') {
     if (isChromePointerSyncId(data.syncAnchor)) return null
     return resolveStudentPointerSyncEl(data.syncAnchor)
@@ -1705,6 +1722,11 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
             imageType === 'visual-fullscreen-close' ||
             imageType === 'infographic-fullscreen-open' ||
             imageType === 'infographic-fullscreen-close' ||
+            imageType === 'whiteboard-fullscreen-open' ||
+            imageType === 'whiteboard-fullscreen-close' ||
+            imageType === 'curriculum-fullscreen-open' ||
+            imageType === 'curriculum-fullscreen-close' ||
+            imageType === 'curriculum-fullscreen-scroll' ||
             imageType === 'presentation-mode'
           ) deliver(msg, false)
         }
@@ -1765,7 +1787,10 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
   whiteboardCameraRef.current = whiteboardState.camera
   const isStudentCurriculumSlide = !isTeacherView && !worksheetPresentation
   const [infographicFullscreenOpen, setInfographicFullscreenOpen] = useState(false)
-  const shouldRenderInlineInfographicCanvas = !visualFullscreenOpen && !infographicFullscreenOpen
+  const [whiteboardFullscreenOpen, setWhiteboardFullscreenOpen] = useState(false)
+  const [curriculumFullscreenData, setCurriculumFullscreenData] = useState<CurriculumFullscreenPayload | null>(null)
+  const curriculumFsRemoteScrollUntilRef = useRef(0)
+  const shouldRenderInlineInfographicCanvas = !visualFullscreenOpen && !infographicFullscreenOpen && !whiteboardFullscreenOpen && !curriculumFullscreenData
   /** Học sinh + giáo trình (không phiếu): cột phải luôn là chuỗi slide. */
   const [studentCurriculumRightMode, setStudentCurriculumRightMode] = useState<'single-slide' | 'markdown-all'>('markdown-all')
   /**
@@ -2226,6 +2251,8 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
 
   const openVisualFullscreen = useCallback((cellIndex?: number, fromMessage?: boolean) => {
     setInfographicFullscreenOpen(false)
+    setWhiteboardFullscreenOpen(false)
+    setCurriculumFullscreenData(null)
     infographicFullscreenOpenedFromTeacherRef.current = false
     if (!fromMessage) {
       if (typeof window !== 'undefined' && window.opener && !window.opener.closed) {
@@ -2266,6 +2293,8 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       return
     }
     setVisualFullscreenOpen(false)
+    setWhiteboardFullscreenOpen(false)
+    setCurriculumFullscreenData(null)
     setExpandedCellIndex(null)
     visualFullscreenOpenedFromTeacherRef.current = false
     if (!fromMessage) {
@@ -2394,6 +2423,8 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
     const shouldReturnTeacher = visualFullscreenOpenedFromTeacherRef.current && !fromMessage
     releaseOverlayFullscreen(fullscreenOverlayRef.current)
     setVisualFullscreenOpen(false)
+    setWhiteboardFullscreenOpen(false)
+    setCurriculumFullscreenData(null)
     setExpandedCellIndex(null)
     visualFullscreenOpenedFromTeacherRef.current = false
     if (typeof window !== 'undefined' && window.opener && !window.opener.closed) {
@@ -3397,6 +3428,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
       else if (t === 'student-curriculum-left-pane' && (e.data?.pane === 'infographic' || e.data?.pane === 'visual' || e.data?.pane === 'whiteboard')) {
         if (!isTeacherView && (!worksheetPresentation || e.data.pane !== 'infographic')) {
           setStudentCurriculumLeftPaneTab(e.data.pane)
+          if (e.data.pane !== 'whiteboard') setWhiteboardFullscreenOpen(false)
           if (!worksheetPresentation) closeInfographicFullscreenRef.current({ fromMessage: true })
         }
       }
@@ -3600,6 +3632,64 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
         if (sinceLocalOpen < 800) return
         closeInfographicFullscreenRef.current({ fromMessage: true })
       }
+      else if (t === 'whiteboard-fullscreen-open') {
+        if (!isTeacherView) {
+          closeVisualFullscreenRef.current({ fromMessage: true })
+          closeInfographicFullscreenRef.current({ fromMessage: true })
+          setCurriculumFullscreenData(null)
+          setStudentCurriculumLeftPaneTab('whiteboard')
+          setWhiteboardFullscreenOpen(true)
+        }
+      }
+      else if (t === 'whiteboard-fullscreen-close') {
+        if (!isTeacherView) setWhiteboardFullscreenOpen(false)
+      }
+      else if (t === 'curriculum-fullscreen-open') {
+        if (!isTeacherView) {
+          closeVisualFullscreenRef.current({ fromMessage: true })
+          closeInfographicFullscreenRef.current({ fromMessage: true })
+          setWhiteboardFullscreenOpen(false)
+          const rawSections = Array.isArray(e.data?.sections)
+            ? (e.data.sections as unknown[]).map((s) => (typeof s === 'string' ? s : ''))
+            : []
+          const rawRanges = Array.isArray(e.data?.matchRangesBySection)
+            ? (e.data.matchRangesBySection as Array<Array<[number, number]>>)
+            : undefined
+          const nextPayload: CurriculumFullscreenPayload = {
+            title: typeof e.data?.title === 'string' ? e.data.title : '',
+            sections: rawSections,
+            content: typeof e.data?.content === 'string' ? e.data.content : '',
+            highlightIndex: typeof e.data?.highlightIndex === 'number' ? e.data.highlightIndex : -1,
+            matchRangesBySection: rawRanges,
+          }
+          setCurriculumFullscreenData(nextPayload)
+          const initialScroll = e.data?.scroll as CurriculumFullscreenScrollMsg | undefined
+          if (initialScroll && typeof initialScroll === 'object') {
+            window.requestAnimationFrame(() => {
+              const scroller = findVisibleCurriculumFsScroller()
+              if (!scroller) return
+              curriculumFsRemoteScrollUntilRef.current = Date.now() + 220
+              applyCurriculumFullscreenScroll(scroller, initialScroll)
+            })
+          }
+        }
+      }
+      else if (t === 'curriculum-fullscreen-close') {
+        if (!isTeacherView) setCurriculumFullscreenData(null)
+      }
+      else if (t === 'curriculum-fullscreen-scroll') {
+        if (!isTeacherView) {
+          const scroller = findVisibleCurriculumFsScroller()
+          if (scroller) {
+            curriculumFsRemoteScrollUntilRef.current = Date.now() + 220
+            applyCurriculumFullscreenScroll(scroller, {
+              scrollRatio: typeof e.data?.scrollRatio === 'number' ? e.data.scrollRatio : undefined,
+              sectionIndex: typeof e.data?.sectionIndex === 'number' ? e.data.sectionIndex : undefined,
+              sectionOffsetPx: typeof e.data?.sectionOffsetPx === 'number' ? e.data.sectionOffsetPx : undefined,
+            })
+          }
+        }
+      }
       else if (t === 'english-word-lookup-sync') {
         const wl = e.data?.wordLookup
         if (wl && typeof wl === 'object') {
@@ -3632,6 +3722,9 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
         const boardPoint = clientPointForWhiteboardPointer(
           {
             boardChrome: e.data.boardChrome === true,
+            space3d: e.data.space3d === true,
+            dx3d: typeof e.data.dx3d === 'number' ? e.data.dx3d : undefined,
+            dy3d: typeof e.data.dy3d === 'number' ? e.data.dy3d : undefined,
             relX: typeof e.data.relX === 'number' ? e.data.relX : undefined,
             relY: typeof e.data.relY === 'number' ? e.data.relY : undefined,
             worldX: typeof e.data.worldX === 'number' ? e.data.worldX : undefined,
@@ -3642,6 +3735,29 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
         if (!boardPoint) return
         virtualMouseRef.current?.moveTo(boardPoint.x, boardPoint.y, t === 'mouse-click' ? { snap: true } : undefined)
         if (t === 'mouse-click') virtualMouseRef.current?.pulseClick(boardPoint.x, boardPoint.y)
+        return
+      }
+      else if ((t === 'mouse-pos' || t === 'mouse-click') && e.data?.curriculumFullscreen === true) {
+        if (e.data.hide === true) {
+          virtualMouseRef.current?.hide()
+          return
+        }
+        const currPt = clientPointForCurriculumFullscreenPointer({
+          sectionIndex: typeof e.data.sectionIndex === 'number' ? e.data.sectionIndex : undefined,
+          relX: typeof e.data.relX === 'number' ? e.data.relX : undefined,
+          relY: typeof e.data.relY === 'number' ? e.data.relY : undefined,
+        })
+        if (!currPt) return
+        let rx = currPt.x
+        let ry = currPt.y
+        if (currPt.anchorEl) {
+          const revealed = revealClientPointInScroller(currPt.scroller, rx, ry)
+          if (revealed.scrolled) curriculumFsRemoteScrollUntilRef.current = Date.now() + 260
+          rx = revealed.x
+          ry = revealed.y
+        }
+        virtualMouseRef.current?.moveTo(rx, ry, t === 'mouse-click' ? { snap: true } : undefined)
+        if (t === 'mouse-click') virtualMouseRef.current?.pulseClick(rx, ry)
         return
       }
       else if (t === 'mouse-pos') {
@@ -3794,7 +3910,10 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
         ) {
           let img: HTMLImageElement | null = null
           if (infographicFullscreenOpen && infographicFullscreenOverlayRef.current) {
-            img = infographicFullscreenOverlayRef.current.querySelector('img')
+            img = pickVisibleVisualImg(infographicFullscreenOverlayRef.current)
+          }
+          if (!img && visualFullscreenOpen && studentVisualFrameRef.current) {
+            img = pickVisibleVisualImg(studentVisualFrameRef.current)
           }
           if (!img) {
             img = document.querySelector('[data-student-curriculum-infographic-pane-img]') as HTMLImageElement | null
@@ -3823,7 +3942,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
           const children = Array.from(frame.children) as HTMLElement[]
           const cell = children[e.data.cellIndex]
           if (cell) {
-            const img = cell.querySelector('img')
+            const img = pickVisibleVisualImg(cell)
             if (img?.complete && img.naturalWidth > 0) {
               const vis = getVisibleImageBounds(img)
               const cx = vis.left + vis.width / 2
@@ -4099,7 +4218,10 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
         ) {
           let img: HTMLImageElement | null = null
           if (infographicFullscreenOpen && infographicFullscreenOverlayRef.current) {
-            img = infographicFullscreenOverlayRef.current.querySelector('img')
+            img = pickVisibleVisualImg(infographicFullscreenOverlayRef.current)
+          }
+          if (!img && visualFullscreenOpen && studentVisualFrameRef.current) {
+            img = pickVisibleVisualImg(studentVisualFrameRef.current)
           }
           if (!img) {
             img = document.querySelector('[data-student-curriculum-infographic-pane-img]') as HTMLImageElement | null
@@ -4128,7 +4250,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
           const children = Array.from(frame.children) as HTMLElement[]
           const cell = children[e.data.cellIndex]
           if (cell) {
-            const img = cell.querySelector('img')
+            const img = pickVisibleVisualImg(cell)
             if (img?.complete && img.naturalWidth > 0) {
               const vis = getVisibleImageBounds(img)
               const cx = vis.left + vis.width / 2
@@ -4338,7 +4460,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
     const handleMove = bindLatestPointerFrame((e: PointerEvent) => {
       if (infographicDrawingRef.current) return
       const targetEl = e.target as HTMLElement | null
-      if (targetEl?.closest?.('[data-teacher-whiteboard]')) return
+      if (targetEl?.closest?.('[data-teacher-whiteboard], [data-curriculum-fs-overlay]')) return
       if (targetEl?.closest?.('[data-infographic-draw-pane-stage]')) return
       postOne(e.clientX, e.clientY)
     })
@@ -5487,9 +5609,10 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
     return () => window.clearInterval(id)
   }, [isTeacherView, autoPlay, slides, currentIndex, activeBlockIndex, autoPlayIntervalMs, publishStudentSlide, worksheetPresentation, curriculumId])
 
+  const isEnglishSubject = isEnglishCurriculumSubject(subjectId)
   const hasNativeBilingual = useMemo(
-    () => !worksheetPresentation && slidesHaveNativeBilingual(slides),
-    [slides, worksheetPresentation]
+    () => !worksheetPresentation && slidesHaveNativeBilingual(slides, isEnglishSubject ? 'en' : 'vi'),
+    [isEnglishSubject, slides, worksheetPresentation]
   )
 
   if (slides.length === 0) return null
@@ -6184,6 +6307,52 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
         if (!isTeacherView && typeof document !== 'undefined') return createPortal(node, document.body)
         return node
       })()}
+      {!isTeacherView && curriculumFullscreenData && (() => {
+        const node = (
+          <CurriculumFullscreenOverlay
+            payload={curriculumFullscreenData}
+            remoteScrollApplyUntilRef={curriculumFsRemoteScrollUntilRef}
+            onClose={() => {
+              setCurriculumFullscreenData(null)
+              try {
+                window.opener?.postMessage({ type: 'curriculum-fullscreen-close', fromStudent: true }, window.location.origin)
+              } catch {
+                /* cửa giáo viên đã đóng */
+              }
+            }}
+            onScrollSync={(scroll) => {
+              try {
+                window.opener?.postMessage({ type: 'curriculum-fullscreen-scroll', fromStudent: true, ...scroll }, window.location.origin)
+              } catch {
+                /* cửa giáo viên đã đóng */
+              }
+            }}
+            onLivePointer={(point) => {
+              const host = window.opener
+              if (!host) return
+              try {
+                if (!point) {
+                  host.postMessage({ type: 'mouse-pos', curriculumFullscreen: true, hide: true, fromStudent: true }, window.location.origin)
+                  return
+                }
+                host.postMessage({
+                  type: point.click ? 'mouse-click' : 'mouse-pos',
+                  curriculumFullscreen: true,
+                  fromStudent: true,
+                  sectionIndex: point.sectionIndex,
+                  relX: point.relX,
+                  relY: point.relY,
+                }, window.location.origin)
+              } catch {
+                /* cửa giáo viên đã đóng */
+              }
+            }}
+            tr={tr}
+          />
+        )
+        if (typeof document !== 'undefined') return createPortal(node, document.body)
+        return node
+      })()}
       {/* Đồng hồ cát nổi – học sinh thấy khi giáo viên chia sẻ màn hình */}
       {timerSeconds > 0 && (
         <div className={cn('fixed bottom-4 right-4 md:bottom-6 md:right-6 z-[102] flex items-center gap-2 px-4 py-2 rounded-xl bg-black/80 text-white shadow-xl border border-amber-400/50 pb-[max(0.5rem,env(safe-area-inset-bottom))]', studentPhone && 'bottom-[4.75rem] right-3', timerRunning && timerSeconds <= 30 && 'animate-pulse')}>
@@ -6251,21 +6420,47 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
         <div
           data-slide-left-pane
           className={cn(
-            'min-h-0 relative isolate overflow-hidden shrink-0',
-            fullSlide && 'hidden',
+            'min-h-0 relative shrink-0',
+            !whiteboardFullscreenOpen && 'isolate overflow-hidden',
+            fullSlide && !whiteboardFullscreenOpen && 'hidden',
             narrowSlideLayout
               ? cn(
                   'w-full border-b border-slate-200',
-                  studentPhone && studentPhonePane === 'lesson' && 'hidden',
+                  studentPhone && studentPhonePane === 'lesson' && !whiteboardFullscreenOpen && 'hidden',
                   studentPhone && studentPhonePane === 'visual' && 'min-h-0 flex-1 border-b-0',
                   (!studentPhone || studentPhonePane === 'both') && 'h-[min(50dvh,460px)] min-h-[240px]'
                 )
               : cn(apple.mac && 'min-w-0', isTeacherView ? 'w-[45%]' : 'w-1/2'),
           )}
-          style={fullSlide ? { display: 'none' } : { background: visualPaneBackground }}
+          style={fullSlide && !whiteboardFullscreenOpen ? { display: 'none' } : { background: visualPaneBackground }}
         >
-          {!isTeacherView && studentCurriculumLeftPaneTab === 'whiteboard' ? (
-            <div data-slide-whiteboard-layer className="absolute inset-0 z-40 isolate">
+          {!isTeacherView && (studentCurriculumLeftPaneTab === 'whiteboard' || whiteboardFullscreenOpen) ? (
+            <div
+              data-slide-whiteboard-layer
+              className={
+                whiteboardFullscreenOpen
+                  ? 'fixed inset-0 z-[105] isolate bg-slate-200'
+                  : 'absolute inset-0 z-40 isolate'
+              }
+            >
+              {whiteboardFullscreenOpen ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWhiteboardFullscreenOpen(false)
+                    try {
+                      window.opener?.postMessage({ type: 'whiteboard-fullscreen-close', fromStudent: true }, window.location.origin)
+                    } catch {
+                      /* cửa giáo viên đã đóng */
+                    }
+                  }}
+                  className="fixed right-3 top-3 z-[60] flex h-9 items-center gap-1.5 rounded-lg bg-slate-900/75 px-3 text-xs font-medium text-white shadow-md backdrop-blur-sm transition-colors hover:bg-slate-900/95"
+                  title={tr('Thu gọn', 'Exit fullscreen', '收起', '閉じる', '닫기')}
+                >
+                  <Minimize2 className="h-3.5 w-3.5" aria-hidden />
+                  <span>{tr('Thu gọn', 'Close', '收起', '閉じる', '닫기')}</span>
+                </button>
+              ) : null}
               <TeacherWhiteboardCanvas
                 readOnly
                 simHost={false}
@@ -6285,6 +6480,9 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                       whiteboard: true,
                       fromStudent: true,
                       boardChrome: point.boardChrome === true,
+                      space3d: point.space3d === true,
+                      dx3d: point.dx3d,
+                      dy3d: point.dy3d,
                       relX: point.relX,
                       relY: point.relY,
                       worldX: point.worldX,
@@ -7318,7 +7516,7 @@ export function NanoAISlideViewer({ curriculumMarkdown, topic, onClose, aiSlides
                                 b.header
                               )
                             ) : (
-                              tr('Nội dung', 'Content', '内容', '内容', '내용')
+                              isEnglishSubject ? 'Content' : tr('Nội dung', 'Content', '内容', '内容', '내용')
                             )}
                           </span>
                         </div>

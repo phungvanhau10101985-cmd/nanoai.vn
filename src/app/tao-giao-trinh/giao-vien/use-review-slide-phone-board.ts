@@ -7,8 +7,10 @@ import { studentTvCommandIsLive } from '../lib/student-slide-window'
 import {
   emptyWhiteboardState,
   isWhiteboardWireType,
+  sanitizeSpace3DState,
   sanitizeWhiteboardCamera,
   sanitizeWhiteboardObjects,
+  serializeWhiteboardSnapshot,
   type WhiteboardState,
 } from '../lib/teacher-whiteboard'
 
@@ -75,6 +77,9 @@ export function reviewSessionReachesOtherTeacher(type: string): boolean {
     type === 'worksheet-answer-reveal' ||
     type === 'visual-fullscreen-open' ||
     type === 'visual-fullscreen-close' ||
+    type === 'curriculum-fullscreen-open' ||
+    type === 'curriculum-fullscreen-close' ||
+    type === 'curriculum-fullscreen-scroll' ||
     type === 'quiz-popup-open' ||
     type === 'quiz-session-reset-slide' ||
     type === 'mouse-pos' ||
@@ -164,11 +169,7 @@ export function useReviewSlidePhoneBoard(input: {
     const next = applyRemoteWhiteboard(whiteboardStateRef.current, msg)
     if (!whiteboardDirtyRef.current) {
       try {
-        whiteboardPostSigRef.current = JSON.stringify({
-          objects: next.objects,
-          camera: next.camera,
-          grid: next.grid,
-        })
+        whiteboardPostSigRef.current = JSON.stringify(serializeWhiteboardSnapshot(next))
       } catch {
         whiteboardPostSigRef.current = ''
       }
@@ -179,13 +180,16 @@ export function useReviewSlidePhoneBoard(input: {
   const applySharedWhiteboard = useCallback((raw: unknown) => {
     if (whiteboardDirtyRef.current) return
     if (!raw || typeof raw !== 'object') return
-    const src = raw as { objects?: unknown; camera?: unknown; grid?: unknown }
+    const src = raw as { objects?: unknown; camera?: unknown; grid?: unknown; mode?: unknown; space3d?: unknown }
     const objects = sanitizeWhiteboardObjects(src.objects)
     const camera = sanitizeWhiteboardCamera(src.camera)
     const grid = typeof src.grid === 'boolean' ? src.grid : whiteboardStateRef.current.grid
+    const mode = src.mode === '3d' ? '3d' as const : src.mode === '2d' ? '2d' as const : whiteboardStateRef.current.mode
+    const space3d = src.space3d !== undefined ? sanitizeSpace3DState(src.space3d) : whiteboardStateRef.current.space3d
+    const payload = { objects, camera, grid, ...(mode ? { mode } : {}), ...(space3d ? { space3d } : {}) }
     let sig = ''
     try {
-      sig = JSON.stringify({ objects, camera, grid })
+      sig = JSON.stringify(payload)
     } catch {
       return
     }
@@ -194,16 +198,13 @@ export function useReviewSlidePhoneBoard(input: {
     whiteboardPostSigRef.current = sig
     commitWhiteboard({
       ...whiteboardStateRef.current,
-      objects,
-      camera,
-      grid,
+      ...payload,
       draft: whiteboardStateRef.current.draft,
     })
   }, [commitWhiteboard])
 
   const boardSnapshot = useCallback(() => {
-    const live = whiteboardStateRef.current
-    return { objects: live.objects, camera: live.camera, grid: live.grid }
+    return serializeWhiteboardSnapshot(whiteboardStateRef.current)
   }, [])
 
   const routeOutgoing = useCallback((msg: Record<string, unknown>) => {
@@ -593,7 +594,7 @@ export function useReviewSlidePhoneBoard(input: {
     const liveNow = whiteboardStateRef.current
     let sig = ''
     try {
-      sig = JSON.stringify({ objects: liveNow.objects, camera: liveNow.camera, grid: liveNow.grid })
+      sig = JSON.stringify(serializeWhiteboardSnapshot(liveNow))
     } catch {
       return
     }
@@ -601,7 +602,7 @@ export function useReviewSlidePhoneBoard(input: {
     let cancel = false
     const handle = window.setTimeout(() => {
       const live = whiteboardStateRef.current
-      const body = { objects: live.objects, camera: live.camera, grid: live.grid }
+      const body = serializeWhiteboardSnapshot(live)
       let liveSig = ''
       try { liveSig = JSON.stringify(body) } catch { return }
       void fetch('/api/giao-trinh/phone-remote', {

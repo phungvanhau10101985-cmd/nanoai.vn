@@ -22,7 +22,7 @@ import {
   extractEnglishWordAtPoint,
   extractEnglishWordHitAtPoint,
 } from '../lib/slide-english-sentences'
-import { parseBilingualVisualLines } from '../lib/slide-bilingual-lines'
+import { parseBilingualVisualLines, type BilingualPrimaryLang } from '../lib/slide-bilingual-lines'
 import { slideMarkdownToHtml } from './slide-markdown-to-html'
 import { AnimatedCharReveal } from './animated-char-reveal'
 
@@ -76,6 +76,7 @@ export type SyncedAudioPlaybackState = {
 
 type SlideEnglishAssistContextValue = {
   enabled: boolean
+  primaryLang: BilingualPrimaryLang
   wordLookupEnabled: boolean
   toggleWordLookup: () => void
   teacherGender: TeacherGender | null
@@ -96,23 +97,32 @@ const VIETNAMESE_DIACRITIC_TITLE_RE =
   /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i
 
 /**
- * Xác định vị trí bắt đầu phần tiếng Anh trong tiêu đề slide / tiêu đề mục (VD: "1. Tọa độ ... — Coordinates ...").
+ * Xác định khoảng ký tự tiếng Anh trong tiêu đề slide / tiêu đề mục:
+ * - "1. Tọa độ ... — Coordinates ..." → phần sau dấu "—"
+ * - "1. Present Simple — Thì hiện tại đơn" → phần trước dấu "—"
+ * - "1. Present Simple Tense" → toàn bộ tiêu đề
  * Trả về `null` nếu tiêu đề chỉ có tiếng Việt.
  */
-function englishStartOffsetInHeading(fullText: string): number | null {
+function englishRangeInHeading(fullText: string): { start: number; end: number } | null {
   const text = String(fullText || '')
   if (!text.trim()) return null
   for (const sep of [' — ', ' – ']) {
     const idx = text.indexOf(sep)
     if (idx >= 0) {
+      const left = text.slice(0, idx)
       const right = text.slice(idx + sep.length)
-      if (right.trim() && !VIETNAMESE_DIACRITIC_TITLE_RE.test(right) && /[A-Za-z]{2,}/.test(right)) {
-        return idx + sep.length
+      const leftHasVi = VIETNAMESE_DIACRITIC_TITLE_RE.test(left)
+      const rightHasVi = VIETNAMESE_DIACRITIC_TITLE_RE.test(right)
+      if (right.trim() && !rightHasVi && /[A-Za-z]{2,}/.test(right)) {
+        return { start: idx + sep.length, end: text.length }
+      }
+      if (left.trim() && !leftHasVi && /[A-Za-z]{2,}/.test(left)) {
+        return { start: 0, end: idx }
       }
     }
   }
   if (!VIETNAMESE_DIACRITIC_TITLE_RE.test(text) && /[A-Za-z]{2,}/.test(text)) {
-    return 0
+    return { start: 0, end: text.length }
   }
   return null
 }
@@ -223,7 +233,9 @@ export function SlideEnglishAssistProvider({
   isStudentProjector?: boolean
   children: ReactNode
 }) {
-  const enabled = !disabled && (Boolean(forceEnable) || isEnglishCurriculumSubject(subjectId))
+  const isEnglishSubject = isEnglishCurriculumSubject(subjectId)
+  const primaryLang: BilingualPrimaryLang = isEnglishSubject ? 'en' : 'vi'
+  const enabled = !disabled && (Boolean(forceEnable) || isEnglishSubject)
   const [wordLookupEnabled, setWordLookupEnabled] = useState(true)
   const toggleWordLookup = useCallback(() => {
     setWordLookupEnabled((prev) => !prev)
@@ -753,20 +765,20 @@ export function SlideEnglishAssistProvider({
       const headingEl = targetEl.closest<HTMLElement>(HEADING_SYNC_SELECTOR)
       if (!headingEl) return null
       const fullText = headingEl.textContent || ''
-      const enStart = englishStartOffsetInHeading(fullText)
-      if (enStart == null) return null
+      const enRange = englishRangeInHeading(fullText)
+      if (!enRange) return null
       const hit = extractEnglishWordHitAtPoint(headingEl.ownerDocument, clientX, clientY, headingEl)
       if (!hit) return null
       const absStart = textOffsetInContainer(headingEl, hit.node, hit.start)
       const absEnd = textOffsetInContainer(headingEl, hit.node, hit.end)
-      if (absStart == null || absEnd == null || absStart < enStart || absEnd <= absStart) return null
+      if (absStart == null || absEnd == null || absStart < enRange.start || absEnd > enRange.end || absEnd <= absStart) return null
       return {
         headingEl,
         pointerSyncId: headingEl.getAttribute('data-pointer-sync-id') || '',
         hit,
         absStart,
         absEnd,
-        enSentence: fullText.slice(enStart).replace(/\s+/g, ' ').trim(),
+        enSentence: fullText.slice(enRange.start, enRange.end).replace(/\s+/g, ' ').trim(),
       }
     }
 
@@ -821,6 +833,7 @@ export function SlideEnglishAssistProvider({
   const value = useMemo<SlideEnglishAssistContextValue>(
     () => ({
       enabled,
+      primaryLang,
       wordLookupEnabled,
       toggleWordLookup,
       teacherGender,
@@ -843,6 +856,7 @@ export function SlideEnglishAssistProvider({
       handleProseClick,
       lookupWord,
       openGenderPicker,
+      primaryLang,
       speakEnglish,
       stopAudio,
       teacherGender,
@@ -1207,7 +1221,10 @@ export function BilingualProseRenderer({
   viClassName?: string
 }) {
   const assist = useSlideEnglishAssist()
-  const lines = useMemo(() => parseBilingualVisualLines(text), [text])
+  const primaryLang: BilingualPrimaryLang = assist?.primaryLang ?? 'vi'
+  const isEnglishPrimary = primaryLang === 'en'
+  const lines = useMemo(() => parseBilingualVisualLines(text, primaryLang), [primaryLang, text])
+  const hasPairedSecondary = useMemo(() => lines.some((l) => l.pairedWithAbovePrimary), [lines])
   const isTyping = visibleCount != null
   const wordLookupOn = Boolean(assist?.enabled && assist?.wordLookupEnabled)
 
@@ -1308,13 +1325,21 @@ export function BilingualProseRenderer({
         const isPlaying = Boolean(speakKey && assist?.playingKey === speakKey)
 
         const isEn = line.kind === 'en'
+        const isViSubtitle = isEnglishPrimary && line.kind === 'vi'
+        const isSecondaryBox = isEnglishPrimary ? isViSubtitle : isEn
+        const showPairDivider = hasPairedSecondary && line.startsNewPair
+        const showAudioBtn = Boolean(
+          line.speakText &&
+            assist?.enabled &&
+            !(isEnglishPrimary && line.kind === 'vi' && line.pairedWithAbovePrimary)
+        )
 
         return (
           <div
             key={`${idx}-${line.charStart}`}
             className={cn(
               'transition-colors duration-200',
-              line.startsNewPair &&
+              showPairDivider &&
                 cn(
                   'mt-4 pt-3 border-t',
                   lineReached
@@ -1323,35 +1348,50 @@ export function BilingualProseRenderer({
                       : 'border-slate-200/90'
                     : 'border-transparent'
                 ),
-              line.pairedWithAboveVi && 'mt-1.5',
-              !line.startsNewPair && !line.pairedWithAboveVi && idx > 0 && 'mt-2',
-              isEn &&
+              line.pairedWithAbovePrimary && 'mt-1.5',
+              !showPairDivider && !line.pairedWithAbovePrimary && idx > 0 && 'mt-2',
+              isSecondaryBox &&
                 cn(
-                  'border-l-[3px] rounded-r-lg pl-3 pr-2 py-1.5',
-                  tone === 'dark' ? 'text-sky-200' : 'text-sky-900',
-                  lineReached
+                  'border-l-[3px] rounded-r-lg pl-3 pr-2',
+                  isViSubtitle ? 'py-1' : 'py-1.5',
+                  isViSubtitle
                     ? tone === 'dark'
-                      ? 'border-sky-400/85 bg-sky-500/10'
-                      : 'border-sky-500 bg-sky-50/90'
+                      ? 'text-amber-100/90'
+                      : 'text-slate-700'
+                    : tone === 'dark'
+                      ? 'text-sky-200'
+                      : 'text-sky-900',
+                  lineReached
+                    ? isViSubtitle
+                      ? tone === 'dark'
+                        ? 'border-amber-400/75 bg-amber-500/10'
+                        : 'border-amber-500/80 bg-amber-50/85'
+                      : tone === 'dark'
+                        ? 'border-sky-400/85 bg-sky-500/10'
+                        : 'border-sky-500 bg-sky-50/90'
                     : 'border-transparent bg-transparent'
                 ),
-              !isEn && (viClassName ?? (tone === 'dark' ? 'text-emerald-200' : 'text-slate-950'))
+              !isSecondaryBox && (viClassName ?? (tone === 'dark' ? 'text-emerald-200' : 'text-slate-950'))
             )}
           >
             <div className="flex items-start gap-2 min-w-0">
-              {isEn && (
+              {isSecondaryBox && (
                 <span
                   aria-hidden="true"
                   data-teacher-chrome
                   className={cn(
                     'mt-1 shrink-0 select-none rounded px-1.5 py-0.5 text-[10px] font-bold tracking-wider uppercase leading-none transition-opacity duration-200',
-                    tone === 'dark'
-                      ? 'bg-sky-400/20 text-sky-200 border border-sky-400/35'
-                      : 'bg-sky-100 text-sky-700 border border-sky-300/80',
+                    isViSubtitle
+                      ? tone === 'dark'
+                        ? 'bg-amber-400/20 text-amber-200 border border-amber-400/35'
+                        : 'bg-amber-100 text-amber-800 border border-amber-300/80'
+                      : tone === 'dark'
+                        ? 'bg-sky-400/20 text-sky-200 border border-sky-400/35'
+                        : 'bg-sky-100 text-sky-700 border border-sky-300/80',
                     !lineReached && 'opacity-0'
                   )}
                 >
-                  EN
+                  {isViSubtitle ? 'VI' : 'EN'}
                 </span>
               )}
 
@@ -1363,7 +1403,8 @@ export function BilingualProseRenderer({
                 onMouseLeave={isEn && wordLookupOn ? handleLineMouseLeave : undefined}
                 className={cn(
                   'min-w-0 flex-1',
-                  isEn && 'text-[0.92em] font-medium'
+                  isViSubtitle && 'text-[0.86em] font-normal',
+                  !isEnglishPrimary && isEn && 'text-[0.92em] font-medium'
                 )}
               >
                 {isTyping ? (
@@ -1382,7 +1423,7 @@ export function BilingualProseRenderer({
                 )}
               </div>
 
-              {line.speakText && assist?.enabled ? (
+              {showAudioBtn ? (
                 <button
                   type="button"
                   aria-hidden="true"
@@ -1390,7 +1431,7 @@ export function BilingualProseRenderer({
                   data-english-audio-strip
                   onClick={(e) => {
                     e.stopPropagation()
-                    if (line.speakText) void assist.speakEnglish(line.speakText)
+                    if (line.speakText) void assist?.speakEnglish(line.speakText)
                   }}
                   title={`Nghe giọng Anh-Anh: ${line.speakText}`}
                   className={cn(

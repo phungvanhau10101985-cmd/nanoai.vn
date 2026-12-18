@@ -5,6 +5,7 @@ import { generateCurriculumSlideImage } from '@/lib/curriculum/generate-curricul
 export async function POST(req: NextRequest) {
   let body: {
     curriculumId?: string
+    subjectId?: string | null
     topic?: string
     lessonText?: string
     outputLocale?: string
@@ -29,6 +30,7 @@ export async function POST(req: NextRequest) {
   const result = await generateCurriculumSlideImage({
     userId: auth.user.id,
     curriculumId: typeof body.curriculumId === 'string' ? body.curriculumId : '',
+    subjectId: typeof body.subjectId === 'string' ? body.subjectId : null,
     topic: body.topic,
     lessonText: body.lessonText,
     outputLocale: body.outputLocale,

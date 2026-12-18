@@ -7797,9 +7797,9 @@ export const VI_DICTIONARY: Dictionary = {
       'Bên em có thêm một số mẫu khác bên dưới, anh/chị tham khảo ạ.',
     similarConstraintMissMessage: 'Em chưa thấy mẫu khóa số trong các mẫu đang có.',
     productSearchTemplateMessage:
-      'Dạ, em gửi anh/chị các mẫu phù hợp bên dưới ạ. Anh/chị xem thẻ, nếu ưng mẫu nào có thể bấm Mua ngay để lên đơn trong chat hoặc bấm Tư vấn để hỏi thêm nhé.',
+      'Dạ em gửi vài mẫu phù hợp bên dưới ạ. Anh/chị ưng mẫu nào bấm Tư vấn để em xem màu/size hoặc bấm Mua để đặt nhé.',
     photoAngleDetailTemplateMessage:
-      'Dạ với góc ảnh chi tiết như anh/chị đang hỏi, anh/chị bấm "Xem chi tiết" trên thẻ sản phẩm bên dưới giúp em để xem đầy đủ ảnh và thông tin trên web nhé.',
+      'Dạ anh/chị bấm "Xem chi tiết" trên thẻ sản phẩm bên dưới để xem đủ các góc ảnh của mẫu này giúp em nhé.',
     itFeatureLinkOneLead: 'Dạ, tính năng {name} nằm tại:',
     itFeatureLinkManyLead: 'Dạ, em gửi đường dẫn các tính năng phù hợp:',
     itFeatureLinkClickHint: 'Anh/chị bấm vào link để sử dụng tính năng ạ.',

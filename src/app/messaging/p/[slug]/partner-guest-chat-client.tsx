@@ -165,7 +165,10 @@ import {
   normalizeGuestChatEmbedPageUrl,
   type GuestPurchaseFlow,
 } from '@/lib/messaging/guest-purchase-flow'
-import { inboundTextLooksLikePurchasePickListIntent } from '@/lib/messaging/partner-ai-purchase-intent'
+import {
+  inboundTextLooksLikePurchasePickListIntent,
+  inboundTextRefersToCurrentPageProduct,
+} from '@/lib/messaging/partner-ai-purchase-intent'
 import { resolveExternalImageDisplayUrl } from '@/lib/external-image-url'
 import {
   browserCanPreviewChatImage,
@@ -5307,8 +5310,16 @@ export function PartnerGuestChatClient({
       const trimmed = text.trim()
       const pcSeed = pageContextRef.current
       const hasSeed = hasWidgetPageContextSeed(pcSeed)
+      const autoAttachForDeictic =
+        !contextSeededRef.current &&
+        hasSeed &&
+        Boolean(pendingUrlPageContextChip) &&
+        Boolean(trimmed) &&
+        inboundTextRefersToCurrentPageProduct(trimmed)
       const shouldAttachPageContext =
-        !contextSeededRef.current && hasSeed && attachUrlPageContextRef.current
+        !contextSeededRef.current &&
+        hasSeed &&
+        (attachUrlPageContextRef.current || autoAttachForDeictic)
       if (!trimmed && imageStoragePaths.length < 1) {
         if (!hasSeed) return false
         /** Chỉ gửi tin rỗng + ngữ cảnh SP khi khách bấm chip «Gửi mã SP đang xem». */
@@ -5450,6 +5461,7 @@ export function PartnerGuestChatClient({
       imageStoragePaths,
       load,
       messages,
+      pendingUrlPageContextChip,
       refreshAuthAndReload,
       setShopTyping,
       slug,

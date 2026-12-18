@@ -21,9 +21,10 @@ export type CurriculumSlideVariantRowPg = {
   usage_count: number
 }
 
-export function computeSlidesTextSourceHash(slides: SlideTextInput[]): string {
+export function computeSlidesTextSourceHash(slides: SlideTextInput[], modePrefix?: string): string {
   const serialized = serializeSlidesTextForHash(slides)
-  return createHash('sha256').update(serialized).digest('hex')
+  const payload = modePrefix ? `${modePrefix}\n${serialized}` : serialized
+  return createHash('sha256').update(payload).digest('hex')
 }
 
 export function isValidCurriculumUuid(id?: string | null): id is string {

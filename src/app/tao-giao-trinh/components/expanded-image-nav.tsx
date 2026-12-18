@@ -307,6 +307,7 @@ export function ExpandedImageStage({ urls, index, emptyLabel }: StageProps) {
       {([0, 1] as const).map((slot) => (
         <div
           key={slot}
+          data-expanded-stage-active={slot === active ? '1' : undefined}
           ref={(node) => {
             layerRefs.current[slot] = node
           }}

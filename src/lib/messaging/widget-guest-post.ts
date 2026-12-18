@@ -120,18 +120,51 @@ function inferGenderFromText(text: string): GuestProfileGender | null {
   return null
 }
 
-function normalizeDetectedProductType(raw: string): string | null {
+const PRODUCT_TYPE_RULES: Array<{ re: RegExp; label: string }> = [
+  {
+    re: /(?:^|[^\p{L}\p{N}])(?:túi|tui\s+(?:xách|xach|đeo|deo|tote|da|nữ|nu|nam|công\s*sở|cong\s*so|kẹp|kep|mini|lớn|lon|nhỏ|nho)|bag|handbag|tote|crossbody|satchel|clutch)(?=$|[^\p{L}\p{N}])/iu,
+    label: 'túi',
+  },
+  {
+    re: /(?:^|[^\p{L}\p{N}])(?:đầm|dam\s*(?:váy|vay|dự\s*tiệc|du\s*tiec|nữ|nu|ôm|om|xòe|xoe|suông|suong|body|maxi)?|dress|gown)(?=$|[^\p{L}\p{N}])/iu,
+    label: 'đầm',
+  },
+  {
+    re: /(?:^|[^\p{L}\p{N}])(?:váy|chân\s*váy|chan\s*vay|skirt)(?=$|[^\p{L}\p{N}])/iu,
+    label: 'váy',
+  },
+  {
+    re: /(?:^|[^\p{L}\p{N}])(?:áo|ao\s+(?:sơ\s*mi|so\s*mi|khoác|khoac|thun|phông|phong|polo|len|phao|nỉ|ni|vest|blazer|kiểu|kieu|nam|nữ|nu)|shirt|blouse|hoodie|jacket|coat|blazer|sweater|cardigan)(?=$|[^\p{L}\p{N}])/iu,
+    label: 'áo',
+  },
+  {
+    re: /(?:^|[^\p{L}\p{N}])(?:quần|quan\s+(?:tây|tay|âu|au|jean|jeans|kaki|short|shorts|dài|dai|đùi|dui|nam|nữ|nu|ống|ong)|pants|trousers|jeans|shorts|leggings?)(?=$|[^\p{L}\p{N}])/iu,
+    label: 'quần',
+  },
+  {
+    re: /(?:^|[^\p{L}\p{N}])(?:giày|giay|dày\s+(?:da|nam|nữ|nu|lười|luoi|tây|tay|cao\s*gót|thể\s*thao)|shoes?|sneakers?|loafers?|boots?|heels?)(?=$|[^\p{L}\p{N}])/iu,
+    label: 'giày',
+  },
+  {
+    re: /(?:^|[^\p{L}\p{N}])(?:dép|dep\s+(?:lê|le|nam|nữ|nu|da|quai|xỏ|xo)|sandals?|slippers?|flip[- ]?flops?)(?=$|[^\p{L}\p{N}])/iu,
+    label: 'dép',
+  },
+  {
+    re: /(?:^|[^\p{L}\p{N}])(?:balo|ba\s*lô|ba\s*lo|backpack)(?=$|[^\p{L}\p{N}])/iu,
+    label: 'ba lô',
+  },
+  {
+    re: /(?:^|[^\p{L}\p{N}])(?:ví|vi\s+(?:da|nam|nữ|nu|ngắn|ngan|dài|dai|cầm\s*tay|cam\s*tay|gấp|gap)|wallet|purse)(?=$|[^\p{L}\p{N}])/iu,
+    label: 'ví',
+  },
+]
+
+export function normalizeDetectedProductType(raw: string): string | null {
   const t = raw.trim().toLowerCase()
   if (!t) return null
-  if (/(tui|túi|bag|handbag|tote|crossbody|satchel|clutch)/i.test(t)) return 'túi'
-  if (/(dam|đầm|dress|gown)/i.test(t)) return 'đầm'
-  if (/(vay|váy|skirt)/i.test(t)) return 'váy'
-  if (/(ao|áo|shirt|blouse|top|hoodie|jacket|coat|blazer|sweater|cardigan)/i.test(t)) return 'áo'
-  if (/(quan|quần|pants|trousers|jeans|shorts|legging)/i.test(t)) return 'quần'
-  if (/(giay|giày|shoe|sneaker|loafer|boot|heels?)/i.test(t)) return 'giày'
-  if (/(dep|dép|sandal|slipper|flip[- ]?flop)/i.test(t)) return 'dép'
-  if (/(balo|ba lô|backpack)/i.test(t)) return 'ba lô'
-  if (/(vi|ví|wallet)/i.test(t)) return 'ví'
+  for (const rule of PRODUCT_TYPE_RULES) {
+    if (rule.re.test(t)) return rule.label
+  }
   return null
 }
 

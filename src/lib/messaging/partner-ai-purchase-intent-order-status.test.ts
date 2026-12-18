@@ -9,6 +9,8 @@ import {
   inboundTextLooksLikePolicyRefundOrCancelAsk,
   inboundTextLooksLikePurchasePickListIntent,
   inboundTextLooksLikeShopPolicyAsk,
+  inboundTextLooksLikeSizeExchangePolicyAsk,
+  inboundTextRefersToCurrentPageProduct,
   inventoryTextHasCombinationLock,
   sanitizePolicyReplyFacts,
 } from './partner-ai-purchase-intent'
@@ -82,4 +84,78 @@ test('combination-lock request is a required attribute', () => {
   assert.equal(customerRequiresCombinationLock('có mẫu khóa số không'), true)
   assert.equal(inventoryTextHasCombinationLock('Túi da bò'), false)
   assert.equal(inventoryTextHasCombinationLock('Túi khóa số da bò'), true)
+})
+
+test('pre-purchase size-exchange questions route to shop policy, not order lookup', () => {
+  for (const q of [
+    'Có hỗ trợ đổi size không ạ',
+    'Khi không vừa có đc đổi size ko shop',
+    'Chính sách đổi size bên shop thế nào ạ',
+  ]) {
+    assert.equal(inboundTextLooksLikeSizeExchangePolicyAsk(q), true)
+    assert.equal(inboundTextLooksLikeShopPolicyAsk(q), true)
+    assert.equal(inboundTextLooksLikeOrderStatusAsk(q), false)
+  }
+  assert.equal(inboundTextLooksLikeOrderStatusAsk('Tôi muốn đổi size áo đã mua'), true)
+  assert.equal(inboundTextLooksLikeOrderStatusAsk('Đơn DH356 muốn đổi size sang XL'), true)
+})
+
+test('sending a product photo/sample ("đã gửi mẫu/ảnh") is not an order lookup', () => {
+  assert.equal(inboundTextLooksLikeOrderStatusAsk('Tôi đã gửi mẫu r'), false)
+  assert.equal(inboundTextLooksLikeOrderStatusAsk('Em đã gửi ảnh rồi shop xem giúp'), false)
+  assert.equal(inboundTextLooksLikeOrderStatusAsk('Em đã gửi tiền cọc rồi'), true)
+  assert.equal(inboundTextLooksLikeOrderStatusAsk('Đơn của em đã gửi chưa'), true)
+})
+
+test('bare SaaS/shop order codes trigger shipping lookup while product SKUs do not', () => {
+  assert.equal(inboundTextLooksLikeOrderStatusAsk('GUDOVN263'), true)
+  assert.equal(inboundTextLooksLikeOrderStatusAsk('SEVQR GUDOVN263'), true)
+  assert.equal(inboundTextLooksLikeOrderStatusAsk('188COMVN01'), true)
+  assert.equal(inboundTextLooksLikeOrderStatusAsk('H9441'), false)
+  assert.equal(inboundTextLooksLikeOrderStatusAsk('B0857'), false)
+  assert.equal(inboundTextLooksLikeOrderStatusAsk('Cx3237'), false)
+})
+
+test('purchase pick list does not hijack price questions, gift/child context, or stuck-UI messages', () => {
+  assert.equal(
+    inboundTextLooksLikePurchasePickListIntent('Vậy mình lấy size 42 nhé. Giá sản phẩm ntn bạn ?'),
+    false
+  )
+  assert.equal(
+    inboundTextLooksLikePurchasePickListIntent('Shop ơi, mình mua cho con học cấp 3'),
+    false
+  )
+  assert.equal(
+    inboundTextLooksLikePurchasePickListIntent('Tôi muốn mua sp này sezi XL mà ko thao tác được'),
+    false
+  )
+  assert.equal(
+    inboundTextLooksLikePurchasePickListIntent(
+      'Tôi cần side S. Nếu còn thì gửi ngay tôi 1 cái trả tiền trước khi mua cả 5 cái để kiểm tra cho chuẩn.'
+    ),
+    false
+  )
+  assert.equal(
+    inboundTextLooksLikePurchasePickListIntent(
+      'Gửi tên và mã sản phẩm bằng cách bấm ở đâu? Nhớ bán cho mình 1 đôi nhé'
+    ),
+    false
+  )
+  assert.equal(inboundTextLooksLikePurchasePickListIntent('mình lấy 2 cái size M'), true)
+  assert.equal(inboundTextLooksLikePurchasePickListIntent('chốt 1 bộ màu đen'), true)
+  assert.equal(inboundTextLooksLikePurchasePickListIntent('mình đặt mẫu này'), true)
+  assert.equal(inboundTextLooksLikePurchasePickListIntent('cho mình lấy size 42 nhé'), true)
+})
+
+test('deictic product-page references attach page context while new searches and order queries do not', () => {
+  assert.equal(inboundTextRefersToCurrentPageProduct('Cho em hỏi dày này chất liệu gì ạ'), true)
+  assert.equal(
+    inboundTextRefersToCurrentPageProduct('túi này rộng bao nhiêu có để được laptop 14 inhk không'),
+    true
+  )
+  assert.equal(inboundTextRefersToCurrentPageProduct('1m67, 65 kg, Mẫu này chọn size'), true)
+  assert.equal(inboundTextRefersToCurrentPageProduct('sản phẩm này có sẵn ko ạ'), true)
+  assert.equal(inboundTextRefersToCurrentPageProduct('có túi nữ không'), false)
+  assert.equal(inboundTextRefersToCurrentPageProduct('có mẫu khác tương tự mẫu này không'), false)
+  assert.equal(inboundTextRefersToCurrentPageProduct('kiểm tra đơn hàng của mình'), false)
 })

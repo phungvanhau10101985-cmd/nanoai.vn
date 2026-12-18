@@ -149,6 +149,7 @@ export function collapsePhoneCommands(list: PhoneRemoteCommand[]): PhoneRemoteCo
       (prev?.control === true) === (clean.control === true)
     const collapseTimer = type === 'teacher-timer-sync' && sameType
     const collapseSim = type === 'whiteboard-sim' && sameType
+    const collapse3D = (type === 'whiteboard-3d-camera' || type === 'whiteboard-3d-sync') && sameType
     const collapseDrawSync = type === 'infographic-draw-sync' && sameType
     const prevPoints = Array.isArray(prev?.points) ? prev.points as unknown[] : []
     const nextPoints = Array.isArray(clean.points) ? clean.points as unknown[] : []
@@ -161,7 +162,7 @@ export function collapsePhoneCommands(list: PhoneRemoteCommand[]): PhoneRemoteCo
       out[out.length - 1] = { ...clean, points: [...prevPoints, ...nextPoints] }
       continue
     }
-    if (sameType && (collapseMove || collapseTyping || collapseTimer || collapseDrawSync || collapseSim)) {
+    if (sameType && (collapseMove || collapseTyping || collapseTimer || collapseDrawSync || collapseSim || collapse3D)) {
       out[out.length - 1] = clean
       continue
     }

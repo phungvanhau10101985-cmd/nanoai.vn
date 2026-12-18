@@ -123,10 +123,24 @@ export function stripInboundBodyForIntentClassify(body: string): string {
   for (const line of lines) {
     const t = line.trim()
     if (!t) continue
-    if (new RegExp('^\\[Customer product (?:SKU|URL|inventory id|image):', 'i').test(t)) continue
+    if (
+      new RegExp(
+        '^\\[(?:Customer product (?:SKU|URL|inventory id|image|gender intent|type intent)|Addressing hint):',
+        'i'
+      ).test(t)
+    ) {
+      continue
+    }
     kept.push(line)
   }
   return kept.join('\n').replace(/^📷\s*/u, '').trim()
+}
+
+/** Đọc mã SP gắn sẵn từ `page_context` trong `inboundBody` (vd. bấm chip «Tư vấn mẫu này» trên trang SP). */
+export function extractAnchoredPageContextSku(inboundBody: string): string | null {
+  const match = String(inboundBody ?? '').match(/^\[Customer product SKU:\s*([^\]]+)\]/im)
+  const sku = match?.[1]?.trim() ?? ''
+  return sku.length >= 2 && sku.length <= 64 ? sku : null
 }
 
 async function classifyPartnerInboundIntent(input: {
@@ -626,8 +640,16 @@ export async function handlePartnerInboundForAi(input: {
       purchaseAsk,
       clarifyOnly: replacesClarifyOnly,
     })
+    const anchoredPageContextSku = extractAnchoredPageContextSku(input.inboundBody)
     const bareSkuBranch =
       Boolean(explicitProductSku) && replacesClarifyOnly && !orderStatusAsk && !policyWithoutTrack && !phoneConsultReply
+    const pageContextSkuBranch =
+      !bareSkuBranch &&
+      Boolean(anchoredPageContextSku) &&
+      replacesClarifyOnly &&
+      !orderStatusAsk &&
+      !policyWithoutTrack &&
+      !phoneConsultReply
     if (phoneConsultReply) {
       routeDecision = createPartnerAiRouteDecision('clarify', {
         source: 'hard_rule',
@@ -642,6 +664,7 @@ export async function handlePartnerInboundForAi(input: {
         policyAsk: policyWithoutTrack,
         followUpHeuristic: inboundTextLooksLikeFollowUpConsultHeuristic(probeForLookup),
         explicitProductSku: bareSkuBranch ? explicitProductSku : null,
+        anchoredPageContextSku: pageContextSkuBranch ? anchoredPageContextSku : null,
       })
     }
     const shopZalo =

@@ -87,3 +87,36 @@ test('bare sku does not replace follow-up, purchase, similar, or new search', ()
     assert.equal(route.reason, 'kept')
   }
 })
+
+test('anchored page_context SKU upgrades clarify to explicit_sku_consult without overriding other intents', () => {
+  const clarify = createPartnerAiRouteDecision('clarify', {
+    source: 'ai_classifier',
+    confidence: 0.7,
+    reason: 'generic consult text',
+  })
+  const anchored = resolvePartnerAiFinalRouteDecision({
+    classified: clarify,
+    orderStatusAsk: false,
+    policyAsk: false,
+    followUpHeuristic: false,
+    anchoredPageContextSku: 'B0857',
+  })
+  assert.equal(anchored.intent, 'explicit_sku_consult')
+  assert.equal(anchored.reason, 'page_context_sku')
+  assert.equal(anchored.category, 'B0857')
+
+  const newSearch = createPartnerAiRouteDecision('new_product_search', {
+    source: 'ai_classifier',
+    confidence: 0.9,
+    reason: 'search',
+  })
+  const kept = resolvePartnerAiFinalRouteDecision({
+    classified: newSearch,
+    orderStatusAsk: false,
+    policyAsk: false,
+    followUpHeuristic: false,
+    anchoredPageContextSku: 'B0857',
+  })
+  assert.equal(kept.intent, 'new_product_search')
+  assert.equal(kept.reason, 'search')
+})

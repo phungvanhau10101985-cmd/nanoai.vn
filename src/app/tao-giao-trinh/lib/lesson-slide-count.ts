@@ -9,10 +9,10 @@ export type LessonSlideDraft = {
   teacherNotes?: string
 }
 
-function continuationTitle(title: string): string {
+function continuationTitle(title: string, continuationSuffix = '(tiếp)'): string {
   const base = title.trim() || 'Slide'
-  if (/\(tiếp\)$/.test(base)) return base
-  return `${base} (tiếp)`
+  if (base.endsWith(continuationSuffix) || /\(tiếp\)$/.test(base) || /\(cont\.\)$/i.test(base)) return base
+  return `${base} ${continuationSuffix}`
 }
 
 function splitContent(content: string): [string, string] | null {
@@ -60,7 +60,7 @@ function withoutNotes<T extends LessonSlideDraft>(slide: T): T {
   return next
 }
 
-function splitSlide<T extends LessonSlideDraft>(slide: T): [T, T] | null {
+function splitSlide<T extends LessonSlideDraft>(slide: T, continuationSuffix = '(tiếp)'): [T, T] | null {
   const blocks = slide.blocks.filter((block) => block.content.trim())
   if (blocks.length >= 2) {
     const mid = Math.ceil(blocks.length / 2)
@@ -69,7 +69,7 @@ function splitSlide<T extends LessonSlideDraft>(slide: T): [T, T] | null {
     if (leftBlocks.length === 0 || rightBlocks.length === 0) return null
     return [
       { ...slide, blocks: leftBlocks },
-      withoutNotes({ ...slide, title: continuationTitle(slide.title), blocks: rightBlocks }),
+      withoutNotes({ ...slide, title: continuationTitle(slide.title, continuationSuffix), blocks: rightBlocks }),
     ]
   }
   const block = blocks[0]
@@ -80,7 +80,7 @@ function splitSlide<T extends LessonSlideDraft>(slide: T): [T, T] | null {
     { ...slide, blocks: [{ ...block, content: parts[0] }] },
     withoutNotes({
       ...slide,
-      title: continuationTitle(slide.title),
+      title: continuationTitle(slide.title, continuationSuffix),
       blocks: [{ ...block, content: parts[1] }],
     }),
   ]
@@ -109,7 +109,11 @@ function mergeSlidesToCount<T extends LessonSlideDraft>(slides: T[], count: numb
   })
 }
 
-function expandSlidesToCount<T extends LessonSlideDraft>(slides: T[], count: number): T[] {
+function expandSlidesToCount<T extends LessonSlideDraft>(
+  slides: T[],
+  count: number,
+  continuationSuffix = '(tiếp)'
+): T[] {
   const out = slides.map((slide) => ({
     ...slide,
     blocks: slide.blocks.map((block) => ({ ...block })),
@@ -124,7 +128,7 @@ function expandSlidesToCount<T extends LessonSlideDraft>(slides: T[], count: num
     let splitAt = -1
     let pair: [T, T] | null = null
     for (const item of order) {
-      const next = splitSlide(out[item.index])
+      const next = splitSlide(out[item.index], continuationSuffix)
       if (next) {
         splitAt = item.index
         pair = next
@@ -137,15 +141,26 @@ function expandSlidesToCount<T extends LessonSlideDraft>(slides: T[], count: num
   return out
 }
 
+export type FitLessonSlidesOptions = {
+  defaultHeader?: string
+  continuationSuffix?: string
+  defaultLessonTitle?: string
+}
+
 /** Gộp hoặc tách để đủ đúng 10 slide. Không xóa chữ của các ý đã có. */
-export function fitLessonSlidesToExactCount<T extends LessonSlideDraft>(slides: T[]): T[] {
+export function fitLessonSlidesToExactCount<T extends LessonSlideDraft>(
+  slides: T[],
+  options?: FitLessonSlidesOptions
+): T[] {
+  const defaultHeader = options?.defaultHeader?.trim() || 'Nội dung'
+  const continuationSuffix = options?.continuationSuffix?.trim() || '(tiếp)'
   const kept = slides
     .map((slide) => ({
       ...slide,
       title: String(slide.title || '').trim() || 'Slide',
       blocks: (slide.blocks || [])
         .map((block) => ({
-          header: String(block?.header || 'Nội dung').trim() || 'Nội dung',
+          header: String(block?.header || defaultHeader).trim() || defaultHeader,
           content: String(block?.content || '').trim(),
         }))
         .filter((block) => block.content.length > 0),
@@ -154,19 +169,25 @@ export function fitLessonSlidesToExactCount<T extends LessonSlideDraft>(slides: 
   if (kept.length === 0) return []
   if (kept.length === LESSON_SLIDES_PER_LESSON) return kept
   if (kept.length > LESSON_SLIDES_PER_LESSON) return mergeSlidesToCount(kept, LESSON_SLIDES_PER_LESSON)
-  return expandSlidesToCount(kept, LESSON_SLIDES_PER_LESSON)
+  return expandSlidesToCount(kept, LESSON_SLIDES_PER_LESSON, continuationSuffix)
 }
 
 /** Chia toàn bộ đoạn của tiết vào đúng 10 slide. Đoạn nào cũng còn. */
-export function buildLessonSlidesFromPieces(lessonTitle: string, pieces: string[]): LessonSlideDraft[] {
+export function buildLessonSlidesFromPieces(
+  lessonTitle: string,
+  pieces: string[],
+  options?: FitLessonSlidesOptions
+): LessonSlideDraft[] {
   const clean = pieces.map((piece) => piece.trim()).filter((piece) => piece.length > 0)
   if (clean.length === 0) return []
-  const baseTitle = lessonTitle.trim() || 'Tiết học'
+  const defaultHeader = options?.defaultHeader?.trim() || 'Nội dung'
+  const defaultLessonTitle = options?.defaultLessonTitle?.trim() || 'Tiết học'
+  const baseTitle = lessonTitle.trim() || defaultLessonTitle
   const slides = clean.map((content) => ({
     title: baseTitle,
-    blocks: [{ header: 'Nội dung', content }],
+    blocks: [{ header: defaultHeader, content }],
   }))
-  return fitLessonSlidesToExactCount(slides).map((slide, index) => ({
+  return fitLessonSlidesToExactCount(slides, options).map((slide, index) => ({
     ...slide,
     title: `${baseTitle} - Slide ${index + 1}`,
   }))

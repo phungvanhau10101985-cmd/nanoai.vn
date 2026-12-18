@@ -189,7 +189,7 @@ export function createPhoneCommandQueue(sessionId: string) {
         return
       }
       if (timer != null) return
-      const delay = type === 'mouse-pos' || type === 'chain-pane-scroll' || type === 'whiteboard-sim' ? 16 : 40
+      const delay = type === 'mouse-pos' || type === 'chain-pane-scroll' || type === 'curriculum-fullscreen-scroll' || type === 'whiteboard-sim' ? 16 : 40
       timer = window.setTimeout(flush, delay)
     },
     stop() {

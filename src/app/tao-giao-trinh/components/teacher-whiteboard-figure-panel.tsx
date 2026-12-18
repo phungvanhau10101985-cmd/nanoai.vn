@@ -316,11 +316,12 @@ export function FigureMenu({ tr, onPick, onInsertImage, onInsertMap, onInsertYou
         sheet
           ? 'max-h-full w-full'
           : cn(
-            'absolute bottom-full left-1/2 z-40 mb-1 rounded-xl border border-slate-200 shadow-xl',
+            'absolute bottom-full left-1/2 z-40 mb-1.5 rounded-xl border border-slate-200 shadow-xl',
             subject === 'math' && showPlot && mathPlot ? 'w-[min(560px,calc(100vw-1.5rem))]' : 'w-[min(420px,calc(100vw-1.5rem))]',
           ),
       )}
       onPointerDown={(event) => event.stopPropagation()}
+      onWheel={(event) => event.stopPropagation()}
     >
       <div className="shrink-0 border-b border-slate-100 px-2 py-2">
         {sheet && onClose ? (

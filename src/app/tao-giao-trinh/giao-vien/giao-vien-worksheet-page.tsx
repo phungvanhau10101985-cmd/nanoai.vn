@@ -4,7 +4,7 @@ import { readWebLocaleFromDocumentCookie } from '@/lib/i18n/read-web-locale-cook
 
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { useSearchParams, useParams } from 'next/navigation'
-import { Sparkles, Edit3, Plus, Maximize2, MonitorPlay, X, ClipboardList, Flag, Presentation, MoreVertical, Trash2, Eye, EyeOff, Keyboard, KeyboardOff, Pause, Play, Target, ChevronLeft, ChevronRight, Tv } from 'lucide-react'
+import { Sparkles, Edit3, Plus, Maximize2, Minimize2, MonitorPlay, X, ClipboardList, Flag, Presentation, MoreVertical, Trash2, Eye, EyeOff, Keyboard, KeyboardOff, Pause, Play, Target, ChevronLeft, ChevronRight, Tv } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { splitContentWithEmbeds, parseQuizData, parseContentEmbeds, ContentEmbed, type EmbedType } from '../components/content-embed'
 import { AnswerScanLaunch, scanQuestionsFromSlide } from '@/components/lop/answer-scan-launch'
@@ -21,8 +21,16 @@ import { TeacherPhoneSandTimerPicker } from '../components/teacher-phone-sand-ti
 import { TeacherPhoneRemoteDialog } from '../components/teacher-phone-remote-dialog'
 import { StudentDisplayShareDialog, TeacherWorkspaceNotice, FullSlideToggleButton, type StudentTvNotice } from '../components/teacher-workspace-notice'
 import { ExpandedImageNav, ExpandedImageStage, expandedGalleryImageUrl, useExpandedImageSwipe } from '../components/expanded-image-nav'
+import {
+  CurriculumFullscreenOverlay,
+  applyCurriculumFullscreenScroll,
+  clientPointForCurriculumFullscreenPointer,
+  findVisibleCurriculumFsScroller,
+  readCurriculumFullscreenScroll,
+  type CurriculumFullscreenPayload,
+} from '../components/curriculum-fullscreen-overlay'
 import { TeacherWhiteboardCanvas, type WhiteboardLivePointer } from '../components/teacher-whiteboard-canvas'
-import { clientPointForWhiteboardPointer, isWhiteboardWireType } from '../lib/teacher-whiteboard'
+import { clientPointForWhiteboardPointer, isWhiteboardWireType, serializeWhiteboardSnapshot } from '../lib/teacher-whiteboard'
 import {
   asBoolRecord,
   asNumberRecord,
@@ -663,6 +671,14 @@ export default function GiaoVienWorksheetPage() {
     if (leftPanelMode === 'slide') setLeftPanelMode('curriculum')
   }, [leftPanelMode])
   const [visualFullscreenOpen, setVisualFullscreenOpen] = useState(false)
+  const [whiteboardFullscreenOpen, setWhiteboardFullscreenOpen] = useState(false)
+  const whiteboardFullscreenOpenRef = useRef(false)
+  whiteboardFullscreenOpenRef.current = whiteboardFullscreenOpen
+  const [curriculumFullscreenOpen, setCurriculumFullscreenOpen] = useState(false)
+  const curriculumFullscreenOpenRef = useRef(false)
+  curriculumFullscreenOpenRef.current = curriculumFullscreenOpen
+  const curriculumFsPayloadRef = useRef<CurriculumFullscreenPayload>({ title: '', sections: [], content: '', highlightIndex: -1 })
+  const curriculumFsRemoteScrollUntilRef = useRef(0)
   const [teacherExpandedCellIndex, setTeacherExpandedCellIndex] = useState<number | null>(null)
   const [quizPopupOpen, setQuizPopupOpen] = useState(false)
   const [quizSessionData, setQuizSessionData] = useState<Record<string, { sessionCode: string; quizDurationSeconds: number }>>({})
@@ -1786,7 +1802,7 @@ export default function GiaoVienWorksheetPage() {
     })
     if (leftPanelMode !== 'whiteboard') return
     const wb = phoneBoard.whiteboardStateRef.current
-    sendToStudentView({ type: 'whiteboard-sync', objects: wb.objects, camera: wb.camera, grid: wb.grid })
+    sendToStudentView({ type: 'whiteboard-sync', ...serializeWhiteboardSnapshot(wb) })
   }, [studentViewOpened, leftPanelMode, phoneBoard.phoneSessionId, phoneFollowerId, phoneBoard.whiteboardStateRef, sendToStudentView])
 
   const persistSlidesRef = useRef<(s: SlideItem[]) => Promise<void>>(async () => {})
@@ -1832,6 +1848,23 @@ export default function GiaoVienWorksheetPage() {
     if (event.data?.type === 'student-viewer-ready') {
       setStudentViewerReady(true)
       flushPendingProjectorRef.current(studentViewWindowRef.current)
+      if (leftPanelMode === 'whiteboard') {
+        phoneDeliverRef.current({ type: 'student-curriculum-left-pane', pane: 'whiteboard' })
+      }
+      phoneDeliverRef.current({
+        type: 'whiteboard-sync',
+        ...serializeWhiteboardSnapshot(phoneBoard.whiteboardStateRef.current),
+      })
+      if (whiteboardFullscreenOpenRef.current) {
+        phoneDeliverRef.current({ type: 'whiteboard-fullscreen-open' })
+      } else if (curriculumFullscreenOpenRef.current) {
+        const scroller = findVisibleCurriculumFsScroller()
+        phoneDeliverRef.current({
+          type: 'curriculum-fullscreen-open',
+          ...curriculumFsPayloadRef.current,
+          ...(scroller ? { scroll: readCurriculumFullscreenScroll(scroller) } : {}),
+        })
+      }
       return
     }
     if (event.data?.type === 'presentation-full-slide' && typeof event.data.full === 'boolean') {
@@ -1893,7 +1926,22 @@ export default function GiaoVienWorksheetPage() {
     if (leftPanelMode === 'whiteboard') {
       const wb = phoneBoard.whiteboardStateRef.current
       channel.postMessage({ type: 'student-curriculum-left-pane', pane: 'whiteboard' })
-      channel.postMessage({ type: 'whiteboard-sync', objects: wb.objects, camera: wb.camera, grid: wb.grid })
+      channel.postMessage({ type: 'whiteboard-sync', ...serializeWhiteboardSnapshot(wb) })
+    }
+    if (whiteboardFullscreenOpenRef.current) {
+      channel.postMessage({ type: 'whiteboard-fullscreen-open' })
+    } else {
+      channel.postMessage({ type: 'whiteboard-fullscreen-close' })
+    }
+    if (curriculumFullscreenOpenRef.current) {
+      const scroller = findVisibleCurriculumFsScroller()
+      channel.postMessage({
+        type: 'curriculum-fullscreen-open',
+        ...curriculumFsPayloadRef.current,
+        ...(scroller ? { scroll: readCurriculumFullscreenScroll(scroller) } : {}),
+      })
+    } else {
+      channel.postMessage({ type: 'curriculum-fullscreen-close' })
     }
   }
 
@@ -1911,6 +1959,10 @@ export default function GiaoVienWorksheetPage() {
   }, [presentationSyncId])
 
   const openTeacherVisualFullscreen = useCallback((cellIndex?: number) => {
+    setWhiteboardFullscreenOpen(false)
+    setCurriculumFullscreenOpen(false)
+    sendToStudentView({ type: 'whiteboard-fullscreen-close' })
+    sendToStudentView({ type: 'curriculum-fullscreen-close' })
     setTeacherExpandedCellIndex(typeof cellIndex === 'number' ? cellIndex : null)
     setVisualFullscreenOpen(true)
     const { url: baseSlideUrl, windowName } = getStudentSlideWindowConfig(isWorksheetSlideMode)
@@ -1986,6 +2038,61 @@ export default function GiaoVienWorksheetPage() {
     setTeacherExpandedCellIndex(null)
     sendToStudentView({ type: 'visual-fullscreen-close' })
   }, [sendToStudentView])
+
+  const openTeacherWhiteboardFullscreen = useCallback(() => {
+    setVisualFullscreenOpen(false)
+    setCurriculumFullscreenOpen(false)
+    setTeacherExpandedCellIndex(null)
+    setLeftPanelMode('whiteboard')
+    setWhiteboardFullscreenOpen(true)
+    const wb = phoneBoard.whiteboardStateRef.current
+    sendToStudentView({ type: 'visual-fullscreen-close' })
+    sendToStudentView({ type: 'curriculum-fullscreen-close' })
+    sendToStudentView({ type: 'presentation-mode', mode: 'slide-interaction' })
+    sendToStudentView({ type: 'student-curriculum-left-pane', pane: 'whiteboard', panel: 'whiteboard' })
+    sendToStudentView({ type: 'whiteboard-sync', ...serializeWhiteboardSnapshot(wb) })
+    sendToStudentView({ type: 'whiteboard-fullscreen-open' })
+    setTimeout(() => {
+      if (!whiteboardFullscreenOpenRef.current) return
+      sendToStudentView({ type: 'student-curriculum-left-pane', pane: 'whiteboard', panel: 'whiteboard' })
+      sendToStudentView({ type: 'whiteboard-fullscreen-open' })
+    }, 150)
+  }, [phoneBoard.whiteboardStateRef, sendToStudentView])
+
+  const closeTeacherWhiteboardFullscreen = useCallback(() => {
+    setWhiteboardFullscreenOpen(false)
+    sendToStudentView({ type: 'whiteboard-fullscreen-close' })
+  }, [sendToStudentView])
+
+  const openTeacherCurriculumFullscreen = useCallback(() => {
+    setVisualFullscreenOpen(false)
+    setWhiteboardFullscreenOpen(false)
+    setTeacherExpandedCellIndex(null)
+    setCurriculumFullscreenOpen(true)
+    const payload = curriculumFsPayloadRef.current
+    sendToStudentView({ type: 'visual-fullscreen-close' })
+    sendToStudentView({ type: 'whiteboard-fullscreen-close' })
+    sendToStudentView({ type: 'presentation-mode', mode: 'slide-interaction' })
+    sendToStudentView({ type: 'curriculum-fullscreen-open', ...payload })
+    setTimeout(() => {
+      if (!curriculumFullscreenOpenRef.current) return
+      sendToStudentView({ type: 'curriculum-fullscreen-open', ...curriculumFsPayloadRef.current })
+    }, 150)
+  }, [sendToStudentView])
+
+  const closeTeacherCurriculumFullscreen = useCallback(() => {
+    setCurriculumFullscreenOpen(false)
+    sendToStudentView({ type: 'curriculum-fullscreen-close' })
+  }, [sendToStudentView])
+
+  useEffect(() => {
+    if (leftPanelMode !== 'whiteboard' && whiteboardFullscreenOpen) {
+      closeTeacherWhiteboardFullscreen()
+    }
+    if (leftPanelMode !== 'curriculum' && curriculumFullscreenOpen) {
+      closeTeacherCurriculumFullscreen()
+    }
+  }, [leftPanelMode, whiteboardFullscreenOpen, curriculumFullscreenOpen, closeTeacherWhiteboardFullscreen, closeTeacherCurriculumFullscreen])
 
   useEffect(() => {
     sendToStudentView({ type: 'quiz-popup-open', value: quizPopupOpen })
@@ -2085,6 +2192,7 @@ export default function GiaoVienWorksheetPage() {
           }
         }
       } catch { /* ignore */ }
+      if ((e.target as HTMLElement | null)?.closest?.('[data-teacher-whiteboard], [data-curriculum-fs-overlay]')) return
       const w = window.innerWidth || 1
       const h = window.innerHeight || 1
       if (quizPopupOpen) {
@@ -2104,7 +2212,9 @@ export default function GiaoVienWorksheetPage() {
           const cell = children[i]
           const rect = cell.getBoundingClientRect()
           if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
-            const img = cell.querySelector('img')
+            const img =
+              (cell.querySelector('[data-expanded-stage-active="1"] img, [data-expanded-image-draw] img') as HTMLImageElement | null)
+              ?? cell.querySelector('img')
             if (img?.complete && img.naturalWidth > 0) {
               const vis = getVisibleImageBounds(img)
               const cx = vis.left + vis.width / 2
@@ -2239,6 +2349,7 @@ export default function GiaoVienWorksheetPage() {
         return
       }
       if (clickTarget?.closest('[data-control="xem-học-sinh"]')) return
+      if (clickTarget?.closest('[data-teacher-whiteboard], [data-curriculum-fs-overlay]')) return
       const w = window.innerWidth || 1
       const h = window.innerHeight || 1
       if (quizPopupOpen) {
@@ -2258,7 +2369,9 @@ export default function GiaoVienWorksheetPage() {
           const cell = children[i]
           const rect = cell.getBoundingClientRect()
           if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
-            const img = cell.querySelector('img')
+            const img =
+              (cell.querySelector('[data-expanded-stage-active="1"] img, [data-expanded-image-draw] img') as HTMLImageElement | null)
+              ?? cell.querySelector('img')
             if (img?.complete && img.naturalWidth > 0) {
               const vis = getVisibleImageBounds(img)
               const cx = vis.left + vis.width / 2
@@ -2649,6 +2762,26 @@ export default function GiaoVienWorksheetPage() {
           )
         } else {
           targetWin.postMessage({ type: 'visual-fullscreen-close' }, window.location.origin)
+        }
+        if (whiteboardFullscreenOpenRef.current) {
+          targetWin.postMessage({ type: 'student-curriculum-left-pane', pane: 'whiteboard' }, window.location.origin)
+          targetWin.postMessage({ type: 'whiteboard-sync', ...serializeWhiteboardSnapshot(phoneBoard.whiteboardStateRef.current) }, window.location.origin)
+          targetWin.postMessage({ type: 'whiteboard-fullscreen-open' }, window.location.origin)
+        } else {
+          targetWin.postMessage({ type: 'whiteboard-fullscreen-close' }, window.location.origin)
+        }
+        if (curriculumFullscreenOpenRef.current) {
+          const scroller = findVisibleCurriculumFsScroller()
+          targetWin.postMessage(
+            {
+              type: 'curriculum-fullscreen-open',
+              ...curriculumFsPayloadRef.current,
+              ...(scroller ? { scroll: readCurriculumFullscreenScroll(scroller) } : {}),
+            },
+            window.location.origin
+          )
+        } else {
+          targetWin.postMessage({ type: 'curriculum-fullscreen-close' }, window.location.origin)
         }
         targetWin.postMessage({ type: 'teacher-timer-sync', seconds: teacherTimerSeconds, running: teacherTimerRunning }, window.location.origin)
       } catch {
@@ -3381,6 +3514,9 @@ export default function GiaoVienWorksheetPage() {
           point = clientPointForWhiteboardPointer(
             {
               boardChrome: msg.boardChrome === true,
+              space3d: msg.space3d === true,
+              dx3d: typeof msg.dx3d === 'number' ? msg.dx3d : undefined,
+              dy3d: typeof msg.dy3d === 'number' ? msg.dy3d : undefined,
               relX: typeof msg.relX === 'number' ? msg.relX : undefined,
               relY: typeof msg.relY === 'number' ? msg.relY : undefined,
               worldX: typeof msg.worldX === 'number' ? msg.worldX : undefined,
@@ -3388,6 +3524,13 @@ export default function GiaoVienWorksheetPage() {
             },
             phoneBoard.whiteboardStateRef.current.camera,
           )
+        } else if (msg.curriculumFullscreen === true) {
+          const currPt = clientPointForCurriculumFullscreenPointer({
+            sectionIndex: typeof msg.sectionIndex === 'number' ? msg.sectionIndex : undefined,
+            relX: typeof msg.relX === 'number' ? msg.relX : undefined,
+            relY: typeof msg.relY === 'number' ? msg.relY : undefined,
+          })
+          if (currPt) point = { x: currPt.x, y: currPt.y }
         } else if (typeof msg.syncAnchor === 'string' && typeof msg.relX === 'number' && typeof msg.relY === 'number') {
           const el = document.querySelector(`[data-pointer-sync-id="${CSS.escape(msg.syncAnchor)}"]`) as HTMLElement | null
           const rect = el?.getBoundingClientRect()
@@ -3502,6 +3645,34 @@ export default function GiaoVienWorksheetPage() {
       setVisualFullscreenOpen(false)
       setTeacherExpandedCellIndex(null)
       relayStudent()
+    } else if (type === 'whiteboard-fullscreen-open') {
+      setVisualFullscreenOpen(false)
+      setCurriculumFullscreenOpen(false)
+      setLeftPanelMode('whiteboard')
+      setWhiteboardFullscreenOpen(true)
+      relayStudent()
+    } else if (type === 'whiteboard-fullscreen-close') {
+      setWhiteboardFullscreenOpen(false)
+      relayStudent()
+    } else if (type === 'curriculum-fullscreen-open') {
+      setVisualFullscreenOpen(false)
+      setWhiteboardFullscreenOpen(false)
+      setCurriculumFullscreenOpen(true)
+      relayStudent()
+    } else if (type === 'curriculum-fullscreen-close') {
+      setCurriculumFullscreenOpen(false)
+      relayStudent()
+    } else if (type === 'curriculum-fullscreen-scroll') {
+      const scroller = findVisibleCurriculumFsScroller()
+      if (scroller) {
+        curriculumFsRemoteScrollUntilRef.current = Date.now() + 220
+        applyCurriculumFullscreenScroll(scroller, {
+          scrollRatio: typeof msg.scrollRatio === 'number' ? msg.scrollRatio : undefined,
+          sectionIndex: typeof msg.sectionIndex === 'number' ? msg.sectionIndex : undefined,
+          sectionOffsetPx: typeof msg.sectionOffsetPx === 'number' ? msg.sectionOffsetPx : undefined,
+        })
+      }
+      relayStudent()
     } else if (type === 'quiz-popup-open' && typeof msg.value === 'boolean') {
       if (msg.value) openQuizPopupFresh()
       else setQuizPopupOpen(false)
@@ -3511,7 +3682,7 @@ export default function GiaoVienWorksheetPage() {
       relayStudent()
     } else if (isWhiteboardWireType(type)) {
       const incoming = msg.object as { kind?: unknown; params?: { run?: unknown; clock?: unknown; shift?: unknown; tune?: unknown } } | undefined
-      if (type === 'whiteboard-upsert' && incoming && incoming.kind === 'figure') {
+      if ((type === 'whiteboard-upsert' && incoming && incoming.kind === 'figure') || type === 'whiteboard-3d-sync') {
         phoneBoard.figureSimHostRef.current = false
       }
       phoneBoard.applyRemoteBoard(msg)
@@ -3532,6 +3703,13 @@ export default function GiaoVienWorksheetPage() {
         }
         setStudentViewerReady(true)
         flushPendingProjectorRef.current(studentViewWindowRef.current)
+        if (leftPanelMode === 'whiteboard') {
+          phoneDeliverRef.current({ type: 'student-curriculum-left-pane', pane: 'whiteboard' })
+        }
+        phoneDeliverRef.current({
+          type: 'whiteboard-sync',
+          ...serializeWhiteboardSnapshot(phoneBoard.whiteboardStateRef.current),
+        })
       }
       if (e.data?.type === 'request-curriculum' && e.source && (content || slides.length > 0)) {
         try {
@@ -3572,7 +3750,7 @@ export default function GiaoVienWorksheetPage() {
           src.postMessage({ type: 'student-curriculum-left-pane', pane }, window.location.origin)
           if (leftPanelMode === 'whiteboard') {
             const wb = phoneBoard.whiteboardStateRef.current
-            src.postMessage({ type: 'whiteboard-sync', objects: wb.objects, camera: wb.camera, grid: wb.grid }, window.location.origin)
+            src.postMessage({ type: 'whiteboard-sync', ...serializeWhiteboardSnapshot(wb) }, window.location.origin)
           }
         } catch {
           /* ignore */
@@ -3597,6 +3775,23 @@ export default function GiaoVienWorksheetPage() {
           } catch {
             /* ignore */
           }
+        }
+      }
+      if (e.data?.type === 'whiteboard-fullscreen-close') {
+        setWhiteboardFullscreenOpen(false)
+      }
+      if (e.data?.type === 'curriculum-fullscreen-close') {
+        setCurriculumFullscreenOpen(false)
+      }
+      if (e.data?.type === 'curriculum-fullscreen-scroll' && e.data?.fromStudent && e.source === studentViewWindowRef.current && curriculumFullscreenOpenRef.current) {
+        const scroller = findVisibleCurriculumFsScroller()
+        if (scroller) {
+          curriculumFsRemoteScrollUntilRef.current = Date.now() + 220
+          applyCurriculumFullscreenScroll(scroller, {
+            scrollRatio: typeof e.data.scrollRatio === 'number' ? e.data.scrollRatio : undefined,
+            sectionIndex: typeof e.data.sectionIndex === 'number' ? e.data.sectionIndex : undefined,
+            sectionOffsetPx: typeof e.data.sectionOffsetPx === 'number' ? e.data.sectionOffsetPx : undefined,
+          })
         }
       }
       if (e.data?.type === 'slide-go' && typeof e.data?.index === 'number' && e.source === studentViewWindowRef.current) {
@@ -3657,6 +3852,9 @@ export default function GiaoVienWorksheetPage() {
             const point = clientPointForWhiteboardPointer(
               {
                 boardChrome: e.data.boardChrome === true,
+                space3d: e.data.space3d === true,
+                dx3d: typeof e.data.dx3d === 'number' ? e.data.dx3d : undefined,
+                dy3d: typeof e.data.dy3d === 'number' ? e.data.dy3d : undefined,
                 relX: typeof e.data.relX === 'number' ? e.data.relX : undefined,
                 relY: typeof e.data.relY === 'number' ? e.data.relY : undefined,
                 worldX: typeof e.data.worldX === 'number' ? e.data.worldX : undefined,
@@ -3667,6 +3865,19 @@ export default function GiaoVienWorksheetPage() {
             if (point) {
               studentMouseRef.current?.moveTo(point.x, point.y, click ? { snap: true } : undefined)
               if (click) studentMouseRef.current?.pulseClick(point.x, point.y)
+            }
+          }
+        } else if (e.data.curriculumFullscreen === true) {
+          if (e.data.hide === true) studentMouseRef.current?.hide()
+          else {
+            const currPt = clientPointForCurriculumFullscreenPointer({
+              sectionIndex: typeof e.data.sectionIndex === 'number' ? e.data.sectionIndex : undefined,
+              relX: typeof e.data.relX === 'number' ? e.data.relX : undefined,
+              relY: typeof e.data.relY === 'number' ? e.data.relY : undefined,
+            })
+            if (currPt) {
+              studentMouseRef.current?.moveTo(currPt.x, currPt.y, click ? { snap: true } : undefined)
+              if (click) studentMouseRef.current?.pulseClick(currPt.x, currPt.y)
             }
           }
         } else if (e.data?.quizPopup && typeof e.data?.relX === 'number' && typeof e.data?.relY === 'number') {
@@ -3786,6 +3997,41 @@ export default function GiaoVienWorksheetPage() {
     if (fromBlocks.length > 0) return fromBlocks
     return slide.content ? [slide.content.trim()] : []
   })()
+
+  const curriculumFsPayload: CurriculumFullscreenPayload = {
+    title:
+      topic ||
+      (worksheetId
+        ? tr('Phiếu bài tập', 'Worksheet', '练习', 'ワークシート', '워크시트')
+        : examCode
+          ? tr('Chữa bài đề thi', 'Exam review', '试卷讲评', '試験解説', '시험 해설')
+          : tr('Giáo trình', 'Curriculum', '课程', 'カリキュラム', '교육과정')),
+    sections,
+    content,
+    highlightIndex,
+    matchRangesBySection: sections.map((section) => getMatchRangesInSection(section, slideTextsForMatch)),
+  }
+  curriculumFsPayloadRef.current = curriculumFsPayload
+  useEffect(() => {
+    if (!curriculumFullscreenOpen) return
+    const scroller = findVisibleCurriculumFsScroller()
+    sendToStudentView({
+      type: 'curriculum-fullscreen-open',
+      ...curriculumFsPayloadRef.current,
+      ...(scroller ? { scroll: readCurriculumFullscreenScroll(scroller) } : {}),
+    })
+  }, [curriculumFullscreenOpen, currentIndex, content, topic, highlightIndex, sendToStudentView])
+  useEffect(() => {
+    if (!curriculumFullscreenOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null
+      const tag = (el?.tagName || '').toLowerCase()
+      if (tag === 'input' || tag === 'textarea' || el?.isContentEditable) return
+      if (e.key === 'Escape') closeTeacherCurriculumFullscreen()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [curriculumFullscreenOpen, closeTeacherCurriculumFullscreen])
 
   useEffect(() => {
     if (sections.length === 0 || leftPanelMode !== 'curriculum') return
@@ -4069,12 +4315,14 @@ export default function GiaoVienWorksheetPage() {
       ) : (
         <div
           className={cn(
-            'flex-1 flex min-h-0 isolate w-full',
+            'flex-1 flex min-h-0 w-full',
+            !whiteboardFullscreenOpen && 'isolate',
             narrowTeacherLayout
               ? 'flex-col overflow-hidden'
               : apple.mac
                 ? 'shrink-0 w-full min-w-0 flex-row overflow-hidden'
-                : 'shrink-0 flex-row justify-end overflow-hidden'
+                : 'shrink-0 flex-row justify-end overflow-hidden',
+            whiteboardFullscreenOpen && '!overflow-visible'
           )}
         >
           <div
@@ -4092,11 +4340,12 @@ export default function GiaoVienWorksheetPage() {
           >
           <div
             className={cn(
-              'flex min-h-0 flex-col overflow-hidden isolate bg-slate-900/20 border-slate-700/60',
+              'flex min-h-0 flex-col bg-slate-900/20 border-slate-700/60',
+              !whiteboardFullscreenOpen && 'overflow-hidden isolate',
               narrowTeacherLayout
-                ? cn('w-full min-h-0 flex-[1.85] basis-0 border-b border-r-0', fullSlide && 'hidden')
+                ? cn('w-full min-h-0 flex-[1.85] basis-0 border-b border-r-0', fullSlide && !whiteboardFullscreenOpen && 'hidden')
                 : 'shrink-0 border-r',
-              !narrowTeacherLayout && (fullSlide ? 'hidden' : leftPanelMode === 'visual' ? 'w-[45%]' : 'w-1/2'),
+              !narrowTeacherLayout && (fullSlide && !whiteboardFullscreenOpen ? 'hidden' : leftPanelMode === 'visual' ? 'w-[45%]' : 'w-1/2'),
               apple.mac && 'min-w-0'
             )}
           >
@@ -4133,55 +4382,123 @@ export default function GiaoVienWorksheetPage() {
                   >
                     {tr('Bảng trắng', 'Whiteboard', '白板', 'ホワイトボード', '화이트보드')}
                   </button>
-                  {currentVisualHasAny && (
-                    <button
-                      type="button"
-                      onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); openTeacherVisualFullscreen() }}
-                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); openTeacherVisualFullscreen() }}
-                      className={cn(
-                        'py-1.5 text-[11px] text-slate-200 hover:bg-slate-700/50 border-l border-slate-600/70 h-8 flex items-center',
-                        leftPanelMode === 'curriculum' ? 'px-2.5' : 'px-3'
-                      )}
-                      title={tr('Mở rộng tất cả', 'Expand all', '展开全部', 'すべて展開', '모두 확장')}
-                    >
-                      <Maximize2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
+                  {(() => {
+                    const hasCurriculumText = Boolean(content || sections.length > 0)
+                    const canExpandLeft =
+                      leftPanelMode === 'whiteboard'
+                        ? true
+                        : leftPanelMode === 'curriculum'
+                          ? hasCurriculumText
+                          : currentVisualHasAny
+                    const runExpand = () => {
+                      if (leftPanelMode === 'whiteboard') {
+                        if (whiteboardFullscreenOpen) closeTeacherWhiteboardFullscreen()
+                        else openTeacherWhiteboardFullscreen()
+                        return
+                      }
+                      if (leftPanelMode === 'curriculum') {
+                        if (hasCurriculumText) {
+                          if (curriculumFullscreenOpen) closeTeacherCurriculumFullscreen()
+                          else openTeacherCurriculumFullscreen()
+                        }
+                        return
+                      }
+                      if (currentVisualHasAny) openTeacherVisualFullscreen()
+                    }
+                    const expandTitle =
+                      leftPanelMode === 'whiteboard'
+                        ? tr('Mở rộng Bảng trắng toàn màn hình', 'Whiteboard fullscreen', '白板全屏', 'ホワイトボード全画面', '화이트보드 전체 화면')
+                        : leftPanelMode === 'curriculum'
+                          ? worksheetId
+                            ? tr('Mở rộng Phiếu bài tập toàn màn hình', 'Worksheet fullscreen', '练习全屏', 'ワークシート全画面', '워크시트 전체 화면')
+                            : examCode
+                              ? tr('Mở rộng Chữa bài đề thi toàn màn hình', 'Exam review fullscreen', '试卷讲评全屏', '試験解説全画面', '시험 해설 전체 화면')
+                              : tr('Mở rộng Giáo trình toàn màn hình', 'Curriculum fullscreen', '课程全屏', 'カリキュラム全画面', '교육과정 전체 화면')
+                          : currentVisualHasAny
+                            ? tr('Mở rộng Visual toàn màn hình', 'Visual fullscreen', '视觉全屏', 'ビジュアル全画面', '비주얼 전체 화면')
+                            : tr('Chưa có nội dung Visual trên slide này', 'No visual content on this slide', '此幻灯片尚无视觉内容', 'このスライドにビジュアルがありません', '이 슬라이드에 비주얼 없음')
+                    return (
+                      <button
+                        type="button"
+                        disabled={!canExpandLeft}
+                        onMouseDown={(e) => { e.preventDefault(); e.stopPropagation() }}
+                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (canExpandLeft) runExpand() }}
+                        className={cn(
+                          'py-1.5 text-[11px] border-l border-slate-600/70 h-8 flex items-center',
+                          leftPanelMode === 'curriculum' ? 'px-2.5' : 'px-3',
+                          canExpandLeft ? 'text-slate-200 hover:bg-slate-700/50' : 'text-slate-500 cursor-not-allowed opacity-60'
+                        )}
+                        title={expandTitle}
+                      >
+                        <Maximize2 className="h-3.5 w-3.5" />
+                      </button>
+                    )
+                  })()}
                   <button type="button" className="px-3 py-1.5 text-slate-300/60 border-l border-slate-600/40 h-8 flex items-center cursor-default" title={tr('Luồng chèn đã tắt', 'Insert flow disabled', '插入流程已禁用', '挿入フローは無効', '삽입 흐름 비활성화')}>
                     <MoreVertical className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
             </div>
-            <div className={cn('flex-1 overflow-y-scroll overflow-x-hidden overscroll-y-contain p-4 space-y-3 pr-2 scroll-smooth min-h-0 text-left', (leftPanelMode === 'visual' || leftPanelMode === 'whiteboard') && 'p-0 pr-0 space-y-0 overflow-hidden')}>
+            <div className={cn('flex-1 overflow-y-scroll overflow-x-hidden overscroll-y-contain p-4 space-y-3 pr-2 scroll-smooth min-h-0 text-left', (leftPanelMode === 'visual' || leftPanelMode === 'whiteboard') && 'p-0 pr-0 space-y-0 overflow-hidden', whiteboardFullscreenOpen && '!overflow-visible')}>
               {leftPanelMode === 'whiteboard' ? (
-                <div className="h-full min-h-0">
-                  <TeacherWhiteboardCanvas
-                    state={phoneBoard.whiteboardState}
-                    onStateChange={phoneBoard.commitWhiteboard}
-                    onBroadcast={(msg) => sendToStudentView(msg as unknown as Record<string, unknown>)}
-                    simHost={phoneBoard.figureSimHost}
-                    followedSimRef={phoneBoard.followedFigureSimRef}
-                    onSim={phoneBoard.publishFigureSim}
-                    onClaimSim={phoneBoard.claimFigureSim}
-                    onLivePointer={(point: WhiteboardLivePointer | null) => {
-                      studentMouseRef.current?.hide()
-                      if (!point) {
-                        sendToStudentView({ type: 'mouse-pos', whiteboard: true, hide: true })
-                        return
-                      }
-                      sendToStudentView({
-                        type: point.click ? 'mouse-click' : 'mouse-pos',
-                        whiteboard: true,
-                        boardChrome: point.boardChrome === true,
-                        relX: point.relX,
-                        relY: point.relY,
-                        worldX: point.worldX,
-                        worldY: point.worldY,
-                      })
-                    }}
-                    tr={tr}
-                  />
+                <div
+                  className={
+                    whiteboardFullscreenOpen
+                      ? 'fixed inset-0 z-[105] flex min-h-0 flex-col bg-slate-950'
+                      : 'flex h-full min-h-0 flex-col'
+                  }
+                >
+                  {whiteboardFullscreenOpen ? (
+                    <div
+                      data-teacher-chrome
+                      className="z-20 flex h-11 w-full shrink-0 items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/95 px-3 text-white sm:h-12 sm:px-4"
+                    >
+                      <span className="min-w-0 truncate text-sm font-medium text-sky-200">
+                        {tr('Bảng trắng', 'Whiteboard', '白板', 'ホワイトボード', '화이트보드')}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={closeTeacherWhiteboardFullscreen}
+                        className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-white/15 px-3 text-xs font-medium text-white transition-colors hover:bg-white/25 sm:text-sm"
+                        title={tr('Thu gọn', 'Exit fullscreen', '收起', '閉じる', '닫기')}
+                      >
+                        <Minimize2 className="h-4 w-4" aria-hidden />
+                        <span>{tr('Thu gọn', 'Close', '收起', '閉じる', '닫기')}</span>
+                      </button>
+                    </div>
+                  ) : null}
+                  <div className="h-full min-h-0 flex-1">
+                    <TeacherWhiteboardCanvas
+                      state={phoneBoard.whiteboardState}
+                      onStateChange={phoneBoard.commitWhiteboard}
+                      onBroadcast={(msg) => sendToStudentView(msg as unknown as Record<string, unknown>)}
+                      simHost={phoneBoard.figureSimHost}
+                      followedSimRef={phoneBoard.followedFigureSimRef}
+                      onSim={phoneBoard.publishFigureSim}
+                      onClaimSim={phoneBoard.claimFigureSim}
+                      onLivePointer={(point: WhiteboardLivePointer | null) => {
+                        studentMouseRef.current?.hide()
+                        if (!point) {
+                          sendToStudentView({ type: 'mouse-pos', whiteboard: true, hide: true })
+                          return
+                        }
+                        sendToStudentView({
+                          type: point.click ? 'mouse-click' : 'mouse-pos',
+                          whiteboard: true,
+                          boardChrome: point.boardChrome === true,
+                          space3d: point.space3d === true,
+                          dx3d: point.dx3d,
+                          dy3d: point.dy3d,
+                          relX: point.relX,
+                          relY: point.relY,
+                          worldX: point.worldX,
+                          worldY: point.worldY,
+                        })
+                      }}
+                      tr={tr}
+                    />
+                  </div>
                 </div>
               ) : leftPanelMode === 'visual' ? (
                 (() => {
@@ -5138,6 +5455,31 @@ export default function GiaoVienWorksheetPage() {
               onShowStudent={showAnswerBoard}
             />
           ) : undefined}
+        />
+      )}
+      {curriculumFullscreenOpen && (
+        <CurriculumFullscreenOverlay
+          payload={curriculumFsPayload}
+          remoteScrollApplyUntilRef={curriculumFsRemoteScrollUntilRef}
+          onClose={closeTeacherCurriculumFullscreen}
+          onScrollSync={(scroll) => {
+            sendToStudentView({ type: 'curriculum-fullscreen-scroll', ...scroll })
+          }}
+          onLivePointer={(point) => {
+            studentMouseRef.current?.hide()
+            if (!point) {
+              sendToStudentView({ type: 'mouse-pos', curriculumFullscreen: true, hide: true })
+              return
+            }
+            sendToStudentView({
+              type: point.click ? 'mouse-click' : 'mouse-pos',
+              curriculumFullscreen: true,
+              sectionIndex: point.sectionIndex,
+              relX: point.relX,
+              relY: point.relY,
+            })
+          }}
+          tr={tr}
         />
       )}
       <VirtualMouseOverlay variant="remote-student" controllerRef={studentMouseRef} />

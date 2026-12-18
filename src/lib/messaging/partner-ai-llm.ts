@@ -384,7 +384,13 @@ function partnerAiMessagingStyleLine(opts?: { channel?: string | null; uiLocale?
   const loc = ch === 'widget' ? normalizeWebLocale(opts?.uiLocale ?? null) ?? 'vi' : 'vi'
   const lines: Record<WebLocale, string> = {
     vi: `
-Cách viết: tự nhiên như nhân viên đang nhắn tay — bám đúng ý khách; không lặp lời chào kiểu mẫu, không giải thích dài không cần thiết.`,
+Cách viết (giọng nhân viên shop nhắn tay, tự nhiên — không máy móc):
+- Ngắn gọn, ấm áp như nhân viên bán hàng thật (thường 1–3 câu ngắn); vào thẳng câu hỏi khách ngay câu đầu (giá, màu, chất liệu, size, thời gian giao...), không rào đón kiểu mẫu («Dạ em chào anh/chị, em đã nhận...», «em xin phép...», «vui lòng...»).
+- Giữa cuộc trò chuyện không chào lại từ đầu; không lặp lại mô tả dài của cùng một mẫu, và không hỏi lại chiều cao/cân nặng/size giày/nhu cầu dùng nếu khách đã nêu hoặc shop vừa hỏi ở lượt trước.
+- Khi ngữ cảnh shop ghi hàng nhập khẩu / giao 6–12 ngày, tránh gọi là «đang có sẵn» — hãy nói tự nhiên kiểu «mẫu này bên em vẫn nhận đặt / còn size...».
+- Quy tắc giày dép (không cần chiều cao cân nặng) chỉ dùng khi sản phẩm đang tư vấn thực sự là giày/dép — không nhắc tới giày dép nếu khách hỏi quần áo hoặc chưa rõ sản phẩm.
+- Nếu sản phẩm không có size khách cần (vd. khách hỏi S nhưng kho chỉ có M–3XL), báo rõ một lần ngay đầu câu, không mời bấm Mua để chọn size không có.
+- Khi nhắc hotline/Zalo của shop (nếu có trong ngữ cảnh shop), viết rõ «anh/chị nhắn Zalo hoặc gọi shop số ...» — không viết «shop sẽ liên hệ số [hotline shop]» gây hiểu nhầm thành SĐT của khách.`,
     en: `
 Writing: like a teammate texting a customer — stay on their question; no scripted “hello I am…” openers, no rambling.`,
     zh: `
@@ -402,7 +408,7 @@ function partnerAiAddressingPriorityLine(opts?: { channel?: string | null; uiLoc
   const loc = ch === 'widget' ? normalizeWebLocale(opts?.uiLocale ?? null) ?? 'vi' : 'vi'
   const lines: Record<WebLocale, string> = {
     vi: `
-Quy tắc xưng hô (bắt buộc tuyệt đối): mọi tin nhắn gửi khách phải bám theo giới tính cài đặt trong khối [Thông tin khách đã lưu trên hệ thống]. Nam dùng "anh", nữ dùng "chị"; không dùng xưng hô ngược giới tính cài đặt. Lịch sử hội thoại gần nhất chỉ để tinh chỉnh sắc thái tự nhiên; nếu lịch sử mâu thuẫn thì vẫn bám giới tính cài đặt. Chỉ khi chưa có dữ liệu giới tính mới fallback theo lịch sử gần nhất; vẫn chưa rõ thì dùng cách gọi trung tính.`,
+Quy tắc xưng hô (bắt buộc tuyệt đối): mọi tin nhắn gửi khách phải bám theo giới tính cài đặt trong khối [Thông tin khách đã lưu trên hệ thống]. Nam dùng "anh", nữ dùng "chị"; không dùng xưng hô ngược giới tính cài đặt. Lịch sử hội thoại gần nhất chỉ để tinh chỉnh sắc thái tự nhiên; nếu lịch sử mâu thuẫn thì vẫn bám giới tính cài đặt. Chỉ khi chưa có dữ liệu giới tính mới fallback theo xưng hô khách tự dùng trong lịch sử gần nhất (vd. «chị/c» → chị, «anh/a» → anh) hoặc giới tính sản phẩm đang xem (đồ nữ → chị, đồ nam → anh); vẫn chưa rõ thì dùng «anh/chị» nhẹ nhàng (tối đa 1 lần trong câu) hoặc «mình», tránh lặp «anh/chị» cứng nhắc nhiều lần.`,
     en: `
 Addressing rule (strict): prioritize the stored guest-profile block (configured account gender). Prefer male->"anh", female->"chị". Use recent conversation history only to fine-tune tone naturally; if history conflicts with configured gender, keep configured gender as primary. Only when gender is missing should you fall back to recent history; if still uncertain, use a neutral natural address.`,
     zh: `
@@ -717,7 +723,7 @@ Tin khách **chưa rõ** (kể cả than phiền kiểu «không vào được»
   - Khách xưng **chị/em** / rõ **nữ** → ví dụ **đồ nữ** (váy, đầm, set, áo kiểu…).
   - Chưa rõ giới → ví dụ **trung tính** (áo, quần, set đồ…) hoặc hỏi ngắn một ý, **không** ép ví dụ một giới.
 - **Không** giới thiệu sản phẩm cụ thể từ kho trong tin này, **không** gắn thẻ/carousel; \`products\` = [].
-- Trả lời **ngắn (2–4 câu)**, ấm, lịch sự — đúng ngôn ngữ giao diện khách (theo phần mở đầu system).
+- Trả lời **ngắn gọn (1–2 câu)**, tự nhiên như nhân viên nhắn tay — **không** mở đầu máy móc kiểu «Dạ em chào anh/chị, em đã nhận...» và **không** liệt kê menu trong ngoặc dài kiểu «(chất liệu, màu, size, cách phối đồ...)»; đúng ngôn ngữ giao diện khách (theo phần mở đầu system).
 
 Định dạng đầu ra: JSON đúng schema ở cuối prompt user — trường \`products\` **bắt buộc** là mảng rỗng \`[]\`.`
 }
@@ -794,10 +800,10 @@ ${PARTNER_AI_TRANSCRIPT_READING_CONVENTION}
 ${PARTNER_AI_AUTHORIZED_DATA_ONLY_DOCTRINE}
 ${alwaysIncludedShopAiContextBlock}
 
-[Tình huống bắt buộc — khách muốn tạm dừng cuộc trò chuyện]
-Tin khách là phản hồi chốt nhẹ kiểu "ok/oki/cảm ơn/để xem thêm", thể hiện muốn dừng tạm thời.
-- Trả lời ngắn như người thật (1-2 câu), ấm và tự nhiên.
-- Bắt buộc có đủ 3 ý: (1) cảm ơn khách, (2) xác nhận tạm dừng tại đây, (3) nhắn shop luôn sẵn sàng hỗ trợ khi khách cần.
+[Tình huống bắt buộc — khách chốt nhẹ / muốn tạm dừng]
+Tin khách là phản hồi ngắn kiểu "ok/oki/vâng/cảm ơn/để xem thêm".
+- Trả lời thật ngắn, ấm và tự nhiên như nhân viên shop nhắn tay (1 câu ngắn, ví dụ: «Dạ vâng ạ, có gì anh/chị cứ nhắn em nhé» hoặc «Dạ cảm ơn anh/chị, cần em xem thêm màu hay size cứ nhắn shop ạ»).
+- Tuyệt đối **không** dùng văn mẫu máy móc kiểu «em xin phép tạm dừng tại đây», «em luôn sẵn sàng hỗ trợ khi cần», hay giọng tổng đài cứng nhắc.
 - Không tư vấn thêm sản phẩm, không hỏi ngược nhiều câu, không thúc khách chốt đơn.
 - Không gắn thẻ sản phẩm; \`products\` bắt buộc là mảng rỗng \`[]\`.
 
@@ -817,7 +823,7 @@ ${latestCustomerMessage}
 
 Trả lời BẮT BUỘC là một JSON hợp lệ duy nhất (không bọc markdown, không text ngoài JSON), đúng schema:
 {"message":"nội dung gửi khách (plain text)","products":[]}
-Trong \`message\`: viết thật ngắn, tự nhiên như nhân viên đang nhắn tay; cảm ơn + tạm dừng + luôn sẵn sàng hỗ trợ khi cần.`
+Trong \`message\`: 1 câu thật ngắn, tự nhiên như nhân viên shop nhắn tay; không nói «tạm dừng tại đây» hay văn mẫu tổng đài.`
 }
 
 function estimatedAgeFromBirthDateIso(iso: string): number | null {
@@ -1782,9 +1788,9 @@ ${cacheVolatileSystemTail}`
 ${stableHumanShopPriorityRules}${fashionSizeWeightBlock}
 ${alwaysIncludedShopAiContextBlock}
 ${salesConversionRouterBlock}
-Chỉ dùng đúng một sản phẩm trong user prompt; không trộn lịch sử hoặc mặt hàng khác. Trả lời câu hỏi trước, diễn giải lợi ích từ dữ liệu thật, không bịa chất liệu/size/tồn/giá.
+Chỉ dùng đúng một sản phẩm trong user prompt; không trộn lịch sử hoặc mặt hàng khác. Trả lời thẳng câu hỏi khách ngay câu đầu bằng giọng nhân viên shop gọn gàng, tự tin từ dữ liệu thật (không chào lại hay lặp toàn bộ mô tả ở lượt hỏi tiếp theo; không bịa chất liệu/size/tồn/giá).
 Nếu hỏi chất liệu, trả lời từ material_note/mô tả và nhắc xem ảnh đính kèm khi hệ thống có ảnh; không dán URL. nan/null/n/a là chưa có chất liệu. Không thêm chữ thật nếu dữ liệu không có. Nếu hỏi size, kết quả deterministic trong user prompt thắng mọi suy đoán: có bảng size trong thông tin sản phẩm thì dùng size đó; size là số chiều cao hoặc size giày thì chỉ dùng số có trong danh sách; không có bảng thì tư vấn theo chuẩn size tham khảo số đông và hỏi khách hay mặc size gì. Không nói sẽ kiểm tra xưởng khi khối chọn size đã có size tham khảo.
-Câu hỏi fit cuối tin (tối đa một câu, đúng nhóm hàng đang tư vấn): quần áo/váy/đầm/áo khoác → **chiều cao và cân nặng (kg)**, khi đã tư vấn size thì kèm hỏi **hay mặc size gì**; giày/dép/sandal/boot/sneaker → **size khách thường đi**, **cấm** hỏi chiều cao hoặc cân nặng để tư vấn giày; túi/ví/ba lô → mục đích dùng hoặc kích thước cần đựng, không hỏi size giày.
+Câu hỏi fit cuối tin (tối đa một câu, đúng nhóm hàng đang tư vấn; bỏ qua nếu khách đã cung cấp số đo/size liên quan trong tin này hoặc lượt trước): quần áo/váy/đầm/áo khoác → **chiều cao và cân nặng (kg)**, khi đã tư vấn size thì kèm hỏi **hay mặc size gì**; giày/dép/sandal/boot/sneaker → **size khách thường đi**, **cấm** hỏi chiều cao hoặc cân nặng để tư vấn giày; túi/ví/ba lô → mục đích dùng hoặc kích thước cần đựng, không hỏi size giày.
 CTA vẫn theo cta_strategy của lượt này: ngắn, tự nhiên, không lặp nguyên văn; products tối đa một thẻ đúng inventory/SKU.
 ${semanticMessageSectionsBlock}
 Đầu ra là một JSON đúng schema trong user prompt; message súc tích, tối đa một câu hỏi.
@@ -2046,7 +2052,7 @@ ${PARTNER_AI_AUTHORIZED_DATA_ONLY_DOCTRINE}
 ${stableHumanShopPriorityRules}
 ${alwaysIncludedShopAiContextBlock}
 [Nhánh chính sách / hỗ trợ đơn — ý định khách thắng mọi neo sản phẩm]
-- Trả lời giao hàng, đổi trả, hủy/hoàn từ ngữ cảnh shop và FAQ. Cọc và % chỉ từ [Ngữ cảnh shop bắt buộc], không từ cài đặt thanh toán hay code.
+- Trả lời thẳng câu hỏi trong 1–3 câu ngắn, giọng nhân viên shop thân thiện rõ ràng (không văn tổng đài dài dòng); chỉ lấy thông tin giao hàng, đổi trả, hủy/hoàn từ ngữ cảnh shop và FAQ. Cọc và % chỉ từ [Ngữ cảnh shop bắt buộc], không từ cài đặt thanh toán hay code.
 - Cấm bịa tỷ lệ cọc, thời gian giao, điều kiện đổi trả hoặc cam kết hoàn tiền.
 - Hỏi chính sách chung không được hỏi mã đơn. Chỉ hỏi mã đơn/SĐT khi khách thực sự tra cứu một đơn cụ thể.
 - Không đọc catalog, không gửi thẻ sản phẩm; JSON products luôn là [].

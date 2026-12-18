@@ -1,4 +1,5 @@
 import { normalizeCustomerMessageForInventorySearch } from '@/lib/messaging/partner-inventory-message-normalize'
+import { isSequentialShopOrderCode } from '@/lib/messaging/shop-payment-reference'
 
 /**
  * Hậu mãi / tra đơn / chính sách — **không** phải ý chốt mua.
@@ -30,9 +31,9 @@ const AFTER_SALES_NOT_CHECKOUT_RE = new RegExp(
     String.raw`trả\s*hàng`,
     String.raw`tra\s*hang`,
     String.raw`hoàn\s*(?:tiền|coc|cọc)`,
-    String.raw`đã\s*(?:đặt|cọc|thanh\s*toán|mua|gửi)`,
-    String.raw`đa\s*(?:đặt|dat|cọc|coc|mua|gửi|gui)`,
-    String.raw`da\s*(?:dat|coc|thanh\s*toan|mua|gui)`,
+    String.raw`đã\s*(?:đặt|cọc|thanh\s*toán|mua)`,
+    String.raw`đa\s*(?:đặt|dat|cọc|coc|mua)`,
+    String.raw`da\s*(?:dat|coc|thanh\s*toan|mua)`,
     String.raw`\bnhận\s*hàng\s*(?:không|ko|sai|nhầm)`,
     String.raw`\bnhan\s*hang\s*(?:khong|ko|sai)\b`,
     String.raw`\b(?:có|phải|cần)\s+.{0,32}cọc`,
@@ -143,15 +144,57 @@ function looksLikeBuyingModelInPhotoPhrase(message: string): boolean {
   )
 }
 
+function hasAfterSalesAlreadySentPhrase(message: string): boolean {
+  const re = /(?:đã|đa|da)\s*(?:gửi|gui)(?:\s+([^\s,.!?]+(?:\s+[^\s,.!?]+)?))?/gi
+  let match: RegExpExecArray | null
+  while ((match = re.exec(message))) {
+    const after = (match[1] ?? '').trim().toLowerCase()
+    if (
+      /^(?:ảnh|anh|hình|hinh|mẫu|mau|sp|sản\s*phẩm|san\s*pham|link|tin|zalo|số|so|sđt|sdt|chiều\s*cao|chieu\s*cao|cân\s*nặng|can\s*nang|lời\s*mời|loi\s*moi)\b/i.test(
+        after
+      )
+    ) {
+      continue
+    }
+    return true
+  }
+  return false
+}
+
+/** Câu hỏi / phàn nàn không thể bấm đặt / hỏi giá / hỏi còn không → không chặn bằng tin mẫu «bấm Mua». */
+const NOT_DIRECT_CHECKOUT_QUESTION_RE = new RegExp(
+  [
+    String.raw`giá\s*(?:sản\s*phẩm|sp|mẫu|mau|áo|ao|quần|quan|giày|giay|dép|dep|túi|tui|ví|vi|này|nay|bao\s*nhiêu|bao\s*nhieu|ntn|như\s*thế\s*nào|thế\s*nào|the\s*nao|sao|nhiêu|nhieu|bn)\b`,
+    String.raw`\bbao\s*nhiêu\s*(?:tiền|tien|ạ|a|\?)`,
+    String.raw`(?:không|ko|k|khong)\s*(?:thao\s*tác|thao\s*tac|bấm|bam|nhấn|nhan|ấn|an|đặt|dat|mua|chọn|chon|hiện|hien|vào|vao)\s*(?:được|duoc|dc)\b`,
+    String.raw`(?:bấm|bam|nhấn|nhan|gửi|gui).{0,28}(?:ở\s*đâu|o\s*dau|cách\s*nào|cach\s*nao|như\s*thế\s*nào|the\s*nao)`,
+    String.raw`(?:nếu|neu)\s*còn\b`,
+    String.raw`còn\s*(?:hàng|hang|size|sz|màu|mau|không|ko|khong)\b`,
+  ].join('|'),
+  'i'
+)
+
+const BUYING_FOR_RECIPIENT_CONTEXT_RE =
+  /\bmua\s+(?:cho|tặng|tang)\s+(?:con|bé|be|bố|bo|ba|mẹ|me|chồng|chong|vợ|vo|anh|chị|chi|em|ông|ong|bà|ba|bạn|ban|người\s*nhà|nguoi\s*nha)\b/i
+
 function looksLikeFashionCheckoutPhrase(message: string): boolean {
   if (!message) return false
   if (QUICK_FASHION_CHECKOUT_RE.test(message)) return true
   if (looksLikeBuyingModelInPhotoPhrase(message)) return true
-  // Mẫu tự do: có động từ mua/chốt + đồng thời có số lượng hoặc size/mẫu cụ thể.
+  // Câu hỏi mở (dấu «?») hoặc mô tả mua cho người thân không phải lệnh chốt mua ngay.
+  if (/[?？]/.test(message)) return false
+  if (BUYING_FOR_RECIPIENT_CONTEXT_RE.test(message)) return false
+  // Mẫu tự do: có động từ mua/chốt + đồng thời có số lượng thực sự hoặc size/mẫu cụ thể.
   const hasCheckoutVerb = /\b(?:lấy|lay|đặt|dat|chốt|chot|mua|order)\b/i.test(message)
   if (!hasCheckoutVerb) return false
-  const hasQuantity = /\b\d+\b/.test(message)
-  const hasVariantSignal = /\b(?:size|sz|mẫu|mau|cái|bộ|bo|set|sp|sản\s*phẩm)\b/i.test(message)
+  const hasQuantity =
+    /(?:^|[\s,.;:!?("'“‘])[1-9]\d{0,1}\s*(?:cái|cai|chiếc|chiec|đôi|doi|bộ|bo|set|mẫu|mau|sp|sản\s*phẩm|san\s*pham|áo|ao|quần|quan|váy|vay|đầm|dam|túi|tui|ví|vi|giày|giay|dép|dep)(?=$|[\s,.;:!?)"'”’])/i.test(
+      message
+    )
+  const hasVariantSignal =
+    /(?:^|[\s,.;:!?("'“‘])(?:size|sz|mẫu|mau|cái|cai|đôi|doi|bộ|bo|set|sp|sản\s*phẩm|san\s*pham)(?=$|[\s,.;:!?)"'”’])/i.test(
+      message
+    )
   const hasDeixis = /\b(?:này|nay|kia|đó|do)\b/i.test(message)
   return hasQuantity || hasVariantSignal || hasDeixis
 }
@@ -159,7 +202,8 @@ function looksLikeFashionCheckoutPhrase(message: string): boolean {
 export function inboundTextLooksLikeAfterSalesNotCheckout(raw: string): boolean {
   const msg = normalizeCustomerMessageForInventorySearch(raw)
   if (!msg) return false
-  return AFTER_SALES_NOT_CHECKOUT_RE.test(msg)
+  if (AFTER_SALES_NOT_CHECKOUT_RE.test(msg)) return true
+  return hasAfterSalesAlreadySentPhrase(msg)
 }
 
 /**
@@ -315,8 +359,39 @@ export function inboundTextLooksLikePaymentMethodPolicyAsk(raw: string): boolean
   return PAYMENT_METHOD_POLICY_ASK_RE.test(msg)
 }
 
+const SIZE_EXCHANGE_POLICY_ASK_RE = new RegExp(
+  [
+    String.raw`(?:có|co)\s*(?:hỗ\s*trợ|ho\s*tro|được|duoc|dc|cho)?\s*(?:đổi|doi)\s*(?:size|sz)\b`,
+    String.raw`(?:không|ko|k|khong)\s*(?:vừa|vua).{0,28}(?:đổi|doi)\s*(?:size|sz)\b`,
+    String.raw`(?:chính\s*sách|chinh\s*sach).{0,20}(?:đổi|doi)\s*(?:size|sz)\b`,
+    String.raw`(?:đổi|doi)\s*(?:size|sz).{0,16}(?:không|ko|khong|được\s*không|duoc\s*khong|dc\s*ko)\b`,
+  ].join('|'),
+  'i'
+)
+
+const SIZE_EXCHANGE_EXISTING_ORDER_EXCLUDE_RE = new RegExp(
+  [
+    String.raw`(?:đã|da)\s*(?:mua|đặt|dat|nhận|nhan|cọc|coc)\b`,
+    String.raw`nhận\s*hàng\s*(?:rồi|roi|bị|bi|không|ko|nhưng|nhung)`,
+    String.raw`(?:đơn|don)\s*(?:hàng|hang|của|cua|em|mình|minh|anh|chị|chi|tôi|toi)`,
+    String.raw`(?:mặc|mac|đi|di|mang)\s*(?:bị|bi)\s*(?:chật|chat|rộng|rong|kích|kich)`,
+    String.raw`(?:đổi|doi)\s*(?:size|sz)?\s*(?:sang|lên|len|xuống|xuong|qua)\s*(?:size|sz|[sml]|\d)`,
+  ].join('|'),
+  'i'
+)
+
+/** Hỏi trước khi mua: «có hỗ trợ đổi size không», «không vừa có được đổi size ko» — chính sách, không đòi mã đơn. */
+export function inboundTextLooksLikeSizeExchangePolicyAsk(raw: string): boolean {
+  const msg = normalizeCustomerMessageForInventorySearch(raw)
+  if (!msg) return false
+  if (ORDER_CODE_IN_TEXT_RE.test(msg)) return false
+  if (inboundTextLooksLikeExplicitOrderTrackAsk(msg)) return false
+  if (SIZE_EXCHANGE_EXISTING_ORDER_EXCLUDE_RE.test(msg)) return false
+  return SIZE_EXCHANGE_POLICY_ASK_RE.test(msg)
+}
+
 /**
- * Hỏi chính sách shop (cọc / giao / đổi trả / COD) — LLM `policy_or_order_support`.
+ * Hỏi chính sách shop (cọc / giao / đổi trả / đổi size trước mua / COD) — LLM `policy_or_order_support`.
  * **Không** phải tra cứu một đơn (không hỏi DH/SĐT).
  */
 export function inboundTextLooksLikeShopPolicyAsk(raw: string): boolean {
@@ -324,6 +399,7 @@ export function inboundTextLooksLikeShopPolicyAsk(raw: string): boolean {
   if (inboundTextLooksLikeDepositPolicyAsk(raw)) return true
   if (inboundTextLooksLikeLeadTimePolicyAsk(raw)) return true
   if (inboundTextLooksLikePaymentMethodPolicyAsk(raw)) return true
+  if (inboundTextLooksLikeSizeExchangePolicyAsk(raw)) return true
   return false
 }
 
@@ -333,13 +409,20 @@ export function inboundTextLooksLikeExplicitOrderTrackAsk(raw: string): boolean 
   return EXPLICIT_ORDER_TRACK_RE.test(msg)
 }
 
-/** Tin gần như chỉ mã DH / vận đơn / SĐT — vẫn tra cứu. */
+/** Tin gần như chỉ mã DH / mã đơn shop (vd. GUDOVN263, SEVQR GUDOVN263) / vận đơn / SĐT — vẫn tra cứu. */
 export function inboundTextLooksLikeBareShippingId(raw: string): boolean {
   const t = normalizeCustomerMessageForInventorySearch(raw).trim()
   if (!t || t.length > 48) return false
   if (
     /^(?:(?:mã|ma)\s*)?(?:(?:đơn|don)\s*)?(?:là|la)?\s*(?:dh|đh|dc|đc)\s*[-_]?\s*\d{2,}\s*[.!?]*$/i.test(t)
   ) {
+    return true
+  }
+  const strippedOrderPrefix = t
+    .replace(/^(?:(?:mã|ma)\s*)?(?:(?:đơn|don)(?:\s*hàng|\s*hang)?\s*)?(?:(?:là|la|:)\s*)?/i, '')
+    .replace(/[.!?]+$/g, '')
+    .trim()
+  if (strippedOrderPrefix && isSequentialShopOrderCode(strippedOrderPrefix)) {
     return true
   }
   if (/^(?:(?:mã|ma)\s*(?:vận|van)?\s*(?:đơn|don)?\s*)?[a-z]{2}\d{8,}vn\s*[.!?]*$/i.test(t)) {
@@ -375,9 +458,39 @@ export function inboundTextLooksLikePurchasePickListIntent(raw: string): boolean
   const msg = normalizeCustomerMessageForInventorySearch(raw)
   if (!msg || msg.length > 2000) return false
   if (inboundTextLooksLikeAfterSalesNotCheckout(msg)) return false
+  if (NOT_DIRECT_CHECKOUT_QUESTION_RE.test(msg)) return false
   return PURCHASE_PICK_LIST_INTENT_RE.test(msg)
     || looksLikeCheckoutPhoneSignal(msg)
     || looksLikeFashionCheckoutPhrase(msg)
+}
+
+const CURRENT_PAGE_PRODUCT_DEICTIC_RE = new RegExp(
+  [
+    String.raw`(?:^|[\s,.;:!?("'“‘])(?:mẫu|mau|sản\s*phẩm|san\s*pham|sp|giày|giay|dày|day|dép|dep|túi|tui|ví|vi|áo|ao|quần|quan|váy|vay|đầm|dam|đôi|doi|chiếc|chiec|cái|cai|bộ|bo|set|em|con)\s*(?:này|nay)(?=$|[\s,.;:!?)"'”’])`,
+  ].join('|'),
+  'i'
+)
+
+const CURRENT_PAGE_PRODUCT_EXCLUDE_RE = new RegExp(
+  [
+    String.raw`(?:mẫu|mau|loại|loai|kiểu|kieu)\s*khác`,
+    String.raw`tương\s*tự|tuong\s*tu|gần\s*giống|gan\s*giong`,
+    String.raw`(?:đơn|don)\s*(?:hàng|hang|của|cua)|mã\s*đơn|ma\s*don|vận\s*đơn|van\s*don`,
+    String.raw`(?:đã|da)\s*(?:mua|đặt|dat|cọc|coc|nhận|nhan)`,
+  ].join('|'),
+  'i'
+)
+
+/**
+ * Khách mở chat trên trang SP (có chip `ctx_sku`) nhưng gõ thẳng câu hỏi về «mẫu này / giày này / túi này...»
+ * mà không bấm chip — tự đính kèm ngữ cảnh SP trang đang xem; không đính kèm khi khách tìm mẫu khác hay tra đơn.
+ */
+export function inboundTextRefersToCurrentPageProduct(raw: string): boolean {
+  const msg = normalizeCustomerMessageForInventorySearch(raw)
+  if (!msg || msg.length > 600) return false
+  if (CURRENT_PAGE_PRODUCT_EXCLUDE_RE.test(msg)) return false
+  if (inboundTextLooksLikeOrderStatusAsk(msg)) return false
+  return CURRENT_PAGE_PRODUCT_DEICTIC_RE.test(msg)
 }
 
 const COMBINATION_LOCK_RE = /khóa\s*số|khoa\s*so|password\s*lock|combination\s*lock/i
@@ -400,7 +513,7 @@ function customerBlobHasOrderDigits(blob: string, digits: string): boolean {
 export function sanitizePolicyReplyFacts(message: string, allowedBlob: string): string {
   const raw = String(message ?? '').trim()
   if (!raw) return message
-  const parts = raw.split(/(?<=[.!?\n])\s+/)
+  const parts = (raw.match(/[^.!?\n]+[.!?\n]*/g) ?? [raw]).map((s) => s.trim()).filter(Boolean)
   const kept = parts.filter((part) => {
     if (/\b(?:em|mình|minh|shop)\s*(?:đã\s*)?ghi\s*nhận\b/i.test(part) && /đổi\s*size|doi\s*size/i.test(part)) {
       return false

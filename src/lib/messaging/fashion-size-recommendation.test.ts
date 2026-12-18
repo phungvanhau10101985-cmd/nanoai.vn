@@ -196,3 +196,22 @@ test('earlier height is kept when the latest line only has weight', () => {
   assert.equal(result.weightKg, 83)
   assert.equal(sizeSignalTextFromRecentInbound('giá sao', ['nặng 83kg']), 'giá sao')
 })
+
+test('Unicode Vietnamese "size số đông" is never mangled into "size Mố đông"', () => {
+  const result = resolveFashionSizeRecommendation('Cao 1m62 nặng 54kg', [], {
+    name: 'Áo sơ mi nữ',
+    categoryL1: 'Thời trang nữ',
+  })
+  assert.equal(result.status, 'exact')
+  assert.equal(result.recommendedSize, 'M')
+  assert.equal(
+    enforceFashionSizeRecommendation('Chị tham khảo size M theo chuẩn size số đông ạ.', result),
+    'Chị tham khảo size M theo chuẩn size số đông ạ.'
+  )
+  const finalized = finalizeFashionSizeCustomerMessage(
+    'Em chưa có bảng size riêng nên không dám chốt size ạ.',
+    result
+  )
+  assert.match(finalized, /chuẩn size số đông/)
+  assert.doesNotMatch(finalized, /size Mố/i)
+})
