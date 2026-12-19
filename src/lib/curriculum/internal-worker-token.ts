@@ -1,4 +1,8 @@
-import 'server-only'
+import 'node:crypto'
+
+if (typeof window !== 'undefined') {
+  throw new Error('internal-worker-token is server-only.')
+}
 
 /**
  * Process-private non-serializable token used to prove an in-process worker call

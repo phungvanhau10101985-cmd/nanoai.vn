@@ -1,6 +1,9 @@
-import 'server-only'
-
+import 'node:crypto'
 import { GoogleGenerativeAI } from '@google/generative-ai'
+
+if (typeof window !== 'undefined') {
+  throw new Error('ai-normalize is server-only.')
+}
 import { trackFromUsageMetadata } from '@/lib/track-ai-usage'
 import { GEMINI_25_FLASH_TEXT_NO_THINKING } from '@/lib/gemini-config'
 
