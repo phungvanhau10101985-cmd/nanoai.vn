@@ -1179,6 +1179,7 @@ export async function insertWorksheetCurriculumPg(
 
 export async function updateWorksheetCurriculumSavePg(input: {
   curriculumId: string
+  ownerUserId?: string | null
   topic: string
   subjectId: string
   gradeLevelId: string
@@ -1194,7 +1195,7 @@ export async function updateWorksheetCurriculumSavePg(input: {
 }): Promise<{ error?: string }> {
   if (!isPgConfigured()) return { error: 'DATABASE_URL is not set' }
   try {
-    await pgQuery(
+    const res = await pgQuery<{ id: string }>(
       `update public.worksheet_curricula
        set topic = $2,
            topic_normalized = $3,
@@ -1209,7 +1210,9 @@ export async function updateWorksheetCurriculumSavePg(input: {
            lesson_duration_minutes = $12,
            goals = $13,
            content_markdown = $14
-       where id = $1::uuid`,
+       where id = $1::uuid
+         and ($15::uuid is null or user_id = $15::uuid)
+       returning id::text as id`,
       [
         input.curriculumId,
         input.topic,
@@ -1225,8 +1228,12 @@ export async function updateWorksheetCurriculumSavePg(input: {
         input.lessonDurationMinutes,
         input.goals,
         input.contentMarkdown,
+        input.ownerUserId ?? null,
       ]
     )
+    if (input.ownerUserId && res.length === 0) {
+      return { error: 'Bạn không có quyền chỉnh sửa giáo trình này.' }
+    }
     return {}
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) }

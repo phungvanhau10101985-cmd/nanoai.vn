@@ -1,6 +1,7 @@
 import type { PartnerLandingProductSnapshot } from '@/lib/partner-website/landing/partner-landing-types'
 import type { WebLocale } from '@/lib/i18n/config'
 import { PW_SHOP_LIVE_UI_OFF_FN } from '@/lib/partner-website/shop/pw-shop-live-ui-off'
+import { safeJsonForInlineScript } from '@/lib/security/safe-html'
 
 function escapeJs(s: string): string {
   return s
@@ -24,7 +25,7 @@ export function buildPartnerLandingBuyScript(input: {
   locale: WebLocale
   products: PartnerLandingProductSnapshot[]
 }): string {
-  const productsJson = JSON.stringify(
+  const productsJson = safeJsonForInlineScript(
     input.products.map((p) => ({
       id: p.id,
       name: p.name,
@@ -78,11 +79,21 @@ function openModal(){
     PRODUCTS.forEach(function(p){
       var a=document.createElement('a');
       a.className='pw-lp-buy-item';
-      a.href=p.detailPath||('#');
-      a.innerHTML=(p.imageUrl?'<img src="'+String(p.imageUrl).replace(/"/g,'&quot;')+'" alt="">':'<img alt="">')+
-        '<div><strong></strong><span></span></div>';
-      a.querySelector('strong').textContent=p.name||'';
-      a.querySelector('span').textContent=p.price||'';
+      var dp=String(p.detailPath||'');
+      a.href=/^(?:https?:\/\/|\/(?!\/))/i.test(dp)?dp:'#';
+      var img=document.createElement('img');
+      img.alt='';
+      var iu=String(p.imageUrl||'');
+      if(/^(?:https?:\/\/|\/(?!\/))/i.test(iu))img.src=iu;
+      var box=document.createElement('div');
+      var stEl=document.createElement('strong');
+      stEl.textContent=p.name||'';
+      var spEl=document.createElement('span');
+      spEl.textContent=p.price||'';
+      box.appendChild(stEl);
+      box.appendChild(spEl);
+      a.appendChild(img);
+      a.appendChild(box);
       list.appendChild(a);
     });
   }

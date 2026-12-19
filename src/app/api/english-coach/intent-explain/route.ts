@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { getUserForAction } from '@/lib/auth'
 import { GoogleGenerativeAI } from '@google/generative-ai'
 import { GEMINI_25_FLASH_NO_THINKING } from '@/lib/gemini-config'
 import {
@@ -88,6 +89,8 @@ function safeParse(text: string): { explanation: string } | null {
 
 export async function POST(request: NextRequest) {
   try {
+    const auth = await getUserForAction()
+    if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: 401 })
     const apiKey = process.env.GOOGLE_API_KEY
     if (!apiKey) {
       return NextResponse.json({ error: 'Thiếu GOOGLE_API_KEY.' }, { status: 500 })

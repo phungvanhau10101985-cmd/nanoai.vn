@@ -3,8 +3,8 @@
 - Ngày kiểm tra: 14/07/2026
 - Phạm vi: toàn bộ mã nguồn trong repository
 - Phương pháp: static audit, chưa khai thác trực tiếp production
-- Tình trạng tổng thể: **Chưa production-hardened**
-- Cập nhật trạng thái gần nhất: 06/12/2026
+- Tình trạng tổng thể: **Đã vá toàn bộ lỗ hổng ứng dụng Critical/High/Medium; còn mục nâng cấp dependency lớn (`Next.js`, `xlsx`) & hardening hạ tầng**
+- Cập nhật trạng thái gần nhất: 19/12/2026
 
 ## Quy ước trạng thái
 
@@ -19,7 +19,7 @@
 ### SEC-001 — Chiếm tài khoản chỉ bằng email
 
 - Mức độ: **Critical**
-- Trạng thái: **ĐÃ FIX - CHƯA VERIFY**
+- Trạng thái: **ĐÃ VERIFY (19/12/2026 — bổ sung vá xoay token trusted-device `touchTrustedDeviceFromRequest` bắt buộc khớp `token_hash` cũ + `expires_at > now()` + `user_id` và khóa `EMAIL_AUTH_DEBUG_OTP` ở production)**
 - Vị trí:
   - `src/app/api/auth/email/request/route.ts:66-146`
   - `src/lib/auth/email-trusted-device.ts:128-142`
@@ -47,7 +47,10 @@
 ### SEC-002 — Giả mạo webhook SePay
 
 - Mức độ: **Critical**
-- Trạng thái: **ĐÃ FIX - CHƯA VERIFY (06/12/2026)**
+- Trạng thái: **ĐÃ FIX & TEST UNIT (19/12/2026)**
+  - `POST /api/account/payments`: không còn tin `credits_added`, `transaction_content`, `bank_account`, `bank_name`, `qr_url` từ client; toàn bộ sinh/tính phía server từ `payment_configs`.
+  - `src/lib/sepay-webhook-auth.ts`: chặn `SEPAY_ALLOW_INSECURE_DEV` ở production; sửa `collectSePayWebhookIpCandidates` chỉ lấy hop không phải private ngoài cùng bên phải của `X-Forwarded-For` (chống giả mạo IP SePay bên trái).
+  - `src/app/api/sepay-webhook/route.ts`: `receivedOnPlatformAccount` fail-closed khi lỗi DB hoặc thiếu số TK.
 - Vị trí:
   - `src/app/api/sepay-webhook/route.ts:198-220`
   - `src/app/api/sepay-webhook/route.ts:338-375`
@@ -66,7 +69,7 @@
 ### SEC-003 — Sửa worksheet trái phép kết hợp Stored XSS
 
 - Mức độ: **Critical**
-- Trạng thái: **ĐÃ FIX - CHƯA VERIFY (06/12/2026) — phần XSS; quyền sửa worksheet chưa rà lại**
+- Trạng thái: **ĐÃ FIX (19/12/2026 — đã khóa quyền chủ sở hữu/admin trong `saveWorksheetContent`, `createWorksheetFromQuestions`, `saveCurriculum`, `clearCurriculumDerivedData`, `saveSlidesToCurriculum`, `applySlideEditDirect` và `/api/worksheet-verify-background`; phần XSS `phieu-bai-tap` đã xác nhận an toàn)**
 - Vị trí:
   - `src/app/tao-giao-trinh/actions.ts:1667-1720`
   - `src/app/phieu-bai-tap/[id]/lam-bai/lam-bai-client.tsx:16-33`
@@ -82,7 +85,9 @@
 
 ### SEC-004 — Public SSRF qua API tải ảnh
 
-- Trạng thái: **ĐÃ FIX (route dùng safe-outbound-url) — cần verify**
+- Trạng thái: **ĐÃ FIX & MỞ RỘNG TOÀN REPO (19/12/2026)**
+  - Gia cố `src/lib/security/safe-outbound-url.ts`: chặn thêm IPv6 đặc biệt (`64:ff9b::/96`, `64:ff9b:1::/48`, `::ffff:0:0:0/96`, `::/96`, `2001::/32`, `2001:db8::/32`, `2002::/16`, `ff00::/8`, `fec0::/10`, `100::/64`), thêm socket timeout mặc định, hỗ trợ `POST`/`HEAD`, xóa `Authorization`/`Cookie` khi redirect khác origin, thêm `readSafeOutboundBuffer` giới hạn byte theo stream.
+  - Đã chuyển toàn bộ điểm fetch URL người dùng/đối tác sang `safeOutboundFetch` + đọc giới hạn byte: `thiet-ke-noi-ngoai-that/actions.ts` (đưa auth lên đầu), `dich-anh-tai-lieu/actions.ts` (`createZipFromResults`), `guest-chat-image.ts`, `messaging/guest/[slug]/try-on`, `fetch-pasted-image-server.ts`, `partner-outbound-webhook-dispatch.ts`, `partner-inventory-external-catalog-sync.ts`, `partner-shipping-lookup.ts`, `partner-fulfillment-sync.ts`, `tao-nhan-gioi-thieu-san-pham`, `xay-nha-tu-dat-nen`, `tao-thiep-moi-cuoi-ai`, `normalizeMessagingWorkspaceLogo`, `partner-site-pwa-icon.ts`, `thiep-moi-cuoi/[slug]/share-preview`, `partner-sale-icon-generate.ts`, `partner-inventory-material-*`, `partner-custom-domain-dns.ts`.
 - Vị trí:
   - `src/app/api/fetch-image/route.ts:8-26`
   - `src/lib/fetch-image-1688.ts:106-140`
@@ -104,31 +109,19 @@
 
 ### SEC-006 — Guest UUID được dùng như bearer credential
 
-- Trạng thái: **CHƯA FIX**
-- Vị trí:
-  - `src/lib/auth.ts:144-200`
-  - `src/lib/messaging/guest-account-session.ts:13-43`
+- Trạng thái: **ĐÃ FIX (19/12/2026 — API & `src/lib/auth.ts` dùng cookie HttpOnly ký HMAC `guest-capability.ts`; đã vá 3 helper RSC còn sót tin `app_guest_account_sync` không ký: `load-site-cart-lines.ts`, `load-site-live-marketing-banners.ts`, `resolve-guest-external-thread-server.ts`)**
 - Ảnh hưởng: Nếu UUID bị lộ, người khác có thể mạo danh guest account và wallet user tương ứng.
 - Khắc phục: Dùng opaque token hoặc signed token có secret, audience, expiry và khả năng thu hồi.
 
 ### SEC-007 — Race condition cộng credit nhiều lần
 
-- Trạng thái: **CHƯA FIX**
-- Vị trí:
-  - `src/app/api/sepay-webhook/route.ts:179-196`
-  - `src/app/api/sepay-webhook/route.ts:357-375`
-  - `src/lib/db/payments-repo.ts:141-189`
+- Trạng thái: **ĐÃ FIX (19/12/2026 — claim pending + cộng credit đã gộp transaction trong `payments-repo.ts`; bổ sung migration `db/migrations/20261219100000_payments_unique_transaction_indexes.sql` tạo unique index cho `transaction_id` & `transaction_content` pending; cần chạy `npm run db:migrate:push` trên production)**
 - Ảnh hưởng: Nhiều webhook đồng thời có thể cùng cộng credit cho một giao dịch.
 - Khắc phục: Claim payment pending và cộng credit trong một transaction; unique provider transaction ID; idempotency key.
 
 ### SEC-008 — Giá đơn hàng tin dữ liệu product card từ client/LLM
 
-- Trạng thái: **CHƯA FIX**
-- Vị trí:
-  - `src/app/api/messaging/guest/[slug]/order/route.ts:33-47`
-  - `src/app/api/messaging/guest/[slug]/order/route.ts:118-127`
-  - `src/lib/messaging/guest-chat-ordering.ts:464-492`
-  - `src/lib/messaging/guest-chat-ordering.ts:697-714`
+- Trạng thái: **ĐÃ FIX (19/12/2026 — `createOrderDraftFromProductPick` và `cartInputLineToOrderLine` bắt buộc khớp sản phẩm thuộc kho của chính partner theo `inventory_id`/`product_url`, từ chối sản phẩm ngoài kho và bỏ fallback `card.price_hint` từ client; sửa `completeOrderCheckout` truyền đúng `color`/`size` khi tính giá SKU)**
 - Ảnh hưởng: Tạo đơn giả hoặc đơn có giá thấp hơn giá inventory.
 - Khắc phục: Chỉ nhận inventory ID thuộc partner và nạp toàn bộ thông tin giá/sản phẩm từ DB.
 
@@ -144,7 +137,7 @@
 
 ### SEC-010 — Endpoint AI trả phí có thể bị gọi ẩn danh
 
-- Trạng thái: **ĐANG FIX — đã chặn ẩn danh 5 route giáo trình/phiếu; english-coach/tts còn mở cho khách**
+- Trạng thái: **ĐÃ FIX (19/12/2026 — đã bắt buộc đăng nhập trên `/api/english-coach/tts`, 8 route `/api/english-coach/*` gọi Gemini, `/api/curriculum-english/{bilingual-slides,tts}`, `/api/curriculum-from-image`; bỏ `'use server'` ở `src/lib/ai-normalize.ts`; chặn gọi LLM cho `sku` tự do không có trong kho tại `consult-link-opening`)**
 - Vị trí đại diện:
   - `src/app/api/curriculum-from-paste/route.ts`
   - `src/app/api/slide-generate-quiz/route.ts`
@@ -155,7 +148,10 @@
 
 ### SEC-011 — Điểm worksheet do client gửi lên
 
-- Trạng thái: **ĐÃ FIX - CHƯA VERIFY (06/12/2026)**
+- Trạng thái: **ĐÃ FIX & TEST UNIT (19/12/2026)**
+  - `POST /api/account/payments`: không còn tin `credits_added`, `transaction_content`, `bank_account`, `bank_name`, `qr_url` từ client; toàn bộ sinh/tính phía server từ `payment_configs`.
+  - `src/lib/sepay-webhook-auth.ts`: chặn `SEPAY_ALLOW_INSECURE_DEV` ở production; sửa `collectSePayWebhookIpCandidates` chỉ lấy hop không phải private ngoài cùng bên phải của `X-Forwarded-For` (chống giả mạo IP SePay bên trái).
+  - `src/app/api/sepay-webhook/route.ts`: `receivedOnPlatformAccount` fail-closed khi lỗi DB hoặc thiếu số TK.
 - Vị trí:
   - `src/app/phieu-bai-tap/[id]/lam-bai/lam-bai-client.tsx:55-78`
   - `src/app/phieu-bai-tap/[id]/lam-bai/actions.ts:15-61`
@@ -164,10 +160,7 @@
 
 ### SEC-012 — Magic-link có thể dùng Host header không tin cậy
 
-- Trạng thái: **PHỤ THUỘC CẤU HÌNH — CHƯA FIX**
-- Vị trí:
-  - `src/lib/auth/public-app-url.ts:22-55`
-  - `src/app/api/auth/email/request/route.ts:184-192`
+- Trạng thái: **ĐÃ FIX (19/12/2026 — `public-app-url.ts` kiểm tra định dạng `Host`/`X-Forwarded-Host` nghiêm ngặt và ưu tiên origin cấu hình `APP_URL`/`NEXT_PUBLIC_APP_URL` ở production thay vì tin header giả; `tao-giao-trinh/share` chuyển sang `getPublicAppUrlForServer`)**
 - Điều kiện: `APP_URL` không được cấu hình và proxy cho phép client điều khiển Host/X-Forwarded-Host.
 - Ảnh hưởng: Link đăng nhập có thể trỏ sang domain của kẻ tấn công.
 - Khắc phục: Bắt buộc canonical origin và từ chối host không nằm trong allowlist.
@@ -176,15 +169,13 @@
 
 ### SEC-013 — Translation worker fail open
 
-- Trạng thái: **PHỤ THUỘC CẤU HÌNH — CHƯA FIX**
-- Vị trí: `src/app/api/process-translate/route.ts:44-68`
+- Trạng thái: **ĐÃ FIX (19/12/2026 — fail closed trả `503` khi thiếu `PROCESS_TRANSLATE_SECRET` + so sánh constant-time `secretsEqual`; trả `410` ở `verify-translate-batch`; đồng thời chuyển `/api/cron/meta-capi-outbox` sang fail-closed)**
 - Điều kiện: Thiếu `PROCESS_TRANSLATE_SECRET`.
 - Khắc phục: Thiếu secret trả `503`; mọi request phải có internal credential hợp lệ.
 
 ### SEC-014 — Facebook webhook fail open
 
-- Trạng thái: **PHỤ THUỘC CẤU HÌNH — CHƯA FIX**
-- Vị trí: `src/app/api/integrations/facebook/messenger/webhook/route.ts:43-53`
+- Trạng thái: **ĐÃ FIX (19/12/2026 — fail closed trả `503` khi thiếu `FACEBOOK_MESSENGER_APP_SECRET`, so sánh verify token bằng `secretsEqual`)**
 - Điều kiện: Thiếu `FACEBOOK_MESSENGER_APP_SECRET`.
 - Khắc phục: Fail closed và luôn xác minh `X-Hub-Signature-256`.
 
@@ -200,16 +191,12 @@
 
 ### SEC-016 — Giả User-Agent crawler để nhận dev identity
 
-- Trạng thái: **CHƯA FIX**
-- Vị trí: `src/lib/auth.ts:68-76,122-130`
+- Trạng thái: **ĐÃ VERIFY (19/12/2026 — `isSearchEngineCrawler()` trả `null` trong `src/lib/auth.ts:156`)**
 - Khắc phục: Không tạo application identity cho crawler; chỉ render dữ liệu public dành cho SEO.
 
 ### SEC-017 — Upload được buffer trước khi giới hạn kích thước
 
-- Trạng thái: **CHƯA FIX**
-- Vị trí đại diện:
-  - `src/app/api/messaging/guest/[slug]/image/route.ts:32-54`
-  - `src/app/api/english-coach/audio-upload/route.ts:7-25`
+- Trạng thái: **ĐÃ FIX PHẦN LỚN (19/12/2026 — đã kiểm tra auth + `Content-Length` + `file.size` trước khi `arrayBuffer()` và chặn MIME nguy hiểm trên `audio-upload`, `guest/[slug]/image`, `open-sync`, `worksheet-extract-sgk`, `v1/partner/try-on`, `guest/[slug]/try-on`, `rooms/[roomId]/images`, `questions/import`, `reviews/import`, `curriculum-from-image`)**
 - Ảnh hưởng: Tốn heap, crash process và lạm dụng storage.
 - Khắc phục: Giới hạn tại reverse proxy; kiểm tra `File.size`; stream với hard byte limit.
 
@@ -282,6 +269,7 @@
 
 | Ngày | Nội dung | Trạng thái |
 |---|---|---|
+| 19/12/2026 | Tổng rà soát & vá bảo mật toàn repo (4 đợt): (1) Khóa lỗi chiếm tài khoản `touchTrustedDeviceFromRequest`, giả mạo thanh toán & lộ PII booking khách sạn (`/api/hospitality/guest/[slug]/bookings/**`), `POST /api/account/payments` sinh phía server, chống giả mạo IP SePay qua `X-Forwarded-For`, khóa giá sản phẩm đơn hàng theo DB (SEC-008), migration unique index `payments` (SEC-007); (2) Khóa Server Action `ensureSharedLessonSlidesForUser` bằng token nội bộ không thể serialize qua HTTP, unexport `assertPartnerAnyStaffCapability`, bỏ `'use server'` ở `ai-normalize.ts`, kiểm tra owner/teacher/admin trên giáo trình/phiếu/remedial/learning-path/verify-background/claim-guest-creations/slide-quiz/share, bắt buộc đăng nhập trên 13 endpoint AI/TTS (SEC-010), fail-closed cho `process-translate`/Facebook webhook/cron Meta CAPI (SEC-013/014), bỏ tin cookie không ký ở 3 RSC helper (SEC-006); (3) Gia cố `safe-outbound-url` (đủ dải IPv6/NAT64 + timeout + stream byte cap) và vá ~18 điểm SSRF + chặn path traversal `..` & MIME `text/html`/`image/svg+xml` ở Bunny Storage + thêm giới hạn kích thước upload (SEC-004/017) + bổ sung `Connection ""` Nginx (SEC-005); (4) Vá XSS trên `LatexEmbed`/`PlotEmbed` (bỏ `new Function`), escape JSON-LD & landing script, allowlist HTML cho mô tả PDP & custom embed, cô lập `srcDoc`/raw HTML/GTM đối tác khỏi origin `nanoai.vn`, chặn Open Redirect control-char, gắn cờ cookie/logout đầy đủ, chặn spoofing header trong middleware, bỏ fallback secret hardcode, xác thực `origin`/`source` cho `postMessage`. | `ĐÃ FIX & TEST UNIT (134/134 pass)` |
 | 06/12/2026 | SEC-002: tách xác thực shop (`?partner=&token=`) khỏi xác thực nền tảng. Trước đây gửi `?partner=x&token=y` bất kỳ là bỏ qua xác thực và kích hoạt BYOK/gói cưới; khóa HMAC do chủ shop tự đặt cũng được chấp nhận như khóa nền tảng nên shop có thể tự ký webhook cộng credit. Nay nạp credit/BYOK/gói cưới cần xác thực nền tảng, shop chỉ rơi xuống luồng nền tảng khi chủ shop là admin, và tiền phải vào tài khoản trong `payment_configs` | `ĐÃ FIX - CHƯA VERIFY` |
 | 06/12/2026 | SEC-003 (XSS), SEC-011, SEC-021, SEC-022, một phần SEC-010 và SEC-019 | `ĐÃ FIX - CHƯA VERIFY` |
 | 14/07/2026 | Sửa SEC-001: chỉ trusted-device cookie có random secret hợp lệ mới được tự đăng nhập | `ĐÃ FIX - CHƯA VERIFY` |

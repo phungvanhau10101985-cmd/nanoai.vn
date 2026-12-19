@@ -101,22 +101,26 @@ export function collectSePayWebhookIpCandidates(input: {
   const trustFwd =
     Boolean(input.trustProxyHeaders) || !direct || isPrivateOrLoopback(direct)
 
-  if (trustFwd) {
-    const out: string[] = []
-    const seen = new Set<string>()
-    for (const p of parts) {
-      if (!seen.has(p)) {
-        seen.add(p)
-        out.push(p)
-      }
-    }
-    if (real && !seen.has(real)) out.push(real)
-    if (out.length) return out
+  if (!trustFwd) {
     return direct ? [direct] : []
   }
-  if (direct) return [direct]
-  if (parts.length) return parts.slice(0, 1)
-  return real ? [real] : []
+
+  // Prefer the single edge-set X-Real-IP when non-private.
+  if (real && !isPrivateOrLoopback(real)) {
+    return [real]
+  }
+
+  // Walk X-Forwarded-For from rightmost hop backwards and pick ONLY the first
+  // non-private peer IP (never trust client-prepended leftmost X-Forwarded-For entries).
+  for (let i = parts.length - 1; i >= 0; i -= 1) {
+    const candidate = parts[i]
+    if (candidate && !isPrivateOrLoopback(candidate)) {
+      return [candidate]
+    }
+  }
+
+  if (real) return [real]
+  return direct ? [direct] : []
 }
 
 function secretsEqual(left: string, right: string): boolean {
@@ -312,7 +316,7 @@ export function verifySePayWebhookAuth(input: SePayWebhookAuthInput): SePayWebho
     return { ok: false, reason: 'invalid_hmac' }
   }
 
-  if (envFlag('SEPAY_ALLOW_INSECURE_DEV', false)) {
+  if (process.env.NODE_ENV !== 'production' && envFlag('SEPAY_ALLOW_INSECURE_DEV', false)) {
     return { ok: true, via: 'insecure_dev' }
   }
 

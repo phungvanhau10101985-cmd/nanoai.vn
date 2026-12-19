@@ -418,10 +418,10 @@ export async function createLabelMockupOnProduct(formData: FormData) {
 
   let labelBuffer: Buffer
   try {
-    const res = await fetch(labelImageUrl)
+    const { readSafeOutboundBuffer, safeOutboundFetch } = await import('@/lib/security/safe-outbound-url')
+    const res = await safeOutboundFetch(labelImageUrl, { signal: AbortSignal.timeout(15_000), timeoutMs: 15_000 })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const arr = await res.arrayBuffer()
-    labelBuffer = Buffer.from(arr)
+    labelBuffer = await readSafeOutboundBuffer(res, 15 * 1024 * 1024)
   } catch {
     return { error: 'Không tải được ảnh nhãn. Vui lòng thử lại.' }
   }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { getUserForAction } from '@/lib/auth'
 import { GoogleGenerativeAI } from '@google/generative-ai'
 import { GEMINI_25_FLASH_NO_THINKING } from '@/lib/gemini-config'
 import {
@@ -55,6 +56,8 @@ function safeParse(text: string): EvalResult | null {
 
 export async function POST(request: NextRequest) {
   try {
+    const auth = await getUserForAction()
+    if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: 401 })
     const payload = (await request.json()) as Payload
     const coachCtx = parseCoachUsageContextPayload(payload.coachUsageContext)
     const learnerText = String(payload.learnerText || '').trim()

@@ -61,7 +61,10 @@ export async function POST(request: NextRequest) {
     response.cookies.set(COOKIE, cookieId, {
       httpOnly: true,
       sameSite: 'lax',
-      secure: request.nextUrl.protocol === 'https:',
+      secure:
+        process.env.NODE_ENV === 'production' ||
+        request.nextUrl.protocol === 'https:' ||
+        request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase() === 'https',
       path: '/',
       maxAge: 60 * 60 * 24 * 400,
     })

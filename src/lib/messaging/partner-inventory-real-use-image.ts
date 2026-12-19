@@ -112,12 +112,12 @@ function patchRealUseImage<T extends InvRow>(rows: T[], id: string, url: string,
 
 async function fetchImageAsInlinePart(url: string): Promise<{ mimeType: string; data: string } | null> {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(25_000) })
+    const { readSafeOutboundBuffer, safeOutboundFetch } = await import('@/lib/security/safe-outbound-url')
+    const res = await safeOutboundFetch(url, { signal: AbortSignal.timeout(25_000), timeoutMs: 25_000 })
     if (!res.ok) return null
     const mime = res.headers.get('content-type')?.split(';')[0]?.trim() || 'image/jpeg'
-    if (!mime.startsWith('image/')) return null
-    const buf = Buffer.from(await res.arrayBuffer())
-    if (buf.length > 8 * 1024 * 1024) return null
+    if (!mime.startsWith('image/') || mime === 'image/svg+xml') return null
+    const buf = await readSafeOutboundBuffer(res, 8 * 1024 * 1024)
     return { mimeType: mime, data: buf.toString('base64') }
   } catch (e) {
     console.warn('[real-use-image] fetch ref failed', url.slice(0, 80), e)

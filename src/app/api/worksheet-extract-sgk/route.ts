@@ -7,6 +7,8 @@ import { getUserForAction } from '@/lib/auth'
 import { uploadTryOnImagePublic } from '@/lib/storage/try-on-public-upload'
 
 const MAX_IMAGES = 10
+const MAX_IMAGE_FILE_BYTES = 15 * 1024 * 1024
+const ALLOWED_RASTER_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'])
 
 /** Ảnh trang bài tập chỉ để nhận dạng dạng bài. Phiếu nhận câu mới cùng dạng, không lưu ảnh. */
 export async function POST(req: NextRequest) {
@@ -28,6 +30,15 @@ export async function POST(req: NextRequest) {
     }
     if (files.length === 0) return NextResponse.json({ error: 'Vui lòng chọn ảnh bài tập SGK.' }, { status: 400 })
     if (files.length > MAX_IMAGES) return NextResponse.json({ error: `Tối đa ${MAX_IMAGES} ảnh.` }, { status: 400 })
+    for (const f of files) {
+      if (f.size > MAX_IMAGE_FILE_BYTES) {
+        return NextResponse.json({ error: 'Mỗi ảnh tối đa 15MB.' }, { status: 413 })
+      }
+      const mime = String(f.type || '').split(';')[0]?.trim().toLowerCase()
+      if (mime && !ALLOWED_RASTER_MIMES.has(mime)) {
+        return NextResponse.json({ error: 'Chỉ hỗ trợ ảnh JPG, PNG, WebP, GIF.' }, { status: 400 })
+      }
+    }
 
     const curriculumMarkdown = (formData.get('curriculumMarkdown') as string)?.trim() || ''
     if (!curriculumMarkdown) return NextResponse.json({ error: 'Vui lòng tạo giáo trình trước.' }, { status: 400 })

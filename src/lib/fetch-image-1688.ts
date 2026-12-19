@@ -1,5 +1,5 @@
 import { rewriteAllMessagingCdnUrls } from '@/lib/shop188-cdn-url'
-import { safeOutboundFetch } from '@/lib/security/safe-outbound-url'
+import { readSafeOutboundBuffer, safeOutboundFetch } from '@/lib/security/safe-outbound-url'
 import { is1688ImageUrl, normalizeAlicdnImageUrl } from '@/lib/external-image-url'
 
 export {
@@ -147,11 +147,12 @@ export async function fetchRemoteImageForCatalog(
 
     const res = await safeOutboundFetch(fetchUrl, {
       signal: AbortSignal.timeout(timeoutMs),
+      timeoutMs,
       headers: browserLikeImageFetchHeaders,
     })
     if (!res.ok) return null
     const ctHeader = res.headers.get('content-type')?.split(';')[0]?.trim() || ''
-    const buf = Buffer.from(await res.arrayBuffer())
+    const buf = await readSafeOutboundBuffer(res, CATALOG_MAX_BYTES)
     const contentType = ctHeader.startsWith('image/')
       ? ctHeader
       : sniffImageContentType(buf) || (isImageBuffer(buf) ? 'image/jpeg' : '')

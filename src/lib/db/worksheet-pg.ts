@@ -1151,11 +1151,11 @@ export async function fetchWorksheetQuestionsFullByIdsFromPg(
 
 export async function fetchLatestWorksheetIdQuestionIdsByCurriculumFromPg(
   curriculumId: string
-): Promise<{ id: string; question_ids: string[] | null } | null> {
+): Promise<{ id: string; user_id: string | null; question_ids: string[] | null } | null> {
   if (!isPgConfigured()) return null
   try {
-    const row = await pgQueryOne<{ id: string; question_ids: string[] | null }>(
-      `select id::text as id, question_ids
+    const row = await pgQueryOne<{ id: string; user_id: string | null; question_ids: string[] | null }>(
+      `select id::text as id, user_id::text as user_id, question_ids
        from public.worksheet_worksheets
        where curriculum_id = $1::uuid
        order by created_at desc nulls last
@@ -1164,7 +1164,7 @@ export async function fetchLatestWorksheetIdQuestionIdsByCurriculumFromPg(
     )
     if (!row) return null
     const qids = (row.question_ids ?? []).map((x) => String(x))
-    return { id: row.id, question_ids: qids.length ? qids : null }
+    return { id: row.id, user_id: row.user_id ?? null, question_ids: qids.length ? qids : null }
   } catch (e) {
     console.error('[worksheet-pg] fetchLatestWorksheetIdQuestionIdsByCurriculumFromPg', e)
     return null

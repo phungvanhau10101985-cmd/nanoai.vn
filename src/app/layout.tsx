@@ -392,12 +392,15 @@ export default async function RootLayout({
   );
   const orgLd = buildJsonLdOrganization();
   const legacyGoogleTag = String(settings.googleTagId || "").trim();
-  const gaMeasurementId = String(settings.googleAnalyticsId || "").trim()
+  const gaRaw = String(settings.googleAnalyticsId || "").trim()
     || (legacyGoogleTag.startsWith("G-") ? legacyGoogleTag : "")
     || GA_MEASUREMENT_ID;
-  const gtmContainerId = String(settings.googleTagManagerId || "").trim()
+  const gaMeasurementId = /^G-[A-Z0-9-]+$/i.test(gaRaw) ? gaRaw : "";
+  const gtmRaw = String(settings.googleTagManagerId || "").trim()
     || (legacyGoogleTag.startsWith("GTM-") ? legacyGoogleTag : "");
-  const facebookPixelId = String(settings.facebookPixelId || '').trim()
+  const gtmContainerId = /^GTM-[A-Z0-9-]+$/i.test(gtmRaw) ? gtmRaw : "";
+  const facebookPixelRaw = String(settings.facebookPixelId || '').trim()
+  const facebookPixelId = /^\d{5,32}$/.test(facebookPixelRaw) ? facebookPixelRaw : ''
   const facebookCapiAccessToken = String(settings.facebookCapiAccessToken || '').trim()
   const googleAdsIdRaw = String(settings.googleAdsId || '').trim().toUpperCase()
   const googleAdsId = /^AW-[A-Z0-9]+$/.test(googleAdsIdRaw) ? googleAdsIdRaw : ''
@@ -405,7 +408,7 @@ export default async function RootLayout({
     view: normalizeGoogleAdsConversionLabel(settings.googleAdsViewLabel) || '',
     addToCart: normalizeGoogleAdsConversionLabel(settings.googleAdsAddToCartLabel) || '',
     purchase: normalizeGoogleAdsConversionLabel(settings.googleAdsPurchaseLabel) || '',
-  })
+  }).replace(/</g, '\\u003c')
   const tiktokPixelIdRaw = String(settings.tiktokPixelId || '').trim()
   const metaTagCandidates = [
     String(settings.webConsoleVerificationTag || ""),
@@ -544,7 +547,9 @@ export default async function RootLayout({
       })
       shopMetaPixel = buildPartnerShopMetaPixelInstall(ids.facebookPixelId, shopGoogleTagSlug)
       shopTiktokPixel = buildPartnerShopTiktokPixelInstall(ids.tiktokPixelId)
-      shopGtm = buildPartnerShopGtmInstall(ids.gtmContainerId)
+      // Only load partner-controlled GTM containers on isolated partner custom domains,
+      // never on the primary platform origin (prevents tenant GTM Custom HTML XSS on nanoai.vn).
+      shopGtm = partnerCustomDomain ? buildPartnerShopGtmInstall(ids.gtmContainerId) : null
     }
   }
   const bunnyCdnOrigin = getBunnyPublicBase()

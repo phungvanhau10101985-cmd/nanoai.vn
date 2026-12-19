@@ -498,9 +498,11 @@ function PartnerSitePublicFrame({
     )
   }
 
+  // Never combine `allow-same-origin` with `allow-scripts` on a same-origin `srcDoc` iframe
+  // (breaks iframe sandbox isolation and lets untrusted tenant HTML access `window.parent`).
   const sandbox = allowScripts
-    ? 'allow-same-origin allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-top-navigation-by-user-activation'
-    : 'allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation'
+    ? 'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-top-navigation-by-user-activation'
+    : 'allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation'
   return (
     <PartnerSiteChatWidgetProvider
       chatPath={chatPath}

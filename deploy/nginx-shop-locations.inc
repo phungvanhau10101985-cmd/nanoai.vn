@@ -84,6 +84,7 @@ location ~ ^/api/messaging/partners/[0-9a-fA-F-]+/inventory/import$ {
     include /etc/nginx/snippets/nanoai-abuse-guard.inc;
     proxy_pass http://nanoai_next;
     proxy_http_version 1.1;
+    proxy_set_header Connection "";
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $nanoai_client_ip;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

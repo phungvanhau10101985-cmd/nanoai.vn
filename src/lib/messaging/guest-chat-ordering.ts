@@ -504,7 +504,7 @@ function inferVietQrBankCodeFromName(rawBankName: string): string {
   return ''
 }
 
-function deriveUnitPriceFromCard(card: PartnerAiProductCard): number {
+function _deriveUnitPriceFromCard(card: PartnerAiProductCard): number {
   const fromHint = parseVndAmountFromText(card.price_hint ?? '')
   return Math.max(0, fromHint)
 }
@@ -758,12 +758,28 @@ export async function createOrderDraftFromProductPick(input: {
   })
   if (!conv?.conversationId) return { error: 'Không tạo được hội thoại.' }
 
-  const inv = await fetchPartnerInventoryRowByProductUrlFromPg(input.partnerId, input.card.product_url)
-  let baseUnit = deriveUnitPriceFromCard(input.card)
-  const invHint = inv?.price_hint?.trim()
-  if (invHint) {
-    const fromInv = parseVndAmountFromText(invHint)
-    if (fromInv > 0) baseUnit = fromInv
+  const cardInventoryId =
+    typeof input.card.inventory_id === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.card.inventory_id.trim())
+      ? input.card.inventory_id.trim()
+      : null
+  const inv =
+    (cardInventoryId
+      ? await fetchPartnerInventoryRowByIdForPartnerFromPg(input.partnerId, cardInventoryId)
+      : null) ||
+    (await fetchPartnerInventoryRowByProductUrlFromPg(input.partnerId, input.card.product_url))
+  if (!inv) {
+    return { error: 'Sản phẩm không tồn tại trong kho shop.' }
+  }
+  let baseUnit = 0
+  if (typeof inv.price_amount === 'number' && Number.isFinite(inv.price_amount) && inv.price_amount > 0) {
+    baseUnit = inv.price_amount
+  } else {
+    const invHint = inv.price_hint?.trim()
+    if (invHint) {
+      const fromInv = parseVndAmountFromText(invHint)
+      if (fromInv > 0) baseUnit = fromInv
+    }
   }
   const unitPrice = Math.max(0, Math.round(baseUnit))
 
@@ -884,8 +900,8 @@ export async function completeOrderCheckout(input: {
         inventoryId: oldOrder.product_inventory_id,
         quantity: qty,
         fallbackUnitPrice: oldOrder.unit_price,
-        color: oldOrder.variant_color,
-        size: oldOrder.variant_size,
+        color: input.form.color || oldOrder.variant_color,
+        size: input.form.size || oldOrder.variant_size,
       }],
     }),
     resolveActiveBirthdayDiscountPercentForCustomer({
@@ -1198,16 +1214,32 @@ async function cartInputLineToOrderLine(input: {
   sortOrder: number
 }): Promise<PartnerOrderLineUpsertInput | null> {
   const productUrl = trim(input.line.card.product_url, 600)
-  if (!/^https?:\/\//i.test(productUrl)) return null
-  const inv = await fetchPartnerInventoryRowByProductUrlFromPg(input.partnerId, productUrl)
-  let baseUnit = deriveUnitPriceFromCard(input.line.card)
-  const invHint = inv?.price_hint?.trim()
-  if (invHint) {
-    const fromInv = parseVndAmountFromText(invHint)
-    if (fromInv > 0) baseUnit = fromInv
+  const cardInventoryId =
+    typeof input.line.card.inventory_id === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.line.card.inventory_id.trim())
+      ? input.line.card.inventory_id.trim()
+      : null
+  if (!cardInventoryId && !/^https?:\/\//i.test(productUrl)) return null
+  const inv =
+    (cardInventoryId
+      ? await fetchPartnerInventoryRowByIdForPartnerFromPg(input.partnerId, cardInventoryId)
+      : null) ||
+    (/^https?:\/\//i.test(productUrl)
+      ? await fetchPartnerInventoryRowByProductUrlFromPg(input.partnerId, productUrl)
+      : null)
+  if (!inv) return null
+  let baseUnit = 0
+  if (typeof inv.price_amount === 'number' && Number.isFinite(inv.price_amount) && inv.price_amount > 0) {
+    baseUnit = inv.price_amount
+  } else {
+    const invHint = inv.price_hint?.trim()
+    if (invHint) {
+      const fromInv = parseVndAmountFromText(invHint)
+      if (fromInv > 0) baseUnit = fromInv
+    }
   }
   // W1.4 — flash sale price wins when window active (backend recalculates; do not trust client).
-  if (inv) {
+  {
     const { resolvePartnerEffectiveUnitPrice } = await import(
       '@/lib/partner-website/shop/partner-shop-flash-sale'
     )
@@ -1224,15 +1256,17 @@ async function cartInputLineToOrderLine(input: {
   const firstVariantImage = input.line.variantLineImages?.find((u) => /^https?:\/\//i.test(String(u ?? '').trim()))
   const sourceUrl =
     resolveInventoryFulfillmentUrl({
-      catalogJson: inv?.catalog_json,
-      productUrl: inv?.product_url,
-      fallbackUrl: productUrl,
-    }) || productUrl
+      catalogJson: inv.catalog_json,
+      productUrl: inv.product_url,
+      fallbackUrl: inv.product_url || productUrl,
+    }) ||
+    inv.product_url ||
+    productUrl
   const platform = sourcePlatformFromUrl(sourceUrl)
   return {
-    productInventoryId: inv?.id ?? input.line.card.inventory_id ?? null,
-    productName: trim(inv?.name || input.line.card.name, 180),
-    productImageUrl: trim(firstVariantImage || inv?.image_url || input.line.card.image_url, 600),
+    productInventoryId: inv.id,
+    productName: trim(inv.name, 180),
+    productImageUrl: trim(firstVariantImage || inv.image_url, 600),
     productUrl: sourceUrl,
     unitPrice,
     quantity: Math.max(1, Math.min(99, Math.floor(Number(input.line.quantity) || 1))),
@@ -1244,9 +1278,9 @@ async function cartInputLineToOrderLine(input: {
     fulfillmentSource: fulfillmentSourceFromUrl(sourceUrl),
     sourcePlatform: platform,
     sourceUrl,
-    productSkuSnapshot: String(inv?.sku || input.line.card.sku || '').slice(0, 180),
-    isWarehouseItem: inv?.is_clearance === true,
-    depositRequired: inv?.deposit_required === true,
+    productSkuSnapshot: String(inv.sku || '').slice(0, 180),
+    isWarehouseItem: inv.is_clearance === true,
+    depositRequired: inv.deposit_required === true,
   }
 }
 

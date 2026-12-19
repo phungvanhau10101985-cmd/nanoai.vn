@@ -24,6 +24,7 @@ import {
   partnerShopSaleIconSourceUrls,
 } from '@/lib/partner-website/promotions/partner-sale-icon'
 import { uploadPartnerBunnyObject } from '@/lib/storage/partner-bunny-cdn'
+import { readSafeOutboundBuffer, safeOutboundFetch } from '@/lib/security/safe-outbound-url'
 
 function isHttpUrl(value: string): boolean {
   return /^https?:\/\//i.test(value.trim())
@@ -34,10 +35,10 @@ async function fetchMarkBuffer(urls: string[]): Promise<Buffer | null> {
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(), 8000)
     try {
-      const res = await fetch(url, { signal: ctrl.signal, cache: 'no-store' })
+      const res = await safeOutboundFetch(url, { signal: ctrl.signal, timeoutMs: 8000 })
       if (!res.ok) continue
-      const buf = Buffer.from(await res.arrayBuffer())
-      if (buf.length < 32 || buf.length > 4 * 1024 * 1024) continue
+      const buf = await readSafeOutboundBuffer(res, 4 * 1024 * 1024)
+      if (buf.length < 32) continue
       return buf
     } catch {
       continue

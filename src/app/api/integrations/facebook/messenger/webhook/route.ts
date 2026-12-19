@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { secretsEqual } from '@/lib/security/secret-vault'
 import { ensureConversation, insertMessage } from '@/lib/customer-care/conversation-service'
 import {
   parseFacebookMessengerInbound,
@@ -20,8 +21,8 @@ export async function GET(request: NextRequest) {
     return new NextResponse('Forbidden', { status: 403 })
   }
 
-  const envTok = process.env.FACEBOOK_MESSENGER_VERIFY_TOKEN
-  if (envTok && token === envTok) {
+  const envTok = process.env.FACEBOOK_MESSENGER_VERIFY_TOKEN?.trim()
+  if (envTok && secretsEqual(token, envTok)) {
     return new NextResponse(challenge, { status: 200 })
   }
 
@@ -42,14 +43,14 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   const rawBody = await request.text()
-  const appSecret = process.env.FACEBOOK_MESSENGER_APP_SECRET
+  const appSecret = process.env.FACEBOOK_MESSENGER_APP_SECRET?.trim()
   const sig = request.headers.get('x-hub-signature-256')
-  if (appSecret) {
-    if (!verifyFacebookMessengerSignature(rawBody, sig, appSecret)) {
-      return NextResponse.json({ ok: false }, { status: 403 })
-    }
-  } else {
-    console.warn('[facebook-messenger-webhook] FACEBOOK_MESSENGER_APP_SECRET unset — không xác minh chữ ký')
+  if (!appSecret) {
+    console.error('[facebook-messenger-webhook] FACEBOOK_MESSENGER_APP_SECRET unset — rejecting webhook (fail closed)')
+    return NextResponse.json({ ok: false, error: 'webhook_not_configured' }, { status: 503 })
+  }
+  if (!verifyFacebookMessengerSignature(rawBody, sig, appSecret)) {
+    return NextResponse.json({ ok: false }, { status: 403 })
   }
 
   let body: unknown

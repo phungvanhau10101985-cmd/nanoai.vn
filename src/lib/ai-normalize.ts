@@ -1,15 +1,18 @@
-'use server'
+import 'server-only'
 
 import { GoogleGenerativeAI } from '@google/generative-ai'
 import { trackFromUsageMetadata } from '@/lib/track-ai-usage'
 import { GEMINI_25_FLASH_TEXT_NO_THINKING } from '@/lib/gemini-config'
+
+const MAX_NORMALIZE_INPUT_CHARS = 8_000
 
 /**
  * Rewrites user input as a concise English image-generation prompt.
  * Literal copy that must appear in the image stays in its original language.
  */
 export async function normalizeToEnglish(text: string): Promise<string> {
-  if (!text?.trim()) return ''
+  const trimmed = String(text ?? '').trim().slice(0, MAX_NORMALIZE_INPUT_CHARS)
+  if (!trimmed) return ''
   const genAI = new GoogleGenerativeAI(process.env.GOOGLE_API_KEY!)
   const configs = [
     GEMINI_25_FLASH_TEXT_NO_THINKING,
@@ -27,14 +30,14 @@ Do not add visual elements, measurements, mockups, annotations, or requirements 
 Return only the rewritten prompt, with no explanation.
 
 Input:
-${text.trim()}`
+${trimmed}`
       )
       trackFromUsageMetadata(result.response.usageMetadata, config.model, 'ai-normalize')
-      const out = result.response.text()?.trim() || text.trim()
-      return out || text.trim()
+      const out = result.response.text()?.trim() || trimmed
+      return out || trimmed
     } catch {
       continue
     }
   }
-  return text.trim()
+  return trimmed
 }

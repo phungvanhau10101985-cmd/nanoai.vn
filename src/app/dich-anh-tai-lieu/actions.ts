@@ -58,6 +58,7 @@ import { translateOneImage } from '@/lib/translate-document-image'
 import { DOCUMENT_TRANSLATE_GEMINI_CREDITS, translateStoredImageQuality } from '@/lib/document-translate-pricing'
 import { fetchImageWith1688Bypass } from '@/lib/fetch-image-1688'
 import { uploadTryOnImagePublic } from '@/lib/storage/try-on-public-upload'
+import { readSafeOutboundBuffer, safeOutboundFetch } from '@/lib/security/safe-outbound-url'
 import { requireGoogleApiKeyForUser } from '@/lib/ai/google-api-key-resolver'
 import { imageChargeFromForm } from '@/lib/ai/image-engine'
 const TRANSLATE_COSTS = DOCUMENT_TRANSLATE_GEMINI_CREDITS
@@ -1011,13 +1012,25 @@ export async function createZipFromResults(
   if ('error' in result) return { error: result.error }
   const { user } = result
 
+  const MAX_ZIP_ENTRIES = 100
+  const MAX_SINGLE_FILE_BYTES = 25 * 1024 * 1024
+  const MAX_TOTAL_BYTES = 150 * 1024 * 1024
+  let totalBytes = 0
   const zipEntries: Array<{ name: string; buffer: Buffer }> = []
-  for (const e of entries) {
+  for (const e of entries.slice(0, MAX_ZIP_ENTRIES)) {
     try {
-      const res = await fetch(e.resultUrl, { signal: AbortSignal.timeout(15000) })
+      const res = await safeOutboundFetch(e.resultUrl, { signal: AbortSignal.timeout(15_000) })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const buf = Buffer.from(await res.arrayBuffer())
-      zipEntries.push({ name: e.name, buffer: buf })
+      const buf = await readSafeOutboundBuffer(res, MAX_SINGLE_FILE_BYTES)
+      totalBytes += buf.byteLength
+      if (totalBytes > MAX_TOTAL_BYTES) break
+      const safeName =
+        String(e.name || 'file.png')
+          .replace(/[\\/]+/g, '_')
+          .replace(/\.\.+/g, '_')
+          .replace(/[\u0000-\u001f\u007f]/g, '')
+          .slice(0, 180) || 'file.png'
+      zipEntries.push({ name: safeName, buffer: buf })
     } catch (err) {
       console.warn('[createZip] Skip:', e.name, err)
     }

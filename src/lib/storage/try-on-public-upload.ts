@@ -121,13 +121,74 @@ export async function removeTryOnStorageFromPublicUrls(urls: Array<string | null
   await removeTryOnStorageObjects(paths)
 }
 
-/** Đường dẫn object trên Bunny / URL public (từng segment encode). */
+/** Đường dẫn object trên Bunny / URL public (từng segment encode, chặn path traversal). */
 export function buildTryOnEncodedPath(path: string): string {
-  return path
-    .split('/')
-    .filter(Boolean)
-    .map((s) => encodeURIComponent(s))
-    .join('/')
+  const raw = String(path ?? '').trim()
+  if (!raw || raw.includes('\\') || /[\u0000-\u001f\u007f]/.test(raw)) {
+    throw new Error('Invalid storage path')
+  }
+  const segments = raw.split('/').filter(Boolean)
+  if (segments.length === 0) {
+    throw new Error('Invalid storage path')
+  }
+  for (const seg of segments) {
+    if (seg === '.' || seg === '..' || seg.includes('..')) {
+      throw new Error('Invalid storage path')
+    }
+  }
+  return segments.map((s) => encodeURIComponent(s)).join('/')
+}
+
+const BLOCKED_STORAGE_MIME_TYPES = new Set([
+  'text/html',
+  'application/xhtml+xml',
+  'image/svg+xml',
+  'text/javascript',
+  'application/javascript',
+  'application/x-javascript',
+  'application/ecmascript',
+  'text/ecmascript',
+  'text/xml',
+  'application/xml',
+])
+
+function sniffSafeRasterMime(buffer: Buffer): string | null {
+  if (buffer.length < 12) return null
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'image/jpeg'
+  if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) return 'image/png'
+  if (buffer[0] === 0x47 && buffer[1] === 0x49 && buffer[2] === 0x46) return 'image/gif'
+  if (
+    buffer[0] === 0x52 &&
+    buffer[1] === 0x49 &&
+    buffer[2] === 0x46 &&
+    buffer[3] === 0x46 &&
+    buffer[8] === 0x57 &&
+    buffer[9] === 0x45 &&
+    buffer[10] === 0x42 &&
+    buffer[11] === 0x50
+  ) {
+    return 'image/webp'
+  }
+  return null
+}
+
+function sanitizeStorageUploadContentType(rawType: string, buffer: Buffer): string {
+  const normalized = String(rawType || '').split(';')[0]?.trim().toLowerCase() || ''
+  if (BLOCKED_STORAGE_MIME_TYPES.has(normalized)) {
+    throw new Error(`Disallowed upload content type: ${normalized}`)
+  }
+  if (normalized.startsWith('image/')) {
+    const sniffed = sniffSafeRasterMime(buffer)
+    if (sniffed) return sniffed
+    if (normalized === 'image/x-icon' || normalized === 'image/vnd.microsoft.icon' || normalized === 'image/avif') {
+      return normalized
+    }
+    return 'application/octet-stream'
+  }
+  if (!normalized || /[\r\n]/.test(normalized)) {
+    return sniffSafeRasterMime(buffer) ?? 'application/octet-stream'
+  }
+  return normalized
 }
 
 export function bunnyStorageConfigured(): boolean {
@@ -278,12 +339,13 @@ async function uploadToBunny(
   const creds = auth ?? requireTryOnBunnyStorage()
   const publicBase = creds.publicBase.replace(/\/$/, '')
   const remotePath = buildTryOnEncodedPath(path)
+  const safeContentType = sanitizeStorageUploadContentType(contentType, buffer)
   const res = await bunnyStorageRequest(
     creds,
     'PUT',
     remotePath,
     new Uint8Array(buffer),
-    contentType || 'application/octet-stream'
+    safeContentType
   )
   if (!res.ok) {
     throw new Error(`Bunny Storage upload failed (${res.status}): ${res.hint.slice(0, 240)}`)

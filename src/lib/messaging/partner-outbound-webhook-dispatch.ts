@@ -1,6 +1,7 @@
 import { createHmac, randomUUID } from 'node:crypto'
 import { fetchPartnerOutboundWebhookFromPg } from '@/lib/db/messaging-partner-outbound-webhooks-pg'
 import type { PartnerOutboundWebhookAnyEvent } from '@/lib/messaging/partner-outbound-webhook-types'
+import { OutboundUrlBlockedError, safeOutboundFetch } from '@/lib/security/safe-outbound-url'
 
 const DISPATCH_TIMEOUT_MS = 12_000
 
@@ -61,20 +62,28 @@ export async function dispatchPartnerOutboundWebhook(input: {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), DISPATCH_TIMEOUT_MS)
   try {
-    const res = await fetch(url, {
+    const res = await safeOutboundFetch(url, {
       method: 'POST',
       headers,
       body,
       signal: controller.signal,
+      requireHttps: true,
+      maxRedirects: 0,
+      timeoutMs: DISPATCH_TIMEOUT_MS,
     })
+    await res.body?.cancel().catch(() => undefined)
+    if (res.status >= 300 && res.status < 400) {
+      return { ok: false, status: res.status, error: 'webhook_redirect_blocked' }
+    }
     if (!res.ok) {
-      const text = await res.text().catch(() => '')
-      return { ok: false, status: res.status, error: text.slice(0, 500) || `HTTP ${res.status}` }
+      return { ok: false, status: res.status, error: `HTTP ${res.status}` }
     }
     return { ok: true, status: res.status }
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e)
-    return { ok: false, error: msg.slice(0, 500) }
+    if (e instanceof OutboundUrlBlockedError) {
+      return { ok: false, error: 'webhook_url_blocked' }
+    }
+    return { ok: false, error: 'webhook_delivery_failed' }
   } finally {
     clearTimeout(timer)
   }

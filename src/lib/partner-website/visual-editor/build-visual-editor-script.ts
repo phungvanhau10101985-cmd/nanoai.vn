@@ -16831,6 +16831,8 @@ const RUNTIME_BODY = `(function (MSG, COPY, SCENE) {
     refreshSelect()
   }
   function onVeMessage(ev) {
+    if (ev.source !== window.parent && ev.source !== window) return
+    if (window.location.origin && window.location.origin !== 'null' && ev.origin !== window.location.origin) return
     var d = ev.data
     if (!d || d.source !== MSG) return
     try {
@@ -17012,8 +17014,10 @@ const RUNTIME_BODY = `(function (MSG, COPY, SCENE) {
     }
     if (d.type === 'setHref' && selected && typeof d.href === 'string') {
       if (!canSetHrefEl(selected)) return
+      var cleanHref = String(d.href || '').trim()
+      if (cleanHref && !/^(?:https?:\/\/|mailto:|tel:|\/(?!\/)|#|\?)/i.test(cleanHref)) return
       if (isAddedText(selected)) {
-        applyAddedTextHref(selected, d.href)
+        applyAddedTextHref(selected, cleanHref)
         post('dirty', {})
         refreshSelect()
         return
@@ -17023,7 +17027,7 @@ const RUNTIME_BODY = `(function (MSG, COPY, SCENE) {
       }
       var link = selected.tagName.toLowerCase() === 'a' ? selected : (selected.closest ? selected.closest('a') : null)
       if (link) {
-        link.setAttribute('href', d.href || shopHomeHref())
+        link.setAttribute('href', cleanHref || shopHomeHref())
         post('dirty', {})
         refreshSelect()
       }

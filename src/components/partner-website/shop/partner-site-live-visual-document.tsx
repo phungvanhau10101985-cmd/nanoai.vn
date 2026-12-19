@@ -203,7 +203,13 @@ export function PartnerSiteLiveVisualDocument({
       )
     )
   )
-  const scripts = dropScriptsAlreadyEmittedByLiveHead(hoisted)
+  const isTrustedPlatformVisualScript = (script: (typeof hoisted)[number]): boolean => {
+    if (script.src && script.src.startsWith('/pw-shop-runtime/')) return true
+    if (script.id && script.id.startsWith('pw-')) return true
+    if (script.dataAttrs.some(([k]) => k.startsWith('data-pw-'))) return true
+    return false
+  }
+  const scripts = dropScriptsAlreadyEmittedByLiveHead(hoisted).filter(isTrustedPlatformVisualScript)
   const hideEmbedFab = htmlHasVisibleChromeChatMua(previewHtml)
   return (
     <>

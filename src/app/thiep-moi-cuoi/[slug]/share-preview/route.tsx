@@ -2,6 +2,7 @@ import path from 'node:path'
 import { Resvg } from '@resvg/resvg-js'
 import sharp from 'sharp'
 import { getPublishedWeddingCardBySlug } from '@/lib/db/wedding-cards-pg'
+import { readSafeOutboundBuffer, safeOutboundFetch } from '@/lib/security/safe-outbound-url'
 import { defaultPublicOrigin } from '@/lib/public-app-origin'
 import { buildWeddingSharePreviewModel, buildWeddingSharePreviewSvg } from '@/lib/wedding/wedding-share-preview'
 
@@ -25,12 +26,12 @@ async function loadArtDataUrl(raw: string) {
   const url = absoluteArtUrl(raw)
   if (!url) return ''
   try {
-    const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) })
+    const response = await safeOutboundFetch(url, { signal: AbortSignal.timeout(8000), timeoutMs: 8000 })
     if (!response.ok) return ''
     const type = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
-    if (type && !type.startsWith('image/')) return ''
-    const bytes = Buffer.from(await response.arrayBuffer())
-    if (bytes.length < 32 || bytes.length > 12_000_000) return ''
+    if (type && (!type.startsWith('image/') || type === 'image/svg+xml')) return ''
+    const bytes = await readSafeOutboundBuffer(response, 12_000_000)
+    if (bytes.length < 32) return ''
     const jpeg = await sharp(bytes, { failOn: 'none' })
       .rotate()
       .resize(1200, 630, { fit: 'cover', position: 'centre' })

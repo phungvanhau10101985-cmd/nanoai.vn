@@ -1,4 +1,5 @@
 import sharp from 'sharp'
+import { readSafeOutboundBuffer, safeOutboundFetch } from '@/lib/security/safe-outbound-url'
 import { shopBrowserChromeColor } from '@/lib/partner-website/template/partner-website-theme-tokens'
 import { partnerPwaManifestColor } from './partner-site-pwa'
 
@@ -47,10 +48,10 @@ async function fetchLogoBuffer(logoUrl: string): Promise<Buffer | null> {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), 8000)
   try {
-    const res = await fetch(logoUrl, { signal: ctrl.signal, cache: 'no-store' })
+    const res = await safeOutboundFetch(logoUrl, { signal: ctrl.signal, timeoutMs: 8000 })
     if (!res.ok) return null
-    const buf = Buffer.from(await res.arrayBuffer())
-    if (buf.length < 32 || buf.length > 8 * 1024 * 1024) return null
+    const buf = await readSafeOutboundBuffer(res, 8 * 1024 * 1024)
+    if (buf.length < 32) return null
     return buf
   } catch {
     return null

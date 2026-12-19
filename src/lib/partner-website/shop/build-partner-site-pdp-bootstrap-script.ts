@@ -367,8 +367,23 @@ function apply(p){
     setText(el,(COPY.pdpBrandLabel||'')+': '+brand);
   });
   var desc=String(p.detailDescription||p.description||'').trim();
+  function sanitizeDescHtml(html){
+    try{
+      var doc=new DOMParser().parseFromString(String(html||''),'text/html');
+      doc.querySelectorAll('script,style,iframe,object,embed,svg,math,form,meta,link,base,template').forEach(function(n){n.remove();});
+      doc.body.querySelectorAll('*').forEach(function(node){
+        Array.prototype.slice.call(node.attributes||[]).forEach(function(attr){
+          var n=String(attr.name||'').toLowerCase();
+          var v=String(attr.value||'').trim();
+          if(n.indexOf('on')===0||n==='srcdoc'){node.removeAttribute(attr.name);return;}
+          if((n==='href'||n==='src'||n==='action')&&!/^(?:https?:\/\/|\/(?!\/)|#|mailto:|tel:)/i.test(v)){node.removeAttribute(attr.name);}
+        });
+      });
+      return doc.body.innerHTML;
+    }catch(_){return '';}
+  }
   if(desc)document.querySelectorAll('.pw-shop-product-detail-body[data-pw-el="desc"],[data-pw-pdp-tabpanel="description"] [data-pw-el="desc"]').forEach(function(el){
-    if(/<[a-z][\s\S]*>/i.test(desc))el.innerHTML=typeof rewritePdpHtmlString==='function'?rewritePdpHtmlString(desc):desc;
+    if(/<[a-z][\s\S]*>/i.test(desc))el.innerHTML=sanitizeDescHtml(typeof rewritePdpHtmlString==='function'?rewritePdpHtmlString(desc):desc);
     else setText(el,desc);
     rewriteDescImgs(el);
   });

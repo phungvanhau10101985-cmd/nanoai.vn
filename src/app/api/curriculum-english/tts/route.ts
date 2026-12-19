@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { GoogleGenAI } from '@google/genai'
-import { getUserOrBypass } from '@/lib/auth'
+import { getUserForAction } from '@/lib/auth'
 import { isPgConfigured } from '@/lib/db/pool'
 import {
   fetchTtsCacheFullPg,
@@ -132,6 +132,11 @@ async function generateGeminiTts(params: {
 
 export async function POST(request: NextRequest) {
   try {
+    const auth = await getUserForAction('Vui lòng đăng nhập để nghe giọng đọc slide.')
+    if ('error' in auth) {
+      return NextResponse.json({ error: auth.error }, { status: 401 })
+    }
+    const userId = auth.user.id
     const payload = (await request.json()) as Payload
     const normalizedText = normalizeTextForTts(String(payload.text || ''))
     const text = normalizedText.slice(0, MAX_SLIDE_TTS_CHARS).trim()
@@ -139,8 +144,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Thiếu câu tiếng Anh cần đọc.' }, { status: 400 })
     }
 
-    const user = await getUserOrBypass()
-    const userId = user?.id ?? null
     const curriculumId = typeof payload.curriculumId === 'string' && payload.curriculumId.trim()
       ? payload.curriculumId.trim()
       : null

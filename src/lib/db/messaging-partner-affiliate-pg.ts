@@ -26,7 +26,17 @@ function money(v: unknown): number {
 }
 
 function otpPepper(): string {
-  return process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET || 'dev'
+  const secret =
+    process.env.AUTH_JWT_SECRET?.trim() ||
+    process.env.CUSTOMER_API_KEY_ENCRYPTION_SECRET?.trim() ||
+    process.env.AUTH_SECRET?.trim() ||
+    process.env.NEXTAUTH_SECRET?.trim() ||
+    ''
+  if (secret) return secret
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Missing signing secret for affiliate bank OTP pepper')
+  }
+  return 'dev-affiliate-otp-local-only'
 }
 
 function hashValue(value: string): string {

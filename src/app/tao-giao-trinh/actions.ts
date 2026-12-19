@@ -28,6 +28,7 @@ import { getUserForCreditAction } from '@/lib/auth'
 import { recordedCurriculumBuyerSource } from '@/lib/curriculum/curriculum-buyer-source'
 import { beginFeatureTrial } from '@/lib/feature-trial-start'
 import { getProfileRoleWithFallback } from '@/lib/db/read-user-dashboard-pg'
+import { INTERNAL_LESSON_SLIDES_TOKEN } from '@/lib/curriculum/internal-worker-token'
 import { assertStepUp, STEP_UP_REQUIRED } from '@/lib/auth/step-up-guard'
 import { isPgConfigured } from '@/lib/db/pool'
 import { attachTeacherCurriculum } from '@/lib/curriculum/attach-opened-curriculum'
@@ -1093,6 +1094,12 @@ export async function saveCurriculum(formData: FormData) {
   }
 
   if (curriculumId) {
+    const existingOwnerId = await fetchWorksheetCurriculumUserIdPg(curriculumId)
+    const callerRole = await getProfileRoleWithFallback(user.id)
+    const isAdmin = callerRole === 'admin'
+    if (existingOwnerId && existingOwnerId !== user.id && !isAdmin) {
+      return { error: 'Bạn không có quyền chỉnh sửa giáo trình này.' }
+    }
     const lessonOutline = lessonOutlineJsonRaw
       ? parseLessonOutlineFromJsonRaw(lessonOutlineJsonRaw, numTiet)
       : await buildLessonOutlineByAI({
@@ -1113,6 +1120,7 @@ export async function saveCurriculum(formData: FormData) {
     }
     const upd = await updateWorksheetCurriculumSavePg({
       curriculumId,
+      ownerUserId: isAdmin ? null : user.id,
       topic: topicFinal,
       subjectId,
       gradeLevelId,
@@ -1713,9 +1721,16 @@ export async function deleteCurriculum(id: string) {
 export async function clearCurriculumDerivedData(curriculumId: string) {
   const authResult = await getUserForCreditAction()
   if ('error' in authResult) return { error: authResult.error }
+  const userId = authResult.user?.id
+  if (!userId) return { error: 'Vui lòng đăng nhập.' }
 
   if (!isPgConfigured()) {
     return { error: 'Thiếu DATABASE_URL — không thể xóa dữ liệu phát sinh.' }
+  }
+  const ownerId = await fetchWorksheetCurriculumUserIdPg(curriculumId)
+  const role = await getProfileRoleWithFallback(userId)
+  if (!ownerId || (ownerId !== userId && role !== 'admin')) {
+    return { error: 'Bạn không có quyền xóa dữ liệu phát sinh của giáo trình này.' }
   }
   const r = await runClearCurriculumDerivedDataPg(curriculumId)
   if (r.error) return { error: r.error }
@@ -1812,6 +1827,8 @@ export async function saveWorksheetContent(formData: FormData) {
   if (!ws) return { error: 'Không tìm thấy phiếu bài tập.' }
 
   if (!userId) return { error: 'Vui lòng đăng nhập để lưu phiếu.' }
+  const role = await getProfileRoleWithFallback(userId)
+  const isSheetOwnerOrAdmin = ws.user_id === userId || role === 'admin'
 
   const blocks = parseWorksheetIntoBlocks(contentMarkdown)
   const questionIds = (ws.question_ids ?? []) as string[]
@@ -1840,6 +1857,9 @@ export async function saveWorksheetContent(formData: FormData) {
       }
       newQuestionIds.push(item.id)
     } else {
+      if (!isSheetOwnerOrAdmin) {
+        return { error: 'Bạn không có quyền sửa cấu trúc phiếu bài tập của người khác.' }
+      }
       const ins = await insertWorksheetQuestionEditedFromPg({
         userId: userId ?? ws.user_id ?? null,
         curriculumId: ws.curriculum_id ?? null,
@@ -1853,6 +1873,10 @@ export async function saveWorksheetContent(formData: FormData) {
       if (ins.error) return { error: ins.error }
       if (ins.id) newQuestionIds.push(ins.id)
     }
+  }
+
+  if (!isSheetOwnerOrAdmin) {
+    return { success: true, personal }
   }
 
   const { worksheetDisplayMarkdownFromDb } = await import('./lib/merge-worksheet-content')
@@ -2166,7 +2190,11 @@ export async function createWorksheetFromQuestions(formData: FormData) {
   if (curriculumId) {
     const existingWs = await fetchLatestWorksheetIdQuestionIdsByCurriculumFromPg(curriculumId)
     const existingIds = ((existingWs?.question_ids ?? []) as string[]).filter(Boolean)
-    if (existingIds.length > 0 && existingWs) {
+    const callerRole = userId ? await getProfileRoleWithFallback(userId) : null
+    const canAppendExisting =
+      Boolean(existingWs) &&
+      (existingWs?.user_id === userId || callerRole === 'admin')
+    if (existingIds.length > 0 && existingWs && canAppendExisting) {
       const existingRows = await fetchWorksheetQuestionIdTypeRowsFromPg(existingIds)
       const existingTypes = new Map(existingRows.map((r) => [r.id, r.type]))
 
@@ -2503,6 +2531,11 @@ export async function saveSlidesToCurriculum(opts: {
   const { user } = authResult
   if (!isPgConfigured()) {
     return { error: 'Thiếu DATABASE_URL — không thể lưu slide bài giảng.' }
+  }
+  const ownerId = await fetchWorksheetCurriculumUserIdPg(opts.curriculumId)
+  const role = await getProfileRoleWithFallback(user.id)
+  if (ownerId && ownerId !== user.id && role !== 'admin') {
+    return { error: 'Chỉ chủ giáo trình hoặc quản trị viên mới có quyền ghi đè slide dùng chung.' }
   }
 
   const infographicToStore = await mergeInfographicForSharedSave(opts.curriculumId, opts.curriculumInfographic)
@@ -2864,8 +2897,16 @@ export async function getCurriculumSlidesByLesson(curriculumId: string, mode: Cu
   return loadOrGenerateLessonSlides(authResult.user.id, curriculumId, mode, lessonNo)
 }
 
-/** Tạo hoặc đọc slide chữ dùng chung của một tiết. Worker gọi hàm này, không cần cookie. */
-export async function ensureSharedLessonSlidesForUser(userId: string, curriculumId: string, lessonNo: number) {
+/** Tạo hoặc đọc slide chữ dùng chung của một tiết. Chỉ worker nội bộ trong tiến trình được gọi (không thể gọi qua HTTP Server Action). */
+export async function ensureSharedLessonSlidesForUser(
+  userId: string,
+  curriculumId: string,
+  lessonNo: number,
+  internalToken?: symbol
+) {
+  if (internalToken !== INTERNAL_LESSON_SLIDES_TOKEN) {
+    return { error: 'Forbidden' }
+  }
   return loadOrGenerateLessonSlides(userId, curriculumId, 'shared', lessonNo)
 }
 
@@ -3611,6 +3652,12 @@ export async function applySlideEditDirect(opts: {
 
   if (!isPgConfigured()) {
     return { error: 'Thiếu DATABASE_URL — không thể áp dụng sửa slide.' }
+  }
+  if (!userId) return { error: 'Vui lòng đăng nhập.' }
+  const ownerId = await fetchWorksheetCurriculumUserIdPg(opts.curriculumId)
+  const role = await getProfileRoleWithFallback(userId)
+  if (ownerId && ownerId !== userId && role !== 'admin') {
+    return { error: 'Chỉ chủ giáo trình hoặc quản trị viên mới có quyền sửa trực tiếp slide dùng chung.' }
   }
 
   const rowMeta = await fetchWorksheetSlidesRowMetaAndJsonPg(opts.curriculumId)

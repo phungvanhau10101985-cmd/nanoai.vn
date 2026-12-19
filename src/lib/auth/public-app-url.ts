@@ -15,19 +15,62 @@ function stripBase(s: string): string {
 /**
  * Origin công khai từ request (ưu tiên header reverse proxy).
  */
+const SAFE_HOST_HEADER_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*|\[[0-9a-f:]+\])(?::\d{1,5})?$/i
+
+function sanitizeHostHeader(raw: string | null | undefined): string {
+  const first = String(raw ?? '').split(',')[0]?.trim() || ''
+  if (!first || first.length > 255) return ''
+  return SAFE_HOST_HEADER_RE.test(first) ? first : ''
+}
+
 function isLocalHostLike(host: string): boolean {
   return /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host.trim())
 }
 
+function configuredPublicAppOrigin(): string | null {
+  for (const c of [process.env.APP_URL, process.env.NEXT_PUBLIC_APP_URL, process.env.NEXT_PUBLIC_BASE_URL]) {
+    const t = c?.trim()
+    if (!t) continue
+    try {
+      const u = new URL(t)
+      if ((u.protocol === 'https:' || u.protocol === 'http:') && u.host) {
+        return stripBase(`${u.protocol}//${u.host}`)
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return null
+}
+
+function isTrustedPlatformOriginHost(host: string): boolean {
+  const bare = host.split(':')[0]?.toLowerCase() || ''
+  if (!bare) return false
+  if (isLocalHostLike(host)) return true
+  for (const c of [process.env.APP_URL, process.env.NEXT_PUBLIC_APP_URL, process.env.NEXT_PUBLIC_BASE_URL]) {
+    const t = c?.trim()
+    if (!t) continue
+    try {
+      const h = new URL(t).hostname.toLowerCase()
+      if (bare === h || bare === `www.${h}` || `www.${bare}` === h) return true
+    } catch {
+      /* ignore */
+    }
+  }
+  return false
+}
+
 export function getOriginFromRequest(req: Request): string | null {
   const host =
-    req.headers.get('x-forwarded-host')?.split(',')[0]?.trim() || req.headers.get('host')?.split(',')[0]?.trim() || ''
+    sanitizeHostHeader(req.headers.get('x-forwarded-host')) ||
+    sanitizeHostHeader(req.headers.get('host'))
 
   if (host) {
-    let proto =
-      req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() ||
+    const protoRaw =
+      req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase() ||
       (req.headers.get('x-forwarded-ssl') === 'on' ? 'https' : '') ||
       ''
+    let proto = protoRaw === 'http' || protoRaw === 'https' ? protoRaw : ''
     if (!proto) {
       proto = isLocalHostLike(host) ? 'http' : 'https'
     }
@@ -36,7 +79,7 @@ export function getOriginFromRequest(req: Request): string | null {
 
   try {
     const u = new URL(req.url)
-    if (u.host && u.protocol) {
+    if (u.host && (u.protocol === 'http:' || u.protocol === 'https:')) {
       return stripBase(`${u.protocol}//${u.host}`)
     }
   } catch {
@@ -49,21 +92,29 @@ export function getPublicAppUrlForServer(req?: Request): string {
   const appUrl = process.env.APP_URL?.trim()
   if (appUrl) return stripBase(appUrl)
 
+  const configured = configuredPublicAppOrigin()
+  if (process.env.NODE_ENV === 'production' && configured) {
+    return configured
+  }
+
   if (req) {
     const fromReq = getOriginFromRequest(req)
     if (fromReq) return fromReq
   }
 
-  for (const c of [process.env.NEXT_PUBLIC_APP_URL, process.env.NEXT_PUBLIC_BASE_URL]) {
-    const t = c?.trim()
-    if (t) return stripBase(t)
-  }
-
+  if (configured) return configured
   return 'http://localhost:3000'
 }
 
-/** OAuth callback / redirect sau login — ưu tiên Host request (localhost dev), không ép APP_URL production. */
+/** OAuth callback / redirect sau login — dev dùng Host request; production chặn Host giả không thuộc platform. */
 export function getAuthFlowOrigin(req: Request): string {
+  const host = requestHost(req)
+  if (process.env.NODE_ENV === 'production') {
+    const configured = configuredPublicAppOrigin()
+    if (configured && (!host || !isTrustedPlatformOriginHost(host))) {
+      return configured
+    }
+  }
   const fromReq = getOriginFromRequest(req)
   if (fromReq) return fromReq
   return getPublicAppUrlForServer(req)
@@ -71,9 +122,8 @@ export function getAuthFlowOrigin(req: Request): string {
 
 function requestHost(req: Request): string {
   return (
-    req.headers.get('x-forwarded-host')?.split(',')[0]?.trim() ||
-    req.headers.get('host')?.split(',')[0]?.trim() ||
-    ''
+    sanitizeHostHeader(req.headers.get('x-forwarded-host')) ||
+    sanitizeHostHeader(req.headers.get('host'))
   )
 }
 

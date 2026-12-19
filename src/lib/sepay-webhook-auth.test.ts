@@ -260,11 +260,23 @@ describe('sepay-webhook-auth', () => {
     assert.equal(sepaySecretLast4(''), '')
   })
 
-  it('reads X-Forwarded-For when peer is loopback', () => {
+  it('reads rightmost non-private IP from X-Forwarded-For when peer is loopback', () => {
     const ips = collectSePayWebhookIpCandidates({
       headers: headers({ 'x-forwarded-for': '171.244.35.2, 10.0.0.1' }),
       remoteIp: '127.0.0.1',
     })
-    assert.deepEqual(ips, ['171.244.35.2', '10.0.0.1'])
+    assert.deepEqual(ips, ['171.244.35.2'])
+  })
+
+  it('ignores client-spoofed leftmost SePay IP in X-Forwarded-For', () => {
+    process.env.SEPAY_WEBHOOK_TRUST_NO_AUTH_IP = 'true'
+    delete process.env.SEPAY_WEBHOOK_API_KEY
+    const result = verifySePayWebhookAuth({
+      headers: headers({ 'x-forwarded-for': '172.236.138.20, 8.8.8.8' }),
+      searchParams: qs(),
+      rawBody: '{"transferAmount":30000}',
+      remoteIp: '127.0.0.1',
+    })
+    assert.equal(result.ok, false)
   })
 })

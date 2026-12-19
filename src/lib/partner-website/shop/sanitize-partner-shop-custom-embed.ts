@@ -30,74 +30,94 @@ function allowedSrc(url: string, hosts: string[]): boolean {
 }
 
 function stripEventHandlers(attrs: string): string {
-  return attrs.replace(/\s+on[a-z]+\s*=\s*(["']).*?\1/gi, '').replace(/\s+on[a-z]+\s*=\s*[^\s>]+/gi, '')
+  return attrs
+    .replace(/(?:[\s/]+)on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)/gi, '')
+    .replace(/(?:[\s/]+)srcdoc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)/gi, '')
+}
+
+function extractAttrValue(attrs: string, name: string): string {
+  const re = new RegExp(`(?:^|[\\s/])${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>\\x60]+))`, 'i')
+  const m = re.exec(attrs)
+  return (m?.[1] ?? m?.[2] ?? m?.[3] ?? '').trim()
 }
 
 function sanitizeOpenTag(tag: string, rawAttrs: string): string | null {
   const name = tag.toLowerCase()
   if (!ALLOWED_TAGS.has(name)) return null
   let attrs = stripEventHandlers(rawAttrs)
-  attrs = attrs.replace(/\s+(href|src|action)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '')
+  attrs = attrs.replace(/(?:[\s/]+)(href|src|action)\s*=\s*(?:"\s*(?:javascript|vbscript|data):[^"]*"|'\s*(?:javascript|vbscript|data):[^']*'|\s*(?:javascript|vbscript|data):[^\s>]+)/gi, '')
   if (name === 'script') {
-    const src = attrs.match(/\bsrc\s*=\s*(["'])(.*?)\1/i)?.[2]?.trim() || ''
-    if (src && !allowedSrc(src, SCRIPT_SRC_HOSTS)) return null
+    // Only external scripts from allowlisted tracking hosts are permitted; inline JS is rejected.
+    const src = extractAttrValue(attrs, 'src')
+    if (!src || !allowedSrc(src, SCRIPT_SRC_HOSTS)) return null
   }
   if (name === 'iframe') {
-    const src = attrs.match(/\bsrc\s*=\s*(["'])(.*?)\1/i)?.[2]?.trim() || ''
-    if (src && !allowedSrc(src, IFRAME_SRC_HOSTS)) return null
-    if (!/\bsandbox\s*=/.test(attrs)) attrs += ' sandbox="allow-scripts allow-same-origin"'
+    const src = extractAttrValue(attrs, 'src')
+    if (!src || !allowedSrc(src, IFRAME_SRC_HOSTS)) return null
+    attrs = attrs.replace(/(?:[\s/]+)sandbox\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)/gi, '')
+    attrs += ' sandbox="allow-scripts allow-popups"'
   }
   if (name === 'link') {
-    const href = attrs.match(/\bhref\s*=\s*(["'])(.*?)\1/i)?.[2]?.trim() || ''
-    if (href && (href.startsWith('javascript:') || href.startsWith('data:'))) return null
+    const href = extractAttrValue(attrs, 'href')
+    if (href && /^(?:javascript|data|vbscript):/i.test(href)) return null
   }
   return `<${name}${attrs}>`
 }
 
 /**
  * Merchant custom HTML (head / body_open / body_close). Multi-tenant: whitelist tags,
- * block javascript: and inline handlers. Empty / unsafe → ''.
+ * block inline JS, javascript: URIs, srcdoc, and inline event handlers. Empty / unsafe → ''.
  */
 export function sanitizePartnerShopCustomEmbedHtml(raw: string | null | undefined): string {
   const src = String(raw ?? '').trim()
   if (!src) return ''
   if (src.length > 20_000) return ''
   const parts: string[] = []
-  const re = /<\/?([a-z][a-z0-9:-]*)\b([^>]*)>/gi
+  const re = /<\/?([a-z][a-z0-9:-]*)(?:(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*))?>/gi
   let last = 0
   let m: RegExpExecArray | null
   const openStack: string[] = []
+  let skipUntilClose: string | null = null
   while ((m = re.exec(src))) {
     const text = src.slice(last, m.index)
-    if (openStack.length) parts.push(text)
+    if (!skipUntilClose && openStack.length && openStack[openStack.length - 1] !== 'script') {
+      parts.push(text)
+    }
     last = m.index + m[0].length
     const tag = m[1].toLowerCase()
     const isClose = m[0].startsWith('</')
     if (isClose) {
+      if (skipUntilClose) {
+        if (tag === skipUntilClose) skipUntilClose = null
+        continue
+      }
       if (!ALLOWED_TAGS.has(tag)) continue
-      parts.push(`</${tag}>`)
       const idx = openStack.lastIndexOf(tag)
-      if (idx >= 0) openStack.splice(idx, 1)
+      if (idx >= 0) {
+        parts.push(`</${tag}>`)
+        openStack.splice(idx, 1)
+      }
       continue
     }
+    if (skipUntilClose) continue
     const selfClose = /\/\s*>$/.test(m[0])
     const open = sanitizeOpenTag(tag, m[2] || '')
     if (!open) {
-      if (!selfClose && ALLOWED_TAGS.has(tag)) {
-        /* skip body until close */
+      if (!selfClose && (tag === 'script' || tag === 'style' || tag === 'iframe')) {
+        skipUntilClose = tag
       }
       continue
     }
     parts.push(selfClose && !open.endsWith('/>') ? open.replace(/>$/, '/>') : open)
     if (!selfClose && tag !== 'meta' && tag !== 'link') openStack.push(tag)
   }
-  if (openStack.includes('script') || openStack.includes('style') || openStack.includes('noscript')) {
+  if (!skipUntilClose && (openStack.includes('style') || openStack.includes('noscript'))) {
     const rest = src.slice(last)
     parts.push(rest)
-    while (openStack.length) {
-      const t = openStack.pop()
-      if (t) parts.push(`</${t}>`)
-    }
+  }
+  while (openStack.length) {
+    const t = openStack.pop()
+    if (t) parts.push(`</${t}>`)
   }
   return parts.join('').trim()
 }

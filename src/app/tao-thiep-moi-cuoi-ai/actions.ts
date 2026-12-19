@@ -239,12 +239,15 @@ export async function deleteWeddingLibraryTrack(audioUrl: string) {
 
 async function uploadWeddingAlbumImages(userId: string, cardId: string, files: FormDataEntryValue[]) {
   const urls: string[] = []
+  const allowedMimes = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'])
   for (const [index, file] of files.entries()) {
     if (!(file instanceof File) || file.size <= 0) continue
-    if (!file.type.startsWith('image/')) throw new Error('Ảnh album phải là file ảnh hợp lệ.')
-    const ext = file.type.includes('jpeg') || file.type.includes('jpg') ? 'jpg' : 'png'
+    if (file.size > 15 * 1024 * 1024) throw new Error('Ảnh album tối đa 15MB.')
+    const mime = String(file.type || '').split(';')[0]?.trim().toLowerCase() || ''
+    if (!allowedMimes.has(mime)) throw new Error('Ảnh album phải là file ảnh JPG, PNG, WebP hoặc GIF.')
+    const ext = mime.includes('jpeg') || mime.includes('jpg') ? 'jpg' : mime.includes('webp') ? 'webp' : 'png'
     const path = `uploads/${userId}/wedding_${cardId}_album_${Date.now()}_${index}.${ext}`
-    const { publicUrl } = await uploadTryOnImagePublic(path, file, { contentType: file.type || 'image/png', upsert: true })
+    const { publicUrl } = await uploadTryOnImagePublic(path, file, { contentType: mime, upsert: true })
     urls.push(publicUrl)
   }
   return urls
@@ -252,20 +255,30 @@ async function uploadWeddingAlbumImages(userId: string, cardId: string, files: F
 
 async function getReferenceImagePart(referenceUrl: string | null) {
   if (!referenceUrl) return null
-  const res = await fetch(referenceUrl)
-  if (!res.ok) return null
-  const contentType = res.headers.get('content-type') || 'image/png'
-  const buffer = Buffer.from(await res.arrayBuffer())
-  return { inlineData: { data: buffer.toString('base64'), mimeType: contentType } }
+  try {
+    const { readSafeOutboundBuffer, safeOutboundFetch } = await import('@/lib/security/safe-outbound-url')
+    const res = await safeOutboundFetch(referenceUrl, { signal: AbortSignal.timeout(15_000), timeoutMs: 15_000 })
+    if (!res.ok) return null
+    const contentType = (res.headers.get('content-type') || 'image/png').split(';')[0]?.trim().toLowerCase() || 'image/png'
+    if (!contentType.startsWith('image/') || contentType === 'image/svg+xml') return null
+    const buffer = await readSafeOutboundBuffer(res, 15 * 1024 * 1024)
+    return { inlineData: { data: buffer.toString('base64'), mimeType: contentType } }
+  } catch {
+    return null
+  }
 }
 
 async function getReferenceImagePartFromFile(file: FormDataEntryValue | null) {
   if (!(file instanceof File) || file.size <= 0) return null
-  if (!file.type.startsWith('image/')) {
+  if (file.size > 15 * 1024 * 1024) {
+    throw new Error('Ảnh tham khảo tối đa 15MB.')
+  }
+  const mime = String(file.type || '').split(';')[0]?.trim().toLowerCase() || ''
+  if (!mime.startsWith('image/') || mime === 'image/svg+xml') {
     throw new Error('Ảnh tham khảo tùy chỉnh phải là file ảnh hợp lệ.')
   }
   const buffer = Buffer.from(await file.arrayBuffer())
-  return { inlineData: { data: buffer.toString('base64'), mimeType: file.type || 'image/png' } }
+  return { inlineData: { data: buffer.toString('base64'), mimeType: mime } }
 }
 
 async function weddingCardWorkspace(ownerUserId: string, card: WeddingCard, email?: string | null) {

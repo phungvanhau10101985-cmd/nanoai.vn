@@ -568,6 +568,11 @@
       pendingPartnerCustomerToken = ''
     }
 
+    var chatOrigin = ''
+    try {
+      chatOrigin = new URL(chatUrl, window.location.href).origin
+    } catch (_) {}
+
     /** iframe → cả tab shop: mở SP thay trang host (trước đây không có listener → chỉ iframe tự assign → lồng UI). */
     window.addEventListener(
       'message',
@@ -576,6 +581,7 @@
           var d = e.data
           if (!d || d.source !== MSG_SOURCE || d.type !== 'NAVIGATE_TOP') return
           if (!iframe || !iframe.contentWindow || e.source !== iframe.contentWindow) return
+          if (chatOrigin && e.origin !== chatOrigin) return
           var nextUrl = String(d.url || '').trim()
           if (!isAllowedHttpUrl(nextUrl)) return
           try {
@@ -599,6 +605,7 @@
           var d = e.data
           if (!d || d.source !== MSG_SOURCE) return
           if (!iframe || !iframe.contentWindow || e.source !== iframe.contentWindow) return
+          if (chatOrigin && e.origin !== chatOrigin) return
           if (d.type === 'GUEST_IDENTITY') {
             writeStoredGuestIdentity(d)
             if (iframe && iframe.src) writeReturnChatHref(iframe.src)

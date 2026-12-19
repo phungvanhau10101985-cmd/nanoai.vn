@@ -520,9 +520,30 @@ export function serializeVisualEditorHtml(doc: Document, variant?: VisualDeviceV
   )
 }
 
-/** Postgres jsonb/text reject NUL; strip before persist. */
+/**
+ * Sanitize untrusted partner visual HTML before persisting to Postgres:
+ * - strip NUL bytes
+ * - strip executable `<script>` blocks (keep JSON-LD & platform `/pw-shop-runtime/` scripts)
+ * - strip inline `on*=` event handlers, `srcdoc`, `<object>`, `<embed>`, and `javascript:`/`vbscript:` URIs.
+ */
 export function sanitizeVisualHtmlForStore(html: string): string {
-  return String(html || '').replace(/\u0000/g, '')
+  const withoutNull = String(html || '').replace(/\u0000/g, '')
+  if (!withoutNull.includes('<')) return withoutNull
+  return withoutNull
+    .replace(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi, (full, rawAttrs: string) => {
+      if (/\btype\s*=\s*["']application\/ld\+json["']/i.test(rawAttrs)) return full
+      if (/\bsrc\s*=\s*["']\/pw-shop-runtime\/[^"']+["']/i.test(rawAttrs)) return full
+      if (/\b(?:id|data-pw-[a-z0-9-]+)\s*=\s*["']?pw-/i.test(rawAttrs)) return full
+      return ''
+    })
+    .replace(/<(?:object|embed|applet)\b[^>]*>[\s\S]*?<\/(?:object|embed|applet)>/gi, '')
+    .replace(/<(?:object|embed|applet)\b[^>]*\/?>/gi, '')
+    .replace(/(?:[\s/]+)on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)/gi, '')
+    .replace(/(?:[\s/]+)srcdoc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)/gi, '')
+    .replace(
+      /(?:[\s/]+)(href|src|action|formaction)\s*=\s*(?:"\s*(?:javascript|vbscript):[^"]*"|'\s*(?:javascript|vbscript):[^']*'|\s*(?:javascript|vbscript):[^\s>]+)/gi,
+      ''
+    )
 }
 
 /** Freeze the live React preview into static HTML so Sửa nhanh tools (drag, add, hide…) work. */

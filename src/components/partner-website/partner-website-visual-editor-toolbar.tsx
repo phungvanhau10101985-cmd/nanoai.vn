@@ -2512,6 +2512,11 @@ export function PartnerWebsiteVisualEditorToolbar({
         dir?: string
       }
       if (data?.source !== NANOAI_VE_MESSAGE) return
+      const isTrustedOrigin =
+        ev.origin === window.location.origin ||
+        (ev.origin === 'null' &&
+          Array.from(document.querySelectorAll('iframe')).some((frame) => frame.contentWindow === ev.source))
+      if (!isTrustedOrigin) return
 
       if (data.type === 'scene') {
         const focus = Number(data.focus)

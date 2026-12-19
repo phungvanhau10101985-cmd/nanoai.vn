@@ -282,17 +282,25 @@ async function fetchShippingLookupHttp(
       'X-Api-Key': apiKey,
     }
     if (init.method === 'POST') headers['Content-Type'] = 'application/json'
-    const resp = await fetch(endpoint.toString(), {
+    const { readSafeOutboundBuffer, safeOutboundFetch } = await import('@/lib/security/safe-outbound-url')
+    const resp = await safeOutboundFetch(endpoint.toString(), {
       method: init.method,
       headers,
       body: init.body,
       signal: ac.signal,
-      redirect: 'error',
+      requireHttps: true,
+      maxRedirects: 0,
+      timeoutMs: LOOKUP_TIMEOUT_MS,
     })
+    if (resp.status >= 300 && resp.status < 400) {
+      await resp.body?.cancel().catch(() => undefined)
+      return { ok: false, httpStatus: resp.status, detail: 'Redirect is not allowed.' }
+    }
     const httpStatus = resp.status
     let body: unknown = null
     try {
-      body = await resp.json()
+      const buf = await readSafeOutboundBuffer(resp, 2 * 1024 * 1024)
+      body = JSON.parse(buf.toString('utf8')) as unknown
     } catch {
       body = null
     }

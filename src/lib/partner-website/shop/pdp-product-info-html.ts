@@ -5,6 +5,7 @@
 
 import type { WebLocale } from '@/lib/i18n/config'
 import type { PartnerSiteShopCopy } from '@/lib/partner-website/shop/partner-site-shop-copy'
+import { sanitizePdpDescriptionHtml } from '@/lib/security/safe-html'
 
 const SECTION_LABELS: Record<string, string> = {
   thong_tin_san_pham: '1. Thông tin sản phẩm',
@@ -435,7 +436,7 @@ export function pdpProductInfoHtml(
   return `<div data-pw-pdp-slot="specs"><p class="pw-shop-muted" style="font-size:12px;margin:0">${esc(t.pdpSpecsEmpty)}</p></div>`
 }
 
-/** Mô tả PDP: HTML catalog (pro_content) hoặc text + xuống dòng. */
+/** Mô tả PDP: HTML catalog (pro_content) hoặc text + xuống dòng (lọc allowlist chống XSS). */
 export function pdpDescriptionBodyHtml(raw: string): string {
   const t = String(raw || '').trim()
   if (!t || isPdpProductInfoJsonBlob(t)) return ''
@@ -445,16 +446,5 @@ export function pdpDescriptionBodyHtml(raw: string): string {
       .map((para) => `<p style="margin:0 0 12px">${esc(para).replace(/\n/g, '<br/>')}</p>`)
       .join('')
   }
-  return t
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
-    .replace(/<iframe[\s\S]*?<\/iframe>/gi, '')
-    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/\b(?:href|src)\s*=\s*(["'])\s*javascript:[^"']*\1/gi, '')
-    .replace(/<img\b([^>]*)\/?>/gi, (_full, attrs: string) => {
-      let next = attrs
-      if (!/\bloading=/.test(next)) next += ' loading="lazy"'
-      if (!/\bdecoding=/.test(next)) next += ' decoding="async"'
-      return `<img${next}>`
-    })
+  return sanitizePdpDescriptionHtml(t)
 }

@@ -81,39 +81,76 @@ function getEmbedSrc(type: EmbedType, urlOrId: string): string | null {
   }
 
   if (type === 'phet') {
-    if (raw.startsWith('http') && raw.includes('phet')) return raw.includes('?embed') ? raw : raw + (raw.includes('?') ? '&embed' : '?embed')
-    return raw.startsWith('http') ? raw : null
+    try {
+      const u = new URL(raw)
+      if ((u.protocol === 'https:' || u.protocol === 'http:') && /(^|\.)phet\.colorado\.edu$/i.test(u.hostname)) {
+        const safe = u.toString()
+        return safe.includes('?embed') || safe.includes('&embed') ? safe : safe + (safe.includes('?') ? '&embed' : '?embed')
+      }
+    } catch {
+      /* reject */
+    }
+    return null
   }
 
   if (type === 'maps') {
-    if (!raw.startsWith('http')) return null
-    if (/output=embed|\/maps\/embed/i.test(raw)) return raw
-    const at = raw.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/)
-    if (at) return `https://maps.google.com/maps?q=${at[1]},${at[2]}&z=16&output=embed`
-    const place = raw.match(/\/maps\/place\/([^/@?]+)/i)?.[1]
-    let query = raw
-    if (place) {
-      try {
-        query = decodeURIComponent(place).replace(/\+/g, ' ')
-      } catch {
-        query = place.replace(/\+/g, ' ')
+    if (!/^https?:\/\//i.test(raw)) return null
+    try {
+      const u = new URL(raw)
+      const isGoogleMaps = /(^|\.)google\.[a-z.]+$/i.test(u.hostname) || /(^|\.)maps\.google\.[a-z.]+$/i.test(u.hostname) || u.hostname.toLowerCase() === 'goo.gl'
+      const isOsm = /(^|\.)openstreetmap\.org$/i.test(u.hostname)
+      if (isGoogleMaps && /output=embed|\/maps\/embed/i.test(raw)) return u.toString()
+      if (isOsm && u.pathname.includes('/export/embed')) return u.toString()
+      const at = raw.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/)
+      if (at) return `https://maps.google.com/maps?q=${at[1]},${at[2]}&z=16&output=embed`
+      const place = raw.match(/\/maps\/place\/([^/@?]+)/i)?.[1]
+      if (place) {
+        let query = place.replace(/\+/g, ' ')
+        try {
+          query = decodeURIComponent(place).replace(/\+/g, ' ')
+        } catch {
+          /* ignore */
+        }
+        return `https://maps.google.com/maps?q=${encodeURIComponent(query)}&output=embed`
       }
+      if (isGoogleMaps) {
+        return `https://maps.google.com/maps?q=${encodeURIComponent(raw)}&output=embed`
+      }
+    } catch {
+      /* reject */
     }
-    if (/google\.[^/]+\/maps|goo\.gl\/maps|maps\.google\./i.test(raw) || place) {
-      return `https://maps.google.com/maps?q=${encodeURIComponent(query)}&output=embed`
-    }
-    return raw
+    return null
   }
 
   if (type === 'image' || type === 'audio') {
-    return raw.startsWith('http') || raw.startsWith('data:') ? raw : null
+    if (/^https?:\/\//i.test(raw)) return raw
+    if (type === 'image' && /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(raw)) return raw
+    if (type === 'audio' && /^data:audio\/(wav|mpeg|mp3|ogg|webm|mp4);base64,/i.test(raw)) return raw
+    return null
   }
 
   if (type === 'code') {
-    const penMatch = raw.match(/codepen\.io\/([^/]+)\/pen\/([a-zA-Z0-9]+)/)
+    const penMatch = raw.match(/codepen\.io\/([a-zA-Z0-9_-]+)\/pen\/([a-zA-Z0-9_-]+)/)
     if (penMatch) return `https://codepen.io/${penMatch[1]}/embed/${penMatch[2]}`
-    if (raw.includes('codepen.io') && raw.includes('/pen/')) return raw.includes('embed') ? raw : raw.replace('/pen/', '/embed/')
-    return raw.startsWith('http') ? raw : null
+    try {
+      const u = new URL(raw)
+      const h = u.hostname.toLowerCase()
+      if (
+        u.protocol === 'https:' &&
+        (h === 'codepen.io' ||
+          h.endsWith('.codepen.io') ||
+          h === 'codesandbox.io' ||
+          h.endsWith('.codesandbox.io') ||
+          h === 'stackblitz.com' ||
+          h === 'jsfiddle.net')
+      ) {
+        const s = u.toString()
+        return h.includes('codepen.io') && s.includes('/pen/') ? s.replace('/pen/', '/embed/') : s
+      }
+    } catch {
+      /* reject */
+    }
+    return null
   }
 
   if (type === 'plot') {
@@ -841,19 +878,30 @@ function QuizEmbed({
 }
 
 function LatexEmbed({ formula }: { formula: string }) {
-  const [html, setHtml] = useState<string>('')
+  const [html, setHtml] = useState<string | null>(null)
   useEffect(() => {
+    let active = true
     import('katex').then((katex) => {
+      if (!active) return
       try {
-        setHtml(katex.default.renderToString(formula, { throwOnError: false, displayMode: true }))
+        setHtml(katex.default.renderToString(formula, { throwOnError: false, displayMode: true, trust: false, strict: 'ignore' }))
       } catch {
-        setHtml(formula)
+        setHtml(null)
       }
-    }).catch(() => setHtml(formula))
+    }).catch(() => {
+      if (active) setHtml(null)
+    })
+    return () => {
+      active = false
+    }
   }, [formula])
   return (
     <div className={WRAPPER_CLASS + ' p-4 flex justify-center overflow-x-auto'}>
-      <div dangerouslySetInnerHTML={{ __html: html || formula }} className="katex-display" />
+      {html ? (
+        <div dangerouslySetInnerHTML={{ __html: html }} className="katex-display" />
+      ) : (
+        <div className="katex-display font-mono text-sm">{formula}</div>
+      )}
     </div>
   )
 }
@@ -1045,29 +1093,196 @@ function normalizeExpr(input: string): string {
   return out
 }
 
+const PLOT_MATH_FUNCS: Record<string, (v: number) => number> = {
+  abs: Math.abs,
+  sqrt: Math.sqrt,
+  sin: Math.sin,
+  cos: Math.cos,
+  tan: Math.tan,
+  asin: Math.asin,
+  acos: Math.acos,
+  atan: Math.atan,
+  exp: Math.exp,
+  ln: Math.log,
+  log: Math.log10,
+  log10: Math.log10,
+  log2: Math.log2,
+  floor: Math.floor,
+  ceil: Math.ceil,
+  round: Math.round,
+}
+
+type MathToken =
+  | { kind: 'num'; value: number }
+  | { kind: 'id'; value: string }
+  | { kind: 'op'; value: '+' | '-' | '*' | '/' | '^' }
+  | { kind: 'lparen' }
+  | { kind: 'rparen' }
+
+function tokenizeMathExpr(src: string): MathToken[] | null {
+  const tokens: MathToken[] = []
+  let i = 0
+  while (i < src.length) {
+    const ch = src[i]
+    if (/\s/.test(ch)) {
+      i += 1
+      continue
+    }
+    if ((ch >= '0' && ch <= '9') || (ch === '.' && src[i + 1] >= '0' && src[i + 1] <= '9')) {
+      let end = i
+      let hasDot = false
+      while (end < src.length) {
+        const c = src[end]
+        if (c >= '0' && c <= '9') {
+          end += 1
+        } else if (c === '.' && !hasDot) {
+          hasDot = true
+          end += 1
+        } else {
+          break
+        }
+      }
+      const num = Number(src.slice(i, end))
+      if (!Number.isFinite(num)) return null
+      tokens.push({ kind: 'num', value: num })
+      i = end
+      continue
+    }
+    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) {
+      let end = i
+      while (end < src.length && /[a-zA-Z0-9]/.test(src[end])) end += 1
+      tokens.push({ kind: 'id', value: src.slice(i, end).toLowerCase() })
+      i = end
+      continue
+    }
+    if (ch === '*' && src[i + 1] === '*') {
+      tokens.push({ kind: 'op', value: '^' })
+      i += 2
+      continue
+    }
+    if (ch === '+' || ch === '-' || ch === '*' || ch === '/' || ch === '^') {
+      tokens.push({ kind: 'op', value: ch })
+      i += 1
+      continue
+    }
+    if (ch === '(') {
+      tokens.push({ kind: 'lparen' })
+      i += 1
+      continue
+    }
+    if (ch === ')') {
+      tokens.push({ kind: 'rparen' })
+      i += 1
+      continue
+    }
+    return null
+  }
+  return tokens
+}
+
+/** Safe recursive-descent math evaluator (no `eval` / `new Function`). */
 function evalFn(expr: string, x: number): number {
-  const safe = expr
-    .replace(/(\d)([xX])/g, '$1*$2')
+  const normalized = String(expr || '')
+    .slice(0, 300)
+    .replace(/(\d)([a-zA-Z(])/g, '$1*$2')
     .replace(/([xX])(\d)/g, '$1*$2')
     .replace(/([xX])\(/g, '$1*(')
-    .replace(/\)([xX])/g, ')*$1')
-    .replace(/\)\(/g, ')*(')
-    .replace(/\^/g, '**')
-    .replace(/\bpi\b/gi, 'Math.PI')
-    .replace(/\babs\s*\(/gi, 'Math.abs(')
-    .replace(/\bsqrt\s*\(/gi, 'Math.sqrt(')
-    .replace(/\bsin\s*\(/gi, 'Math.sin(')
-    .replace(/\bcos\s*\(/gi, 'Math.cos(')
-    .replace(/\btan\s*\(/gi, 'Math.tan(')
-    .replace(/\bexp\s*\(/gi, 'Math.exp(')
-    .replace(/\bln\s*\(/gi, 'Math.log(')
-    .replace(/\blog\s*\(/gi, 'Math.log10(')
-  if (!/^[0-9xX+\-*/().,\s*MathabsinqrtcoetplogPI]*$/.test(safe.replace(/\*\*/g, '*'))) return NaN
-  try {
-    const fn = new Function('x', `return (${safe});`) as (x: number) => number
-    const y = fn(x)
-    return Number.isFinite(y) ? y : NaN
-  } catch {
+    .replace(/\)([a-zA-Z0-9(])/g, ')*$1')
+  const tokens = tokenizeMathExpr(normalized)
+  if (!tokens || tokens.length === 0 || tokens.length > 200) return NaN
+  let pos = 0
+
+  function parseAddSub(): number {
+    let left = parseMulDiv()
+    while (pos < tokens!.length) {
+      const t = tokens![pos]
+      if (t.kind === 'op' && (t.value === '+' || t.value === '-')) {
+        pos += 1
+        const right = parseMulDiv()
+        left = t.value === '+' ? left + right : left - right
+      } else {
+        break
+      }
+    }
+    return left
+  }
+
+  function parseMulDiv(): number {
+    let left = parsePower()
+    while (pos < tokens!.length) {
+      const t = tokens![pos]
+      if (t.kind === 'op' && (t.value === '*' || t.value === '/')) {
+        pos += 1
+        const right = parsePower()
+        left = t.value === '*' ? left * right : left / right
+      } else {
+        break
+      }
+    }
+    return left
+  }
+
+  function parsePower(): number {
+    const base = parseUnary()
+    if (pos < tokens!.length) {
+      const t = tokens![pos]
+      if (t.kind === 'op' && t.value === '^') {
+        pos += 1
+        const exponent = parsePower()
+        return Math.pow(base, exponent)
+      }
+    }
+    return base
+  }
+
+  function parseUnary(): number {
+    if (pos < tokens!.length) {
+      const t = tokens![pos]
+      if (t.kind === 'op' && t.value === '+') {
+        pos += 1
+        return parseUnary()
+      }
+      if (t.kind === 'op' && t.value === '-') {
+        pos += 1
+        return -parseUnary()
+      }
+    }
+    return parsePrimary()
+  }
+
+  function parsePrimary(): number {
+    const t = tokens![pos]
+    if (!t) return NaN
+    if (t.kind === 'num') {
+      pos += 1
+      return t.value
+    }
+    if (t.kind === 'lparen') {
+      pos += 1
+      const val = parseAddSub()
+      if (tokens![pos]?.kind !== 'rparen') return NaN
+      pos += 1
+      return val
+    }
+    if (t.kind === 'id') {
+      pos += 1
+      if (t.value === 'x') return x
+      if (t.value === 'pi') return Math.PI
+      if (t.value === 'e') return Math.E
+      const fn = PLOT_MATH_FUNCS[t.value]
+      if (fn && tokens![pos]?.kind === 'lparen') {
+        pos += 1
+        const arg = parseAddSub()
+        if (tokens![pos]?.kind !== 'rparen') return NaN
+        pos += 1
+        return fn(arg)
+      }
+      return NaN
+    }
     return NaN
   }
+
+  const y = parseAddSub()
+  if (pos !== tokens.length) return NaN
+  return Number.isFinite(y) ? y : NaN
 }

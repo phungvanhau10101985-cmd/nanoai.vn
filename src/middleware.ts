@@ -111,6 +111,7 @@ function applyVisualDeviceHeader(headers: Headers, request: NextRequest) {
 function applyPartnerSiteSlugHeader(headers: Headers, pathname: string, siteSlug?: string) {
   const slug = (siteSlug || partnerSiteSlugFromPathname(pathname)).trim()
   if (slug) headers.set(PARTNER_SITE_SLUG_HEADER, slug)
+  else headers.delete(PARTNER_SITE_SLUG_HEADER)
 }
 
 function partnerCustomDomainRewrite(
@@ -319,7 +320,11 @@ export async function middleware(request: NextRequest) {
         }
       )
     }
-    return NextResponse.next()
+    // Strip client-spoofed internal custom-domain headers on /api/* requests.
+    const apiHeaders = new Headers(request.headers)
+    apiHeaders.delete(PARTNER_CUSTOM_DOMAIN_HEADER)
+    apiHeaders.delete(PARTNER_SITE_SLUG_HEADER)
+    return NextResponse.next({ request: { headers: apiHeaders } })
   }
 
   const nextAction = request.headers.get('next-action')
@@ -398,6 +403,8 @@ export async function middleware(request: NextRequest) {
 
   const pathForLogin = request.nextUrl.pathname + (request.nextUrl.search || '')
   const forwarded = new Headers(request.headers)
+  // Always strip client-supplied custom-domain header on non-custom-domain requests.
+  forwarded.delete(PARTNER_CUSTOM_DOMAIN_HEADER)
   applyVisualDeviceHeader(forwarded, request)
   forwarded.set(APP_LOGIN_NEXT_HEADER, pathForLogin)
   forwarded.set(APP_LOGIN_NEXT_HEADER_LEGACY, pathForLogin)

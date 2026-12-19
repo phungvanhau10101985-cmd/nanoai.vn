@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { GoogleGenerativeAI } from '@google/generative-ai'
 import { GEMINI_25_PRO } from '@/lib/gemini-config'
-import { getUserForCreditAction, getUserOrBypass } from '@/lib/auth'
+import { getUserForCreditAction } from '@/lib/auth'
 import { CurriculumApiFeature, trackCurriculumGeminiResult } from '@/lib/curriculum-api-usage'
 import { trackApiUsage } from '@/lib/track-ai-usage'
 import { isPgConfigured } from '@/lib/db/pool'
@@ -220,6 +220,16 @@ function composeCurriculumMarkdownFromLessons(lessons: LessonOutlineItem[]): str
 /** Tạo giáo trình từ ảnh trang sách: GPT-5.1 đọc ảnh và viết bài. Với môn Toán, Gemini viết lại bài code báo sai hoặc chưa kiểm được. Gemini cũng chạy khi GPT lỗi. */
 export async function POST(req: NextRequest) {
   try {
+    const auth = await getUserForCreditAction('Vui lòng đăng nhập để tạo giáo trình từ ảnh.')
+    if ('error' in auth) {
+      return NextResponse.json(
+        { error: auth.error, code: 'UNAUTHORIZED' },
+        { status: 401 }
+      )
+    }
+    const trackUserId = auth.user.id
+    const billingUserId = auth.user.id
+
     const formData = await req.formData()
     const images = formData.getAll('images') as File[]
     let files = images.filter((f) => f && typeof f === 'object' && f.size > 0)
@@ -271,23 +281,6 @@ export async function POST(req: NextRequest) {
           bookIsbn,
         })
     const isRegenerateBody = Boolean(overwriteCurriculumId)
-    let trackUserId: string | null = null
-    let billingUserId: string | null = null
-    if (chargeDisabled) {
-      const visionUser = await getUserOrBypass()
-      trackUserId = visionUser?.id ?? null
-      billingUserId = visionUser?.id ?? null
-    } else {
-      const auth = await getUserForCreditAction('Vui lòng đăng nhập để tạo giáo trình từ ảnh.')
-      if ('error' in auth) {
-        return NextResponse.json(
-          { error: auth.error, code: 'UNAUTHORIZED' },
-          { status: 401 }
-        )
-      }
-      trackUserId = auth.user.id
-      billingUserId = auth.user.id
-    }
 
     if (!chargeDisabled) {
       if (!isPgConfigured()) {

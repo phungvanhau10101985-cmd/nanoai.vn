@@ -386,7 +386,7 @@ async function assertPartnerOwner(userId: string, partnerId: string) {
   return { error: 'Forbidden.' }
 }
 
-export async function assertPartnerAnyStaffCapability(
+async function _assertPartnerAnyStaffCapability(
   userId: string,
   partnerId: string,
   caps: PartnerStaffPermKey[]
@@ -2100,12 +2100,19 @@ export async function normalizeMessagingWorkspaceLogo(input: {
       : logoMessagingIconPromptFromHint(hint)
     let result
     if (sourceUrl) {
-      const imgRes = await fetch(sourceUrl)
+      const { readSafeOutboundBuffer, safeOutboundFetch } = await import('@/lib/security/safe-outbound-url')
+      let imgRes: Response
+      try {
+        imgRes = await safeOutboundFetch(sourceUrl, { signal: AbortSignal.timeout(15_000), timeoutMs: 15_000 })
+      } catch {
+        await refundUserCredits(user.id, LOGO_NORMALIZE_COST, 'messaging-workspace-logo-normalize')
+        return { error: 'URL logo tham chieu khong hop le.' }
+      }
       if (!imgRes.ok) {
         await refundUserCredits(user.id, LOGO_NORMALIZE_COST, 'messaging-workspace-logo-normalize')
         return { error: 'Khong tai duoc logo tham chieu.' }
       }
-      const buf = Buffer.from(await imgRes.arrayBuffer())
+      const buf = await readSafeOutboundBuffer(imgRes, 10 * 1024 * 1024)
       const mime = imgRes.headers.get('content-type')?.trim() || 'image/png'
       result = await model.generateContent(
         [

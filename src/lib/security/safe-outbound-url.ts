@@ -41,8 +41,18 @@ block4('224.0.0.0', 4)
 block4('240.0.0.0', 4)
 block6('::', 128)
 block6('::1', 128)
+block6('::', 96)
+block6('::ffff:0:0:0', 96)
+block6('64:ff9b::', 96)
+block6('64:ff9b:1::', 48)
+block6('100::', 64)
+block6('2001::', 32)
+block6('2001:db8::', 32)
+block6('2002::', 16)
 block6('fc00::', 7)
 block6('fe80::', 10)
+block6('fec0::', 10)
+block6('ff00::', 8)
 
 const BLOCKED_HOST =
   /^(?:localhost|metadata(?:\.google)?\.internal|metadata\.goog)$/i
@@ -104,7 +114,14 @@ function hostNameBlocked(hostname: string): boolean {
   return false
 }
 
-export async function describeSafeOutboundUrl(raw: string): Promise<ResolvedOutbound> {
+export type DescribeOutboundOptions = {
+  requireHttps?: boolean
+}
+
+export async function describeSafeOutboundUrl(
+  raw: string,
+  options?: DescribeOutboundOptions
+): Promise<ResolvedOutbound> {
   let url: URL
   try {
     url = new URL(raw.trim())
@@ -112,8 +129,13 @@ export async function describeSafeOutboundUrl(raw: string): Promise<ResolvedOutb
     throw new OutboundUrlBlockedError()
   }
   if (url.username || url.password) throw new OutboundUrlBlockedError()
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new OutboundUrlBlockedError()
-  if (url.port && url.port !== '80' && url.port !== '443') throw new OutboundUrlBlockedError()
+  if (options?.requireHttps) {
+    if (url.protocol !== 'https:') throw new OutboundUrlBlockedError()
+    if (url.port && url.port !== '443') throw new OutboundUrlBlockedError()
+  } else {
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new OutboundUrlBlockedError()
+    if (url.port && url.port !== '80' && url.port !== '443') throw new OutboundUrlBlockedError()
+  }
   const hostname = url.hostname.replace(/^\[|\]$/g, '')
   if (hostNameBlocked(hostname)) throw new OutboundUrlBlockedError()
 
@@ -158,9 +180,34 @@ function headerPairs(init: RequestInit): Record<string, string> {
   return out
 }
 
-export function connectPinnedOutbound(target: ResolvedOutbound, init: RequestInit): Promise<Response> {
+const DEFAULT_SOCKET_TIMEOUT_MS = 15_000
+
+function normalizeOutboundBody(body: RequestInit['body']): Buffer | null {
+  if (body == null) return null
+  if (typeof body === 'string') return Buffer.from(body, 'utf8')
+  if (Buffer.isBuffer(body)) return body
+  if (body instanceof Uint8Array) return Buffer.from(body.buffer, body.byteOffset, body.byteLength)
+  if (body instanceof ArrayBuffer) return Buffer.from(body)
+  if (body instanceof URLSearchParams) return Buffer.from(body.toString(), 'utf8')
+  throw new Error('Unsupported outbound request body type')
+}
+
+export function connectPinnedOutbound(
+  target: ResolvedOutbound,
+  init: RequestInit & { timeoutMs?: number }
+): Promise<Response> {
   const url = new URL(target.href)
   const lib = url.protocol === 'https:' ? https : http
+  const method = (init.method || 'GET').toUpperCase()
+  const bodyBuf = normalizeOutboundBody(init.body)
+  const headersObj = headerPairs(init)
+  if (bodyBuf && !Object.keys(headersObj).some((k) => k.toLowerCase() === 'content-length')) {
+    headersObj['Content-Length'] = String(bodyBuf.byteLength)
+  }
+  const timeoutMs =
+    typeof init.timeoutMs === 'number' && Number.isFinite(init.timeoutMs) && init.timeoutMs > 0
+      ? Math.min(120_000, Math.max(1_000, init.timeoutMs))
+      : DEFAULT_SOCKET_TIMEOUT_MS
   return new Promise((resolve, reject) => {
     const req = lib.request(
       {
@@ -168,10 +215,11 @@ export function connectPinnedOutbound(target: ResolvedOutbound, init: RequestIni
         hostname: target.hostname,
         servername: target.hostname,
         port: url.port || undefined,
-        method: 'GET',
+        method,
         path: `${url.pathname}${url.search}`,
-        headers: headerPairs(init),
+        headers: headersObj,
         lookup: pinnedLookup(target.address, target.family),
+        timeout: timeoutMs,
       },
       (incoming) => {
         const headers = new Headers()
@@ -182,6 +230,12 @@ export function connectPinnedOutbound(target: ResolvedOutbound, init: RequestIni
           } else {
             headers.append(key, value)
           }
+        }
+        const statusCode = incoming.statusCode || 502
+        if (method === 'HEAD' || statusCode === 204 || statusCode === 304) {
+          incoming.resume()
+          resolve(new Response(null, { status: statusCode, headers }))
+          return
         }
         const stream = new ReadableStream<Uint8Array>({
           start(controller) {
@@ -196,21 +250,24 @@ export function connectPinnedOutbound(target: ResolvedOutbound, init: RequestIni
             incoming.destroy()
           },
         })
-        resolve(new Response(stream, { status: incoming.statusCode || 502, headers }))
+        resolve(new Response(stream, { status: statusCode, headers }))
       }
     )
     const fail = (err: unknown) => {
       req.destroy()
-      reject(err instanceof Error ? err : new Error('Không tải được ảnh'))
+      reject(err instanceof Error ? err : new Error('Không tải được tài nguyên'))
     }
     req.on('error', fail)
-    req.on('timeout', () => fail(new Error('Không tải được ảnh')))
+    req.on('timeout', () => fail(new Error('Hết thời gian kết nối')))
     if (init.signal) {
       if (init.signal.aborted) {
-        fail(init.signal.reason instanceof Error ? init.signal.reason : new Error('Không tải được ảnh'))
+        fail(init.signal.reason instanceof Error ? init.signal.reason : new Error('Kết nối đã bị hủy'))
         return
       }
-      init.signal.addEventListener('abort', () => fail(new Error('Không tải được ảnh')), { once: true })
+      init.signal.addEventListener('abort', () => fail(new Error('Kết nối đã bị hủy')), { once: true })
+    }
+    if (bodyBuf && bodyBuf.byteLength > 0) {
+      req.write(bodyBuf)
     }
     req.end()
   })
@@ -218,16 +275,82 @@ export function connectPinnedOutbound(target: ResolvedOutbound, init: RequestIni
 
 const MAX_REDIRECTS = 3
 
-export async function safeOutboundFetch(raw: string, init: RequestInit = {}, hops = 0): Promise<Response> {
-  if (hops > MAX_REDIRECTS) throw new OutboundUrlBlockedError()
-  const target = await describeSafeOutboundUrl(raw)
+export type SafeOutboundFetchOptions = RequestInit & {
+  maxRedirects?: number
+  requireHttps?: boolean
+  timeoutMs?: number
+}
+
+function stripSensitiveHeadersForCrossOrigin(init: SafeOutboundFetchOptions): SafeOutboundFetchOptions {
+  if (!init.headers) return init
+  const h = new Headers(init.headers)
+  h.delete('authorization')
+  h.delete('cookie')
+  return { ...init, headers: h }
+}
+
+export async function safeOutboundFetch(
+  raw: string,
+  init: SafeOutboundFetchOptions = {},
+  hops = 0
+): Promise<Response> {
+  const maxRedirects =
+    typeof init.maxRedirects === 'number' && Number.isFinite(init.maxRedirects)
+      ? Math.max(0, Math.min(MAX_REDIRECTS, Math.floor(init.maxRedirects)))
+      : MAX_REDIRECTS
+  if (hops > maxRedirects) throw new OutboundUrlBlockedError()
+  const target = await describeSafeOutboundUrl(raw, { requireHttps: init.requireHttps })
   const res = await transportImpl(target, init)
   if (res.status >= 300 && res.status < 400) {
+    if (maxRedirects === 0) return res
     const loc = res.headers.get('location')
     await res.body?.cancel().catch(() => undefined)
-    if (!loc) throw new OutboundUrlBlockedError()
-    const next = new URL(loc, target.href).toString()
-    return safeOutboundFetch(next, init, hops + 1)
+    if (!loc || hops >= maxRedirects) throw new OutboundUrlBlockedError()
+    const nextUrl = new URL(loc, target.href)
+    const prevUrl = new URL(target.href)
+    const nextInit: SafeOutboundFetchOptions =
+      nextUrl.origin !== prevUrl.origin ? stripSensitiveHeadersForCrossOrigin(init) : init
+    return safeOutboundFetch(nextUrl.toString(), nextInit, hops + 1)
   }
   return res
+}
+
+export class OutboundResponseTooLargeError extends Error {
+  constructor() {
+    super('Tệp tải về vượt quá giới hạn kích thước cho phép')
+    this.name = 'OutboundResponseTooLargeError'
+  }
+}
+
+/** Đọc response stream có giới hạn byte cứng (tránh OOM khi server đích trả body khổng lồ). */
+export async function readSafeOutboundBuffer(res: Response, maxBytes: number): Promise<Buffer> {
+  const contentLength = Number(res.headers.get('content-length') || '0')
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    await res.body?.cancel().catch(() => undefined)
+    throw new OutboundResponseTooLargeError()
+  }
+  if (!res.body) {
+    const ab = await res.arrayBuffer()
+    if (ab.byteLength > maxBytes) throw new OutboundResponseTooLargeError()
+    return Buffer.from(ab)
+  }
+  const reader = res.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value) continue
+      total += value.byteLength
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined)
+        throw new OutboundResponseTooLargeError()
+      }
+      chunks.push(value)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  return Buffer.concat(chunks.map((c) => Buffer.from(c.buffer, c.byteOffset, c.byteLength)), total)
 }

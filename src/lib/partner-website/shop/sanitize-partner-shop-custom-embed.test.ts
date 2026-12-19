@@ -19,6 +19,19 @@ test('sanitizePartnerShopCustomEmbedHtml allows GTM script and strips javascript
   assert.equal(blocked.includes('evil.example'), false)
   assert.equal(blocked.includes('onerror'), false)
   assert.equal(sanitizePartnerShopCustomEmbedHtml('javascript:alert(1)'), '')
+
+  // Inline scripts, unquoted src, slash-delimited handlers, and iframe srcdoc must be stripped.
+  assert.equal(sanitizePartnerShopCustomEmbedHtml('<script>alert(1)</script>'), '')
+  assert.equal(sanitizePartnerShopCustomEmbedHtml('<script src=https://evil.example/a.js></script>'), '')
+  assert.equal(
+    sanitizePartnerShopCustomEmbedHtml('<div/onclick="alert(1)">ok</div>').includes('onclick'),
+    false
+  )
+  const frame = sanitizePartnerShopCustomEmbedHtml(
+    '<iframe src="https://www.googletagmanager.com/ns.html?id=GTM-1" srcdoc="<script>alert(1)</script>"></iframe>'
+  )
+  assert.equal(frame.includes('srcdoc'), false)
+  assert.equal(frame.includes('allow-same-origin'), false)
 })
 
 test('partnerShopVerifyMetaTags emit search console / merchant / facebook metas', () => {

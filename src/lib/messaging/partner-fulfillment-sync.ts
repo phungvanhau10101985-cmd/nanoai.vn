@@ -445,19 +445,22 @@ async function fetchJsonFromPortal(url: string): Promise<Record<string, unknown>
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), PULL_TIMEOUT_MS)
   try {
-    const resp = await fetch(url, {
+    const { readSafeOutboundBuffer, safeOutboundFetch } = await import('@/lib/security/safe-outbound-url')
+    const resp = await safeOutboundFetch(url, {
       method: 'GET',
       headers: {
         Accept: 'application/json',
         'User-Agent': 'nanoai-fulfillment-sync/1',
       },
-      redirect: 'manual',
+      requireHttps: process.env.NODE_ENV === 'production',
+      maxRedirects: 0,
+      timeoutMs: PULL_TIMEOUT_MS,
       signal: controller.signal,
-      cache: 'no-store',
     })
     let body: unknown = null
     try {
-      body = await resp.json()
+      const buf = await readSafeOutboundBuffer(resp, 10 * 1024 * 1024)
+      body = JSON.parse(buf.toString('utf8')) as unknown
     } catch {
       body = null
     }

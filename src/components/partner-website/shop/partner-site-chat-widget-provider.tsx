@@ -153,6 +153,14 @@ export function PartnerSiteChatWidgetProvider({
 
   const handleLandingMessage = useCallback(
     (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) {
+        // Sandboxed srcDoc landing iframes post with opaque origin `'null'`;
+        // accept only when event.source is an iframe mounted in this document.
+        const isOwnedIframe =
+          event.origin === 'null' &&
+          Array.from(document.querySelectorAll('iframe')).some((frame) => frame.contentWindow === event.source)
+        if (!isOwnedIframe) return
+      }
       const data = event.data as PartnerSiteChatOpenMessage | null
       if (!data || typeof data !== 'object') return
       if (data.source !== PARTNER_SITE_CHAT_MSG_SOURCE || data.type !== 'OPEN_CHAT') return

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { secretsEqual } from '@/lib/security/secret-vault'
 import { revalidatePath } from 'next/cache'
 import { GoogleGenerativeAI } from '@google/generative-ai'
 import { translateOneImage } from '@/lib/translate-document-image'
@@ -67,9 +68,12 @@ async function handleProcessTranslate(request: NextRequest) {
     }
   }
 
-  const secret = request.headers.get('x-process-secret')
-  const expectedSecret = process.env.PROCESS_TRANSLATE_SECRET
-  if (expectedSecret && secret !== expectedSecret) {
+  const secret = (request.headers.get('x-process-secret') || '').trim()
+  const expectedSecret = (process.env.PROCESS_TRANSLATE_SECRET || '').trim()
+  if (!expectedSecret) {
+    return NextResponse.json({ error: 'PROCESS_TRANSLATE_SECRET chưa được cấu hình.' }, { status: 503 })
+  }
+  if (!secret || !secretsEqual(secret, expectedSecret)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 

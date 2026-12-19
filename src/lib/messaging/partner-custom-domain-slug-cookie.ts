@@ -13,11 +13,20 @@ function edgeSecret(): string {
   const configured =
     process.env.NANOAI_EDGE_SECRET?.trim() ||
     process.env.CUSTOMER_API_KEY_ENCRYPTION_SECRET?.trim() ||
-    process.env.APP_INTERNAL_URL?.trim() ||
+    process.env.AUTH_JWT_SECRET?.trim() ||
     ''
   if (configured) return configured
   if (process.env.NODE_ENV === 'production') return ''
   return 'nanoai-partner-edge'
+}
+
+function constantTimeStringEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  }
+  return diff === 0
 }
 
 function toHex(buffer: ArrayBuffer): string {
@@ -67,7 +76,7 @@ export async function readSignedPartnerCustomDomainSlug(
   const sig = raw.slice(dot + 1).trim().toLowerCase()
   if (!isPartnerSiteSlugToken(slug) || !sig) return ''
   const expected = await hmacHex(`${host.trim().toLowerCase()}\n${slug}`)
-  if (expected !== sig) return ''
+  if (!constantTimeStringEqual(expected, sig)) return ''
   return slug
 }
 

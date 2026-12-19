@@ -1,4 +1,5 @@
 import { ensureSharedLessonSlidesForUser } from '@/app/tao-giao-trinh/actions'
+import { INTERNAL_LESSON_SLIDES_TOKEN } from '@/lib/curriculum/internal-worker-token'
 
 export type PrepareLessonMaterialsResult = {
   lessonNo: number
@@ -12,7 +13,12 @@ export async function runPrepareLessonMaterials(
   curriculumId: string,
   lessonNo: number
 ): Promise<PrepareLessonMaterialsResult> {
-  const prepared = await ensureSharedLessonSlidesForUser(userId, curriculumId, lessonNo)
+  const prepared = await ensureSharedLessonSlidesForUser(
+    userId,
+    curriculumId,
+    lessonNo,
+    INTERNAL_LESSON_SLIDES_TOKEN
+  )
   if (!prepared || !('success' in prepared) || !prepared.success || !Array.isArray(prepared.slides)) {
     const error = prepared && 'error' in prepared ? String(prepared.error || '') : 'Không tạo được slide chữ của tiết.'
     return { lessonNo, slideCount: 0, error }

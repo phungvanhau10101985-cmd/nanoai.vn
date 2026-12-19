@@ -1,5 +1,6 @@
 import type { Json } from '@/types/database.types'
 import { fetchImageWith1688Bypass, is1688ImageUrl, normalizeAlicdnImageUrl } from '@/lib/fetch-image-1688'
+import { readSafeOutboundBuffer, safeOutboundFetch } from '@/lib/security/safe-outbound-url'
 import { rewriteAllMessagingCdnUrls } from '@/lib/shop188-cdn-url'
 import { tryOnObjectExistsByPath } from '@/lib/storage/try-on-public-upload'
 import { uploadPartnerBunnyObject } from '@/lib/storage/partner-bunny-cdn'
@@ -218,15 +219,15 @@ async function downloadPublicImageBuffer(
       const ctrl = new AbortController()
       const timer = setTimeout(() => ctrl.abort(), 25_000)
       try {
-        const res = await fetch(trimmed, {
-          redirect: 'follow',
+        const res = await safeOutboundFetch(trimmed, {
           signal: ctrl.signal,
+          timeoutMs: 25_000,
           headers: { Accept: 'image/*', 'User-Agent': 'NanoAI-Widget/1.0' },
         })
         if (!res.ok) {
-          return { error: `Could not download image (${res.status}).` }
+          return { error: 'Could not download image.' }
         }
-        buf = Buffer.from(await res.arrayBuffer())
+        buf = await readSafeOutboundBuffer(res, GUEST_CHAT_IMAGE_MAX_BYTES)
       } finally {
         clearTimeout(timer)
       }

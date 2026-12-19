@@ -779,11 +779,13 @@ export type HospitalityBookingRow = {
 export async function createHospitalityBookingFromHoldPg(params: {
   partner_id: string
   hold_id: string
+  expected_conversation_id?: string | null
   customer_name: string
   customer_phone?: string | null
   customer_email?: string | null
   note?: string | null
   total_amount?: number
+  compute_price_from_room_type?: boolean
   currency?: string
   channel?: string
 }): Promise<HospitalityBookingRow | null> {
@@ -791,8 +793,17 @@ export async function createHospitalityBookingFromHoldPg(params: {
   const pid = safeUuid(params.partner_id)
   const holdId = safeUuid(params.hold_id)
   if (!pid || !holdId) return null
+  const expectedConvId =
+    params.expected_conversation_id !== undefined
+      ? safeUuid(params.expected_conversation_id)
+      : null
+  if (params.expected_conversation_id !== undefined && !expectedConvId) return null
   const customerName = String(params.customer_name ?? '').trim()
   if (!customerName) return null
+  const computeFromRoomType = params.compute_price_from_room_type === true
+  const fallbackAmount = Number.isFinite(Number(params.total_amount))
+    ? Math.max(0, Number(params.total_amount))
+    : 0
   try {
     const row = await pgQueryOne<{
       id: string
@@ -811,18 +822,41 @@ export async function createHospitalityBookingFromHoldPg(params: {
       created_at: unknown
     }>(
       `with hold_row as (
-         select id, partner_id, room_type_id, checkin_at, checkout_at, conversation_id
-         from public.hospitality_holds
-         where id = $2::uuid and partner_id = $1::uuid and status = 'active' and expires_at > now()
-         for update
+         select h.id, h.partner_id, h.room_type_id, h.checkin_at, h.checkout_at, h.conversation_id,
+                rt.base_daily_rate, rt.base_hourly_rate, rt.currency as room_currency
+         from public.hospitality_holds h
+         join public.hospitality_room_types rt
+           on rt.id = h.room_type_id and rt.partner_id = h.partner_id
+         where h.id = $2::uuid
+           and h.partner_id = $1::uuid
+           and h.status = 'active'
+           and h.expires_at > now()
+           and ($10::uuid is null or h.conversation_id = $10::uuid)
+         for update of h
+       ),
+       priced_hold as (
+         select h.*,
+                case
+                  when $11::boolean then
+                    case
+                      when coalesce(h.base_daily_rate, 0) > 0 then
+                        greatest(1, ceil(extract(epoch from (h.checkout_at - h.checkin_at)) / 86400.0))::numeric * h.base_daily_rate
+                      when coalesce(h.base_hourly_rate, 0) > 0 then
+                        greatest(1, ceil(extract(epoch from (h.checkout_at - h.checkin_at)) / 3600.0))::numeric * h.base_hourly_rate
+                      else 0::numeric
+                    end
+                  else $7::numeric
+                end as resolved_total_amount,
+                coalesce(nullif(trim(h.room_currency), ''), $8) as resolved_currency
+         from hold_row h
        ),
        ins as (
          insert into public.hospitality_bookings
            (partner_id, room_type_id, hold_id, conversation_id, channel, customer_name, customer_phone, customer_email, guests,
             checkin_at, checkout_at, total_amount, paid_amount, currency, status, note, updated_at)
          select h.partner_id, h.room_type_id, h.id, h.conversation_id, $3, $4, $5, $6, 1,
-                h.checkin_at, h.checkout_at, $7, 0, $8, 'pending', $9, now()
-         from hold_row h
+                h.checkin_at, h.checkout_at, h.resolved_total_amount, 0, h.resolved_currency, 'pending', $9, now()
+         from priced_hold h
          returning id, partner_id, room_type_id, room_id, hold_id, customer_name, customer_phone, checkin_at, checkout_at,
                    total_amount, paid_amount, currency, status, created_at
        ),
@@ -843,9 +877,11 @@ export async function createHospitalityBookingFromHoldPg(params: {
         customerName,
         params.customer_phone ? String(params.customer_phone).trim() : null,
         params.customer_email ? String(params.customer_email).trim() : null,
-        Number(params.total_amount ?? 0),
+        fallbackAmount,
         String(params.currency ?? 'VND').trim().toUpperCase() || 'VND',
         params.note ? String(params.note).trim() : null,
+        expectedConvId,
+        computeFromRoomType,
       ]
     )
     if (!row) return null
@@ -1000,6 +1036,31 @@ export async function updateHospitalityBookingStatusPg(params: {
     return Boolean(row?.id)
   } catch (e) {
     console.warn('[updateHospitalityBookingStatusPg]', e)
+    return false
+  }
+}
+
+export async function hospitalityBookingBelongsToConversationPg(
+  partnerId: string,
+  bookingId: string,
+  conversationId: string
+): Promise<boolean> {
+  if (!isPgConfigured()) return false
+  const pid = safeUuid(partnerId)
+  const bid = safeUuid(bookingId)
+  const cid = safeUuid(conversationId)
+  if (!pid || !bid || !cid) return false
+  try {
+    const row = await pgQueryOne<{ ok: number }>(
+      `select 1 as ok
+       from public.hospitality_bookings
+       where id = $1::uuid and partner_id = $2::uuid and conversation_id = $3::uuid
+       limit 1`,
+      [bid, pid, cid]
+    )
+    return Boolean(row?.ok)
+  } catch (e) {
+    console.warn('[hospitalityBookingBelongsToConversationPg]', e)
     return false
   }
 }

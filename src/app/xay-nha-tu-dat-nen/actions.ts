@@ -409,8 +409,15 @@ export async function stepFloorPlan(sourceProjectId: string, floorNum: number, f
   let promptEn = (synthRes.response.text?.() || '').trim()
   if (!promptEn) promptEn = userInput
 
-  const imgRes = await fetch(referenceImageUrl)
-  const imgBuf = Buffer.from(await imgRes.arrayBuffer())
+  const { readSafeOutboundBuffer, safeOutboundFetch } = await import('@/lib/security/safe-outbound-url')
+  let imgBuf: Buffer
+  try {
+    const imgRes = await safeOutboundFetch(referenceImageUrl, { signal: AbortSignal.timeout(15_000), timeoutMs: 15_000 })
+    if (!imgRes.ok) return { error: 'Không tải được ảnh tham chiếu.' }
+    imgBuf = await readSafeOutboundBuffer(imgRes, 15 * 1024 * 1024)
+  } catch {
+    return { error: 'URL ảnh tham chiếu không hợp lệ.' }
+  }
   const base64 = imgBuf.toString('base64')
 
   const bunnyReady = await ensureBunnyWritableBeforeImageModel()
@@ -526,8 +533,15 @@ export async function stepStructural(
   const sourceProject = await getHouseBuildProjectForUserPg(sourceProjectId, user.id)
   if (!sourceProject) return { error: 'Không tìm thấy dự án.' }
 
-  const imgRes = await fetch(floorPlanImageUrl)
-  const imgBuf = Buffer.from(await imgRes.arrayBuffer())
+  const { readSafeOutboundBuffer, safeOutboundFetch } = await import('@/lib/security/safe-outbound-url')
+  let imgBuf: Buffer
+  try {
+    const imgRes = await safeOutboundFetch(floorPlanImageUrl, { signal: AbortSignal.timeout(15_000), timeoutMs: 15_000 })
+    if (!imgRes.ok) return { error: 'Không tải được ảnh mặt bằng.' }
+    imgBuf = await readSafeOutboundBuffer(imgRes, 15 * 1024 * 1024)
+  } catch {
+    return { error: 'URL ảnh mặt bằng không hợp lệ.' }
+  }
   const base64 = imgBuf.toString('base64')
 
   const bunnyReady = await ensureBunnyWritableBeforeImageModel()

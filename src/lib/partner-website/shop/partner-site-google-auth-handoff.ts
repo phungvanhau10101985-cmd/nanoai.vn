@@ -196,6 +196,12 @@ export async function resolveVerifiedPartnerShopReturnUrlForSite(input: {
   } catch {
     return null
   }
+  if (url.username || url.password) return null
+  const isDevLoopback =
+    process.env.NODE_ENV !== 'production' &&
+    url.protocol === 'http:' &&
+    (url.hostname === 'localhost' || url.hostname === '127.0.0.1')
+  if (url.protocol !== 'https:' && !isDevLoopback) return null
   const host = url.hostname.toLowerCase()
   const allowedOrigins = new Set<string>()
   const siteOrigin = await fetchPartnerShopSiteCustomDomainOriginPg(input.partnerId)

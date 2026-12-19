@@ -166,7 +166,7 @@ export async function applyResumeGuestWebAuth(input: {
     if (accountId) {
       writeGuestAccountCookie(input.response, input.request, accountId)
       mirrorGuestSessionToClient(input.response, input.request, sessionId)
-      await touchTrustedDeviceFromRequest(input.response, input.request)
+      await touchTrustedDeviceFromRequest(input.response, input.request, platformUser.id)
       return {
         synced: true,
         source: 'platform_session',
@@ -189,7 +189,7 @@ export async function applyResumeGuestWebAuth(input: {
       partnerSlug: input.partnerSlug,
     })
     if (accountId) {
-      await touchTrustedDeviceFromRequest(input.response, input.request)
+      await touchTrustedDeviceFromRequest(input.response, input.request, trusted.userId)
       return {
         synced: true,
         source: 'trusted_device',

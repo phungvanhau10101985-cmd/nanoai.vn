@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { secretsEqual } from '@/lib/security/secret-vault'
 import {
   fetchDuePartnerMetaCapiOutboxFromPg,
   markPartnerMetaCapiOutboxRetryFromPg,
@@ -18,11 +19,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Not configured.' }, { status: 503 })
   }
   const secret = process.env.CRON_SECRET?.trim()
-  if (secret) {
-    const auth = req.headers.get('authorization') || ''
-    if (auth !== `Bearer ${secret}`) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+  if (!secret) {
+    return NextResponse.json({ error: 'CRON_SECRET is not configured.' }, { status: 503 })
+  }
+  const auth = (req.headers.get('authorization') || '').trim()
+  if (!secretsEqual(auth, `Bearer ${secret}`)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
   const due = await fetchDuePartnerMetaCapiOutboxFromPg(25)

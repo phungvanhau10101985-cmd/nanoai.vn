@@ -156,26 +156,6 @@ export async function POST(req: Request, ctx: { params: Promise<{ partnerId: str
     return jsonWithCors(req, { error: 'Content-Type must be application/json.', code: 'BAD_CONTENT_TYPE' }, 415)
   }
 
-  const rawBuf = Buffer.from(await req.arrayBuffer())
-  if (rawBuf.length === 0) {
-    return jsonWithCors(req, { error: 'Empty body.', code: 'EMPTY_BODY' }, 400)
-  }
-  if (rawBuf.length > MAX_JSON_BYTES) {
-    return jsonWithCors(req, { error: 'JSON body too large.', code: 'BODY_TOO_LARGE' }, 413)
-  }
-
-  let body: unknown
-  try {
-    body = JSON.parse(rawBuf.toString('utf8')) as unknown
-  } catch {
-    return jsonWithCors(req, { error: 'Invalid JSON.', code: 'INVALID_JSON' }, 400)
-  }
-
-  const parsed = parseOpenCatalogBody(body, { maxItems: MAX_OPEN_SYNC_ITEMS })
-  if (!parsed.ok) {
-    return jsonWithCors(req, { error: parsed.error, code: parsed.code }, 400)
-  }
-
   if (!isPgConfigured()) {
     return jsonWithCors(req, { error: 'Server database is not configured.', code: 'DB_NOT_CONFIGURED' }, 503)
   }
@@ -219,6 +199,31 @@ export async function POST(req: Request, ctx: { params: Promise<{ partnerId: str
   }
   if (!secretMatches(settings.image_search_api_secret, bearer)) {
     return jsonWithCors(req, { error: 'Invalid API key.', code: 'INVALID_KEY' }, 401)
+  }
+
+  const contentLength = Number(req.headers.get('content-length') || '0')
+  if (Number.isFinite(contentLength) && contentLength > MAX_JSON_BYTES) {
+    return jsonWithCors(req, { error: 'JSON body too large.', code: 'BODY_TOO_LARGE' }, 413)
+  }
+
+  const rawBuf = Buffer.from(await req.arrayBuffer())
+  if (rawBuf.length === 0) {
+    return jsonWithCors(req, { error: 'Empty body.', code: 'EMPTY_BODY' }, 400)
+  }
+  if (rawBuf.length > MAX_JSON_BYTES) {
+    return jsonWithCors(req, { error: 'JSON body too large.', code: 'BODY_TOO_LARGE' }, 413)
+  }
+
+  let body: unknown
+  try {
+    body = JSON.parse(rawBuf.toString('utf8')) as unknown
+  } catch {
+    return jsonWithCors(req, { error: 'Invalid JSON.', code: 'INVALID_JSON' }, 400)
+  }
+
+  const parsed = parseOpenCatalogBody(body, { maxItems: MAX_OPEN_SYNC_ITEMS })
+  if (!parsed.ok) {
+    return jsonWithCors(req, { error: parsed.error, code: parsed.code }, 400)
   }
 
   const listed = await listPartnerInventoryRows(partnerId)

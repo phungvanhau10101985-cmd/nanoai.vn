@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getUserForAction } from '@/lib/auth'
+import { pgQueryOne } from '@/lib/db/pg-query'
+import { getProfileRoleWithFallback } from '@/lib/db/read-user-dashboard-pg'
 import { isPgConfigured } from '@/lib/db/pool'
 import {
   fetchLearningPathByIdPg,
@@ -53,6 +55,19 @@ export async function PUT(
     }
     if (existing.mode === 'personal' && existing.userId !== auth.user.id) {
       return NextResponse.json({ error: 'Không có quyền chỉnh sửa bản riêng của giáo viên khác.' }, { status: 403 })
+    }
+
+    const role = await getProfileRoleWithFallback(auth.user.id)
+    const isAdmin = role === 'admin'
+    const isOwner = existing.userId === auth.user.id
+    const isTeacher = isOwner || isAdmin || Boolean(
+      await pgQueryOne<{ ok: number }>(
+        `select 1 as ok from public.classes where teacher_id = $1::uuid limit 1`,
+        [auth.user.id]
+      ).catch(() => null)
+    )
+    if (!isTeacher) {
+      return NextResponse.json({ error: 'Chỉ giáo viên hoặc chủ lộ trình mới có quyền duyệt/cập nhật lộ trình.' }, { status: 403 })
     }
 
     const body = await req.json().catch(() => ({}))

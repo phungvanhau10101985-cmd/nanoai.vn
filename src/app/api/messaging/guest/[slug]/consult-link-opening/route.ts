@@ -158,6 +158,11 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ slug: 
   if (!productName && sku) productName = sku
   if (!productName) productName = 'sản phẩm'
 
+  // Không gọi LLM trả phí cho request không gắn sản phẩm thực trong kho của shop (chống spam đốt quota AI).
+  if (!inventoryRow) {
+    return NextResponse.json({ text: fallbackOpeningMessage(productName, extraContext) })
+  }
+
   const inputFingerprint = computeConsultLinkOpeningInputFingerprint(productName, extraContext, sku)
   if (
     inventoryRow &&

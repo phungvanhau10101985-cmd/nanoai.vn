@@ -6,6 +6,7 @@
  */
 
 import { normalizeExternalImageConsultContext } from '@/lib/messaging/image-localization/image-consult-context'
+import { readSafeOutboundBuffer, safeOutboundFetch } from '@/lib/security/safe-outbound-url'
 import { validateInventoryHttpUrl } from '@/lib/messaging/inventory-http-url'
 import { catalogFieldsFromExternalProduct } from '@/lib/messaging/partner-inventory-catalog-188'
 import type { InventoryExcelInsert, InventoryRow } from '@/lib/messaging/partner-inventory-excel'
@@ -338,18 +339,27 @@ function lastSuccessfulSyncOrEpoch(timestamp: string | null | undefined): string
   return Number.isNaN(parsed) ? '1970-01-01T00:00:00Z' : new Date(parsed).toISOString()
 }
 
+const EXTERNAL_CATALOG_MAX_JSON_BYTES = 40 * 1024 * 1024
+
 async function fetchJson(url: URL, signal: AbortSignal): Promise<unknown> {
-  const res = await fetch(url.toString(), {
+  const res = await safeOutboundFetch(url.toString(), {
     method: 'GET',
     headers: { Accept: 'application/json' },
     signal,
-    cache: 'no-store',
+    requireHttps: true,
+    maxRedirects: 0,
+    timeoutMs: 30_000,
   })
-  if (!res.ok) {
-    const t = await res.text()
-    throw new Error(`HTTP ${res.status}: ${t.slice(0, 500)}`)
+  if (res.status >= 300 && res.status < 400) {
+    await res.body?.cancel().catch(() => undefined)
+    throw new Error(`HTTP ${res.status}: Redirect không được phép`)
   }
-  return (await res.json()) as unknown
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => undefined)
+    throw new Error(`HTTP ${res.status}`)
+  }
+  const buf = await readSafeOutboundBuffer(res, EXTERNAL_CATALOG_MAX_JSON_BYTES)
+  return JSON.parse(buf.toString('utf8')) as unknown
 }
 
 function extractProductsBatch(data: unknown): unknown[] | null {

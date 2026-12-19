@@ -103,9 +103,15 @@ function reviveNestedScripts(node: Node): void {
   if (!(node instanceof HTMLElement)) return
   const scripts = Array.from(node.querySelectorAll('script'))
   for (const old of scripts) {
+    const src = (old.getAttribute('src') || '').trim()
+    if (!src) {
+      old.remove()
+      continue
+    }
     const next = document.createElement('script')
-    Array.from(old.attributes).forEach((attr) => next.setAttribute(attr.name, attr.value))
-    next.text = old.text
+    Array.from(old.attributes).forEach((attr) => {
+      if (!attr.name.toLowerCase().startsWith('on')) next.setAttribute(attr.name, attr.value)
+    })
     old.replaceWith(next)
   }
 }
@@ -124,9 +130,12 @@ function applyCustomHtml(html: string, where: 'head' | 'body-start' | 'body-end'
   nodes.forEach((node) => {
     if (node.nodeName === 'SCRIPT') {
       const old = node as HTMLScriptElement
+      const src = (old.getAttribute('src') || '').trim()
+      if (!src) return
       const next = document.createElement('script')
-      Array.from(old.attributes).forEach((a) => next.setAttribute(a.name, a.value))
-      next.text = old.text
+      Array.from(old.attributes).forEach((a) => {
+        if (!a.name.toLowerCase().startsWith('on')) next.setAttribute(a.name, a.value)
+      })
       if (where === 'body-start' && document.body.firstChild) {
         document.body.insertBefore(next, document.body.firstChild)
       } else if (where === 'head') {

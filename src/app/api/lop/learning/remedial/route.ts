@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getUserForAction } from '@/lib/auth'
-import { pgQueryOne } from '@/lib/db/pg-query'
+import { pgQuery, pgQueryOne } from '@/lib/db/pg-query'
 import { isPgConfigured } from '@/lib/db/pool'
 import { fetchClassNameByIdPg } from '@/lib/db/classes-pg'
+import { teacherMayScanClassPg } from '@/lib/db/answer-card-pg'
 import { deliverUserNotificationPg } from '@/lib/notifications/deliver-user-notification-pg'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const MAX_REMEDIAL_TARGETS = 200
 
 export async function POST(req: NextRequest) {
   try {
@@ -23,10 +25,16 @@ export async function POST(req: NextRequest) {
     const lessonNo = Math.floor(Number(body?.lessonNo))
     const title = typeof body?.title === 'string' ? body.title.trim().slice(0, 180) : ''
     const stepIds = Array.isArray(body?.stepIds)
-      ? body.stepIds.map((x: unknown) => String(x).trim()).filter(Boolean)
+      ? body.stepIds.map((x: unknown) => String(x).trim()).filter(Boolean).slice(0, 100)
       : []
-    const targetUserIds = Array.isArray(body?.targetUserIds)
-      ? body.targetUserIds.map((x: unknown) => String(x).trim()).filter((id: string) => UUID_RE.test(id))
+    const requestedTargetIds = Array.isArray(body?.targetUserIds)
+      ? Array.from(
+          new Set(
+            body.targetUserIds
+              .map((x: unknown) => String(x).trim())
+              .filter((id: string) => UUID_RE.test(id))
+          )
+        ).slice(0, MAX_REMEDIAL_TARGETS)
       : []
 
     if (
@@ -36,9 +44,25 @@ export async function POST(req: NextRequest) {
       !UUID_RE.test(pathId) ||
       !Number.isFinite(lessonNo) ||
       lessonNo < 1 ||
-      targetUserIds.length === 0
+      requestedTargetIds.length === 0
     ) {
       return NextResponse.json({ error: 'Thiếu thông tin giao bài luyện bổ trợ.' }, { status: 400 })
+    }
+
+    const canTeach = await teacherMayScanClassPg(classId, auth.user.id)
+    if (canTeach !== true) {
+      return NextResponse.json({ error: 'Chỉ giáo viên của lớp mới có quyền giao bài luyện bổ trợ.' }, { status: 403 })
+    }
+
+    const memberRows = await pgQuery<{ user_id: string }>(
+      `select user_id::text as user_id
+       from public.class_members
+       where class_id = $1::uuid and user_id = any($2::uuid[])`,
+      [classId, requestedTargetIds]
+    )
+    const targetUserIds = memberRows.map((r) => r.user_id)
+    if (targetUserIds.length === 0) {
+      return NextResponse.json({ error: 'Không có học sinh hợp lệ thuộc lớp này.' }, { status: 400 })
     }
 
     const row = await pgQueryOne<{ id: string }>(

@@ -1,5 +1,6 @@
 import { promises as dns } from 'node:dns'
 import { getPartnerCustomDomainCnameTarget } from '@/lib/messaging/partner-custom-domain-hostname'
+import { safeOutboundFetch } from '@/lib/security/safe-outbound-url'
 
 const IPV4_RE = /^(?:\d{1,3}\.){3}\d{1,3}$/
 
@@ -270,9 +271,11 @@ export async function probePartnerCustomDomainSsl(hostname: string): Promise<{ o
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 10_000)
   try {
-    const res = await fetch(`https://${host}/`, {
+    const res = await safeOutboundFetch(`https://${host}/`, {
       method: 'HEAD',
-      redirect: 'follow',
+      requireHttps: true,
+      maxRedirects: 0,
+      timeoutMs: 10_000,
       signal: controller.signal,
     })
     if (res.ok || res.status === 301 || res.status === 302 || res.status === 404 || res.status === 403) {

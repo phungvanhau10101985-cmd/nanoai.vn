@@ -8,6 +8,7 @@ import { GoogleGenerativeAI, HarmCategory, HarmBlockThreshold } from '@google/ge
 
 import { APPLY_COSTS, ANALYZE_CREDIT, ARCH_THEMES, MAIN_COLORS, INTERIOR_STYLES, ROOM_STAGING_PROMPTS, FURNITURE_ITEMS, EXTERIOR_FURNITURE_ITEMS, FURNITURE_MATERIALS, FURNITURE_COLORS, FURNITURE_STYLE_OPTIONS, EXTERIOR_POSITION_OPTIONS, POOL_SHAPE_OPTIONS, POOL_ORIENTATION_OPTIONS } from './constants'
 import { normalizeToEnglish } from '@/lib/ai-normalize'
+import { readSafeOutboundBuffer, safeOutboundFetch } from '@/lib/security/safe-outbound-url'
 import { trackFromUsageMetadata } from '@/lib/track-ai-usage'
 import { uploadTryOnImagePublic } from '@/lib/storage/try-on-public-upload'
 import { getCreditBalanceByUserId } from '@/lib/db/credits-balance'
@@ -65,6 +66,10 @@ export type ApplyInteriorChangesResult =
 /** Áp dụng thay đổi: xóa món chọn, thay đổi món chọn theo phong cách. 1,5–3 credits. */
 export async function applyInteriorChanges(formData: FormData): Promise<ApplyInteriorChangesResult> {
   if (!formData || typeof formData.get !== 'function') return { error: 'Dữ liệu không hợp lệ.' }
+  const authEarly = await getUserForCreditAction()
+  if ('error' in authEarly) return { error: authEarly.error }
+  const { user } = authEarly
+
   const imageInput = formData.get('image') as File | string
   const imageQuality = (formData.get('imageQuality') as '2K' | '4K') || '2K'
   const itemsToDelete = JSON.parse((formData.get('itemsToDelete') as string) || '[]') as string[]
@@ -127,13 +132,27 @@ export async function applyInteriorChanges(formData: FormData): Promise<ApplyInt
 
   let imageBuffer: Buffer
   let mimeType = 'image/png'
+  const MAX_INTERIOR_INPUT_BYTES = 20 * 1024 * 1024
   if (typeof imageInput === 'string') {
-    const res = await fetch(imageInput)
+    let res: Response
+    try {
+      res = await safeOutboundFetch(imageInput, {
+        signal: AbortSignal.timeout(15_000),
+      })
+    } catch {
+      return { error: 'URL ảnh không hợp lệ hoặc không được phép.' }
+    }
     if (!res.ok) return { error: 'Không tải được ảnh.' }
-    const ab = await res.arrayBuffer()
-    imageBuffer = Buffer.from(ab)
+    try {
+      imageBuffer = await readSafeOutboundBuffer(res, MAX_INTERIOR_INPUT_BYTES)
+    } catch {
+      return { error: 'Ảnh vượt quá giới hạn kích thước cho phép.' }
+    }
     mimeType = res.headers.get('content-type') || 'image/png'
   } else {
+    if (imageInput.size > MAX_INTERIOR_INPUT_BYTES) {
+      return { error: 'Ảnh vượt quá giới hạn kích thước cho phép.' }
+    }
     imageBuffer = Buffer.from(await imageInput.arrayBuffer())
     mimeType = imageInput.type
   }
@@ -269,9 +288,6 @@ export async function applyInteriorChanges(formData: FormData): Promise<ApplyInt
   const COST_PER_IMAGE = unitCharge.cost
   const actualVariantCount = isRotationOnly || isExpandExteriorDown ? 1 : variantCount
   const COST = COST_PER_IMAGE * actualVariantCount
-  const result = await getUserForCreditAction()
-  if ('error' in result) return { error: result.error }
-  const { user } = result
 
   let openBalApply = 0
   try {

@@ -15,10 +15,18 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ partnerId:
   const access = await assertPartnerDashboardAccess(auth.user.id, pid, 'website_reviews')
   if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
 
+  const MAX_XLSX_BYTES = 10 * 1024 * 1024
+  const contentLength = Number(req.headers.get('content-length') || '0')
+  if (Number.isFinite(contentLength) && contentLength > MAX_XLSX_BYTES + 256 * 1024) {
+    return NextResponse.json({ error: 'file_too_large' }, { status: 413 })
+  }
   const form = await req.formData().catch(() => null)
   const file = form?.get('file')
   if (!file || !(file instanceof File) || file.size <= 0) {
     return NextResponse.json({ error: 'file required' }, { status: 400 })
+  }
+  if (file.size > MAX_XLSX_BYTES) {
+    return NextResponse.json({ error: 'file_too_large' }, { status: 413 })
   }
   const name = file.name.toLowerCase()
   if (!name.endsWith('.xlsx') && !name.endsWith('.xls')) {

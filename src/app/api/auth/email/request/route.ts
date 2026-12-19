@@ -40,7 +40,8 @@ export async function POST(req: NextRequest) {
     if (!isEmailAuthEnabled()) {
       return NextResponse.json({ error: 'email_auth_disabled' }, { status: 503 })
     }
-    const debugOtpEnabled = process.env.EMAIL_AUTH_DEBUG_OTP === '1'
+    const debugOtpEnabled =
+      process.env.NODE_ENV !== 'production' && process.env.EMAIL_AUTH_DEBUG_OTP === '1'
     if (!isSmtpConfigured() && !debugOtpEnabled) {
       return NextResponse.json({ error: 'smtp_not_configured' }, { status: 503 })
     }
@@ -71,7 +72,7 @@ export async function POST(req: NextRequest) {
       res.cookies.set(EMAIL_SESSION_COOKIE, token, opts)
       res.cookies.set(EMAIL_SESSION_COOKIE_LEGACY, token, opts)
       if (rememberDevice) {
-        await touchTrustedDeviceFromRequest(res, req)
+        await touchTrustedDeviceFromRequest(res, req, trusted.userId)
       }
       await mergeGuestTrialUserDataAfterLogin({
         guestTrialUserId: req.cookies.get('nano_guest_trial_user_id')?.value ?? null,

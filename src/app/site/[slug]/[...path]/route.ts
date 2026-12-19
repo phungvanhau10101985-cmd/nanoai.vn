@@ -76,12 +76,21 @@ export async function GET(
       googleAdsId: site.googleAdsId,
       tiktokPixelId: site.tiktokPixelId,
     })
+    const isCustomDomain = Boolean(req.headers.get('x-partner-custom-domain')?.trim())
+    const responseHeaders: Record<string, string> = {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'public, max-age=60',
+      'X-Content-Type-Options': 'nosniff',
+    }
+    // On the primary platform origin, isolate raw tenant HTML in a sandboxed opaque origin
+    // so multi-tenant HTML cannot access platform cookies or authenticated APIs.
+    if (!isCustomDomain) {
+      responseHeaders['Content-Security-Policy'] =
+        'sandbox allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation'
+    }
     return new NextResponse(html, {
       status: 200,
-      headers: {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'public, max-age=60',
-      },
+      headers: responseHeaders,
     })
   }
 

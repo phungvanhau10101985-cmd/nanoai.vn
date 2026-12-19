@@ -12,10 +12,23 @@ import {
 } from '@/lib/security/safe-outbound-url'
 
 test('private, loopback, and metadata addresses are blocked', () => {
-  for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.0.5', '172.16.0.9', '169.254.169.254', '0.0.0.0', '::1']) {
+  for (const ip of [
+    '127.0.0.1',
+    '10.1.2.3',
+    '192.168.0.5',
+    '172.16.0.9',
+    '169.254.169.254',
+    '0.0.0.0',
+    '::1',
+    '::ffff:127.0.0.1',
+    '::ffff:7f00:1',
+    '64:ff9b::169.254.169.254',
+    '2002:7f00:0001::',
+    'ff02::1',
+    'fec0::1',
+  ]) {
     assert.equal(isBlockedIpAddress(ip), true, ip)
   }
-  assert.equal(isBlockedIpAddress('::ffff:127.0.0.1'), true)
   assert.equal(isBlockedIpAddress('8.8.8.8'), false)
 })
 

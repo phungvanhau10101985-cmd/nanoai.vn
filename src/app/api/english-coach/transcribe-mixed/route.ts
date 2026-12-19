@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { getUserForAction } from '@/lib/auth'
 import { GoogleGenerativeAI } from '@google/generative-ai'
 import { GEMINI_25_FLASH_NO_THINKING } from '@/lib/gemini-config'
 import {
@@ -118,10 +119,15 @@ function safeParse(text: string): TranscribeResult | null {
 
 export async function POST(request: NextRequest) {
   try {
+    const auth = await getUserForAction()
+    if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: 401 })
     const payload = (await request.json()) as Payload
     const coachCtx: EnglishCoachUsageContext =
       payload.coachUsageContext === 'preset' ? 'preset' : payload.coachUsageContext === 'live' ? 'live' : 'unsessioned'
     const audioBase64 = String(payload.audioBase64 || '').trim()
+    if (audioBase64.length > 15_000_000) {
+      return NextResponse.json({ error: 'Audio payload quá lớn.' }, { status: 413 })
+    }
     const mimeType = String(payload.mimeType || 'audio/webm').trim()
     const targetLanguage = String(payload.targetLanguage || 'English').trim()
     const targetLanguageCode = String(payload.targetLanguageCode || '').trim().toLowerCase()

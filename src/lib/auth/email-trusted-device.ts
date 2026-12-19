@@ -216,21 +216,39 @@ export async function resolveTrustedDeviceFromRequestWithoutEmail(
   return resolveTrustedDeviceRowFromCookie(cookie, null)
 }
 
-export async function touchTrustedDeviceFromRequest(response: NextResponse, req: NextRequest) {
+export async function touchTrustedDeviceFromRequest(
+  response: NextResponse,
+  req: NextRequest,
+  expectedUserId?: string | null
+) {
   resolveTrustedBrowserId(req, response, null)
   const cookie = parseTrustedDeviceCookie(readTrustedCookie(req))
   if (!cookie) return
+  const oldTokenHash = sha256hex(`trusted:${cookie.secret}`)
   const expiresAt = new Date(Date.now() + resolveTrustedDeviceMaxAgeSec() * 1000).toISOString()
   const newSecret = randomBytes(32).toString('hex')
+  const normalizedExpectedUserId =
+    expectedUserId && /^[0-9a-fA-F-]{36}$/.test(expectedUserId.trim()) ? expectedUserId.trim() : null
   const updated = await pgQueryOne<{ id: string }>(
     `update public.nanoai_email_trusted_devices
      set token_hash = $2,
          expires_at = $3::timestamptz,
          last_used_at = now(),
          user_agent_hash = coalesce($4, user_agent_hash)
-     where id = $1::uuid and revoked_at is null
+     where id = $1::uuid
+       and token_hash = $5
+       and revoked_at is null
+       and expires_at > now()
+       and ($6::uuid is null or user_id = $6::uuid)
      returning id::text as id`,
-    [cookie.id, sha256hex(`trusted:${newSecret}`), expiresAt, getUserAgentHashFromRequest(req)]
+    [
+      cookie.id,
+      sha256hex(`trusted:${newSecret}`),
+      expiresAt,
+      getUserAgentHashFromRequest(req),
+      oldTokenHash,
+      normalizedExpectedUserId,
+    ]
   )
   if (updated) {
     setTrustedDeviceCookies(response, `${cookie.id}.${newSecret}`)

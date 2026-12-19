@@ -1,5 +1,4 @@
 import { GOOGLE_OAUTH_STATE_COOKIE } from '@/lib/auth/google-oauth-config'
-import { getEmailSessionCookieOptions } from '@/lib/auth/email-session-token'
 
 export type GoogleOAuthStatePayload = {
   state: string
@@ -10,9 +9,12 @@ export type GoogleOAuthStatePayload = {
 }
 
 export function getGoogleOAuthStateCookieOptions() {
-  const base = getEmailSessionCookieOptions()
+  const isProd = process.env.NODE_ENV === 'production'
   return {
-    ...base,
+    path: '/',
+    httpOnly: true,
+    secure: isProd,
+    sameSite: 'lax' as const,
     maxAge: 600,
   }
 }
@@ -42,5 +44,11 @@ export function setGoogleOAuthStateCookie(
 export function clearGoogleOAuthStateCookie(
   res: { cookies: { set: (name: string, value: string, options: Record<string, unknown>) => void } }
 ) {
-  res.cookies.set(GOOGLE_OAUTH_STATE_COOKIE, '', { path: '/', maxAge: 0 })
+  res.cookies.set(GOOGLE_OAUTH_STATE_COOKIE, '', {
+    path: '/',
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    maxAge: 0,
+  })
 }

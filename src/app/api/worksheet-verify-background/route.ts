@@ -7,6 +7,7 @@ import { fetchWorksheetSheetMetaForSaveFromPg, worksheetSheetExistsByIdFromPg } 
 import { bindCurriculumApiCost } from '@/lib/track-ai-usage'
 import { isPgConfigured } from '@/lib/db/pool'
 import { getUserForAction } from '@/lib/auth'
+import { getProfileRoleWithFallback } from '@/lib/db/read-user-dashboard-pg'
 import { runWorksheetVerifyForSheet } from '@/lib/worksheet-verify/run-worksheet-verify-for-sheet'
 import { recordBackgroundVerifyReport } from '@/lib/worksheet-verify/record-background-verify-report'
 
@@ -37,7 +38,14 @@ export async function POST(req: NextRequest) {
     }
 
     const sheet = await fetchWorksheetSheetMetaForSaveFromPg(worksheetId)
-    bindCurriculumApiCost(sheet?.curriculum_id)
+    if (!sheet) {
+      return NextResponse.json({ error: 'Không tìm thấy phiếu bài tập.' }, { status: 404 })
+    }
+    const role = await getProfileRoleWithFallback(auth.user.id)
+    if (sheet.user_id !== auth.user.id && role !== 'admin') {
+      return NextResponse.json({ error: 'Bạn không có quyền xác minh phiếu bài tập này.' }, { status: 403 })
+    }
+    bindCurriculumApiCost(sheet.curriculum_id)
     const t0 = Date.now()
     const stats = await runWorksheetVerifyForSheet(worksheetId, {
       curriculumMarkdownOverride: curriculumMarkdownParam,

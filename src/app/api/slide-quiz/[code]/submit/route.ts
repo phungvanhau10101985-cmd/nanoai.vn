@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { getUserOrBypass } from '@/lib/auth'
 import {
   fetchSlideQuizSessionIdByCodeFromPg,
   insertSlideQuizResponseFromPg,
@@ -14,19 +15,22 @@ export async function POST(
     return NextResponse.json({ error: 'Thiếu mã.' }, { status: 400 })
   }
 
-  const body = await req.json()
-  const { answerIndex, deviceId, userId } = body as {
-    answerIndex: number
+  const body = (await req.json().catch(() => ({}))) as {
+    answerIndex?: number
     deviceId?: string
-    userId?: string
   }
+  const answerIndex = body.answerIndex
+  const rawDeviceId = typeof body.deviceId === 'string' ? body.deviceId.trim().slice(0, 128) : ''
 
-  if (typeof answerIndex !== 'number' || answerIndex < 0) {
+  if (typeof answerIndex !== 'number' || !Number.isInteger(answerIndex) || answerIndex < 0 || answerIndex > 20) {
     return NextResponse.json({ error: 'Đáp án không hợp lệ.' }, { status: 400 })
   }
-  const did = deviceId || (userId ? `user-${userId}` : null)
-  if (!did) {
-    return NextResponse.json({ error: 'Cần deviceId.' }, { status: 400 })
+  // Never trust client-supplied userId — derive strictly from verified session.
+  const sessionUser = await getUserOrBypass()
+  const verifiedUserId = sessionUser?.id ?? null
+  const did = verifiedUserId ? `user-${verifiedUserId}` : rawDeviceId
+  if (!did || (!verifiedUserId && did.startsWith('user-'))) {
+    return NextResponse.json({ error: 'Cần deviceId hợp lệ.' }, { status: 400 })
   }
 
   if (!isPgConfigured()) {
@@ -41,7 +45,7 @@ export async function POST(
   const inserted = await insertSlideQuizResponseFromPg({
     sessionId,
     answerIndex,
-    userId: userId || null,
+    userId: verifiedUserId,
     deviceId: did,
   })
 

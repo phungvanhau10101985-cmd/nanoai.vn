@@ -12,13 +12,18 @@ export type MarketingOptOutPayload = {
 }
 
 function optOutSecret(): string {
-  return (
+  const secret =
     process.env.MARKETING_OPT_OUT_SECRET?.trim() ||
+    process.env.AUTH_JWT_SECRET?.trim() ||
+    process.env.CUSTOMER_API_KEY_ENCRYPTION_SECRET?.trim() ||
     process.env.MESSAGING_PARTNER_AI_CRON_SECRET?.trim() ||
     process.env.CRON_SECRET?.trim() ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
-    'marketing-opt-out-fallback-secret'
-  )
+    ''
+  if (secret) return secret
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Missing signing secret for marketing opt-out token')
+  }
+  return 'dev-marketing-opt-out-local-only'
 }
 
 function b64url(input: Buffer | string): string {

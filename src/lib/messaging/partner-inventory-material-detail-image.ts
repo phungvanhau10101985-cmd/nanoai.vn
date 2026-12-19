@@ -168,11 +168,12 @@ async function fetchImageAsInlinePart(url: string): Promise<{ mimeType: string; 
     if (is1688ImageUrl(url)) {
       buf = await fetchImageWith1688Bypass(url)
     } else {
-      const res = await fetch(url, { signal: AbortSignal.timeout(25_000) })
+      const { readSafeOutboundBuffer, safeOutboundFetch } = await import('@/lib/security/safe-outbound-url')
+      const res = await safeOutboundFetch(url, { signal: AbortSignal.timeout(25_000), timeoutMs: 25_000 })
       if (!res.ok) return null
       mime = res.headers.get('content-type')?.split(';')[0]?.trim() || 'image/jpeg'
-      if (!mime.startsWith('image/')) return null
-      buf = Buffer.from(await res.arrayBuffer())
+      if (!mime.startsWith('image/') || mime === 'image/svg+xml') return null
+      buf = await readSafeOutboundBuffer(res, 8 * 1024 * 1024)
     }
     if (!buf?.length || buf.length > 8 * 1024 * 1024) return null
     if (buf[0] === 0x89) mime = 'image/png'

@@ -141,7 +141,6 @@ async function partnerOwnedByPlatformAdmin(partnerId: string): Promise<boolean> 
  */
 async function receivedOnPlatformAccount(bankAccount: string | undefined): Promise<boolean> {
   const received = String(bankAccount ?? '').replace(/[^\d]/g, '')
-  if (received.length < 4) return true
   try {
     const rows = await pgQuery<{ bank_account: string | null }>(
       `select bank_account from public.payment_configs`
@@ -149,11 +148,12 @@ async function receivedOnPlatformAccount(bankAccount: string | undefined): Promi
     const accounts = rows
       .map((r) => String(r.bank_account ?? '').replace(/[^\d]/g, ''))
       .filter((a) => a.length >= 4)
-    if (accounts.length === 0) return true
+    if (accounts.length === 0) return false
+    if (received.length < 4) return false
     return accounts.some((a) => received === a || received.endsWith(a) || a.endsWith(received))
   } catch (error) {
     console.error('[sepay-webhook] payment_configs lookup failed', error)
-    return true
+    return false
   }
 }
 

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { GoogleGenerativeAI } from '@google/generative-ai'
-import { getUserOrBypass } from '@/lib/auth'
+import { getUserForAction } from '@/lib/auth'
 import { GEMINI_25_FLASH_NO_THINKING } from '@/lib/gemini-config'
 import { bindCurriculumApiCost, trackFromUsageMetadata } from '@/lib/track-ai-usage'
 import { isEnglishCurriculumSubject } from '@/lib/english-coach/standard-english-voices'
@@ -309,8 +309,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Thiếu GOOGLE_API_KEY trên máy chủ.' }, { status: 500 })
     }
 
-    const user = await getUserOrBypass()
-    const userId = user?.id ?? null
+    const auth = await getUserForAction('Vui lòng đăng nhập để tạo slide song ngữ.')
+    if ('error' in auth) {
+      return NextResponse.json({ error: auth.error }, { status: 401 })
+    }
+    const userId = auth.user.id
     const genAI = new GoogleGenerativeAI(apiKey)
 
     const maskedEntries = buildMaskedEntries(rawSlides)

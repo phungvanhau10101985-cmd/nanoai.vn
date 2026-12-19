@@ -59,9 +59,14 @@ export function parseGuestCreationClaimItems(raw: unknown): GuestCreationClaimIt
 
 export async function claimGuestCreationsForUser(
   userId: string,
-  items: GuestCreationClaimItem[]
+  items: GuestCreationClaimItem[],
+  opts?: { guestTrialUserId?: string | null }
 ): Promise<{ moved: number; inserted: number }> {
-  if (!isPgConfigured() || !isValidUuidString(userId) || !items.length) return { moved: 0, inserted: 0 }
+  const guestTrialUserId =
+    opts?.guestTrialUserId && isValidUuidString(opts.guestTrialUserId) ? opts.guestTrialUserId : null
+  if (!isPgConfigured() || !isValidUuidString(userId) || !items.length || !guestTrialUserId) {
+    return { moved: 0, inserted: 0 }
+  }
   const pool = getPgPool()
   const client = await pool.connect()
   let moved = 0
@@ -79,9 +84,10 @@ export async function claimGuestCreationsForUser(
              set user_id = $1::uuid
              from auth.users u
              where t.id = $2::uuid
+               and t.user_id = $3::uuid
                and t.user_id = u.id
                and ${GUEST_EMAIL_SQL}`,
-            [userId, id]
+            [userId, id, guestTrialUserId]
           )
           return res.rowCount ?? 0
         })
@@ -90,15 +96,15 @@ export async function claimGuestCreationsForUser(
       }
       for (const url of item.resultUrls) {
         const imageMoved = await runClaimStep(client, step, () =>
-          moveGuestUrl(client, 'try_on_history', 'result_image_url', userId, url)
+          moveGuestUrl(client, 'try_on_history', 'result_image_url', userId, url, guestTrialUserId)
         )
         step += 1
         const audioMoved = await runClaimStep(client, step, () =>
-          moveGuestUrl(client, 'music_generations', 'audio_url', userId, url)
+          moveGuestUrl(client, 'music_generations', 'audio_url', userId, url, guestTrialUserId)
         )
         step += 1
         const coachMoved = await runClaimStep(client, step, () =>
-          moveGuestUrl(client, 'language_coach_messages', 'audio_url', userId, url)
+          moveGuestUrl(client, 'language_coach_messages', 'audio_url', userId, url, guestTrialUserId)
         )
         step += 1
         if (imageMoved == null || audioMoved == null || coachMoved == null) continue
@@ -194,16 +200,18 @@ async function moveGuestUrl(
   table: string,
   column: string,
   userId: string,
-  url: string
+  url: string,
+  guestTrialUserId: string
 ): Promise<number> {
   const res = await client.query(
     `update public.${table} t
      set user_id = $1::uuid
      from auth.users u
      where t.${column} = $2
+       and t.user_id = $3::uuid
        and t.user_id = u.id
        and ${GUEST_EMAIL_SQL}`,
-    [userId, url]
+    [userId, url, guestTrialUserId]
   )
   return res.rowCount ?? 0
 }

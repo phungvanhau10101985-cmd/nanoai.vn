@@ -92,7 +92,9 @@ function sanitizeSettings(input: Partial<IntegrationSettings>, fallbackEmbedCode
     googleAdsPurchaseLabel,
     tiktokPixelId,
     tiktokEventsApiToken,
-    facebookPixelId: String(input.facebookPixelId || '').trim(),
+    facebookPixelId: /^\d{5,32}$/.test(String(input.facebookPixelId || '').trim())
+      ? String(input.facebookPixelId || '').trim()
+      : '',
     facebookCapiAccessToken: String(input.facebookCapiAccessToken || '').trim(),
     facebookDatasetId: String(input.facebookDatasetId || '').trim(),
     facebookTestEventCode: String(input.facebookTestEventCode || '').trim(),

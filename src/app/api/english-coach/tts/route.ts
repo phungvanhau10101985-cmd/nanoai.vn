@@ -8,7 +8,7 @@ import {
   upsertTtsCachePg,
 } from '@/lib/db/language-coach-tts-pg'
 import { trackApiUsage } from '@/lib/track-ai-usage'
-import { getUserOrBypass } from '@/lib/auth'
+import { getUserForAction } from '@/lib/auth'
 import { buildLessonTtsPrompt } from '@/lib/english-coach/lesson-tts-prompt'
 import {
   buildTtsCacheKey,
@@ -245,12 +245,15 @@ async function generateOpenAiTts(params: {
 
 export async function POST(request: NextRequest) {
   try {
+    const auth = await getUserForAction('Vui lòng đăng nhập để sử dụng giọng đọc AI.')
+    if ('error' in auth) {
+      return NextResponse.json({ error: auth.error }, { status: 401 })
+    }
     const requestId = `tts_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
     const googleApiKey = process.env.GOOGLE_API_KEY
     const openAiApiKey = process.env.OPENAI_API_KEY
     const payload = (await request.json()) as Payload
-    const user = await getUserOrBypass()
-    const userId = user?.id ?? null
+    const userId = auth.user.id
     const rawText = String(payload.text || '').trim()
     const normalizedText = normalizeTextForTts(rawText)
     const text = normalizedText.slice(0, 4500)

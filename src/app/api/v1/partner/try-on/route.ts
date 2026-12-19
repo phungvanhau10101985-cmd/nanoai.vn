@@ -39,9 +39,22 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: false, error: 'Expected multipart/form-data body.' }, { status: 400 })
     }
 
+    const MAX_PARTNER_TRYON_IMAGE_BYTES = 15 * 1024 * 1024
+    const ALLOWED_PARTNER_TRYON_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'])
+    const isSafeRasterFile = (f: File) => {
+      const m = String(f.type || '').split(';')[0]?.trim().toLowerCase() || ''
+      return !m || ALLOWED_PARTNER_TRYON_MIMES.has(m)
+    }
+
     const userImage = formData.get('userImage') as File | null
     if (!userImage || !(userImage instanceof File) || userImage.size === 0) {
       return NextResponse.json({ ok: false, error: 'Field userImage is required (non-empty file).' }, { status: 400 })
+    }
+    if (userImage.size > MAX_PARTNER_TRYON_IMAGE_BYTES) {
+      return NextResponse.json({ ok: false, error: 'userImage exceeds 15MB limit.' }, { status: 413 })
+    }
+    if (!isSafeRasterFile(userImage)) {
+      return NextResponse.json({ ok: false, error: 'Unsupported userImage type.' }, { status: 400 })
     }
 
     const garmentImages: File[] = []
@@ -64,6 +77,12 @@ export async function POST(request: NextRequest) {
         { ok: false, error: 'At least one garment image is required (garmentImage0, …).' },
         { status: 400 }
       )
+    }
+    if (garmentImages.some((g) => g.size > MAX_PARTNER_TRYON_IMAGE_BYTES)) {
+      return NextResponse.json({ ok: false, error: 'Garment image exceeds 15MB limit.' }, { status: 413 })
+    }
+    if (garmentImages.some((g) => !isSafeRasterFile(g))) {
+      return NextResponse.json({ ok: false, error: 'Unsupported garment image type.' }, { status: 400 })
     }
 
     const imageQualityRaw = String(formData.get('imageQuality') ?? '2K')

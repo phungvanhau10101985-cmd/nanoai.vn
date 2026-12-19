@@ -44,7 +44,8 @@ export async function setEmailSessionCookie(userId: string, email: string): Prom
 
 export async function clearEmailSessionCookie(): Promise<void> {
   try {
-    const clear = { path: '/', maxAge: 0 }
+    const isProd = process.env.NODE_ENV === 'production'
+    const clear = { path: '/', httpOnly: true, maxAge: 0, ...embeddableCookieFlags(isProd) }
     cookies().set(EMAIL_SESSION_COOKIE, '', clear)
     cookies().set(EMAIL_SESSION_COOKIE_LEGACY, '', clear)
   } catch {
