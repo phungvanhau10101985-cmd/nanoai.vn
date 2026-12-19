@@ -206,7 +206,10 @@ export async function fetchDepositedOrdersExportPageFromPg(input: {
             l.unit_price, l.quantity, l.line_subtotal,
             coalesce(l.variant_color, '') as variant_color, coalesce(l.variant_size, '') as variant_size,
             coalesce(l.source_url, '') as source_url, coalesce(l.product_sku_snapshot, '') as product_sku_snapshot,
-            coalesce(i.sku, '') as inventory_sku
+            coalesce(i.sku, '') as inventory_sku,
+            coalesce(nullif(trim(i.source_shop_name_chinese), ''), nullif(trim(i.source_shop_name), ''), '') as shop_name_chinese,
+            coalesce(i.weight, '') as weight,
+            coalesce(i.category_l3, '') as category_l3
      from public.messaging_partner_order_lines l
      left join public.messaging_partner_inventory i on i.id = l.product_inventory_id
      where l.order_id = any($1::uuid[])

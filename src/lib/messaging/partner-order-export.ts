@@ -98,6 +98,9 @@ export type ExportLineSource = {
   source_url: string
   product_sku_snapshot: string
   inventory_sku: string
+  shop_name_chinese?: string | null
+  weight?: string | null
+  category_l3?: string | null
 }
 
 export type ExportOrderItem = {
@@ -111,6 +114,9 @@ export type ExportOrderItem = {
   unit_price: number
   total_price: number
   source_url: string | null
+  shop_name_chinese?: string | null
+  weight?: string | null
+  category_l3?: string | null
 }
 
 export type ExportOrder = {
@@ -201,6 +207,9 @@ export function mapOrderForExport(o: ExportOrderSource, lines: ExportLineSource[
       unit_price: unit || Math.round(total / qty),
       total_price: total,
       source_url: text(l.source_url) ?? chinaSourceUrl(l.product_url),
+      shop_name_chinese: text(l.shop_name_chinese),
+      weight: text(l.weight),
+      category_l3: text(l.category_l3),
     }
   })
   if (items.length === 0 && String(o.product_name ?? '').trim()) {
