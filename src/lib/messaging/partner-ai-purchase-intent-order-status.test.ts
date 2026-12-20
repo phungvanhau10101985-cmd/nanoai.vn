@@ -159,3 +159,31 @@ test('deictic product-page references attach page context while new searches and
   assert.equal(inboundTextRefersToCurrentPageProduct('có mẫu khác tương tự mẫu này không'), false)
   assert.equal(inboundTextRefersToCurrentPageProduct('kiểm tra đơn hàng của mình'), false)
 })
+
+test('Vietnamese size/deposit/height replies are not mistaken for order-status lookups', () => {
+  assert.equal(inboundTextLooksLikeOrderStatusAsk('size 40'), false)
+  assert.equal(inboundTextLooksLikeOrderStatusAsk('Tôi cọc 140'), false)
+  assert.equal(inboundTextLooksLikeOrderStatusAsk('Thư gửi yc tôi cọc 400'), false)
+  assert.equal(inboundTextLooksLikeOrderStatusAsk('cao 175'), false)
+  assert.equal(inboundTextLooksLikeOrderStatusAsk('nặng 65'), false)
+})
+
+test('sanitizePolicyReplyFacts preserves currency dots, domains, and paragraph breaks', () => {
+  const input =
+    'Shop 188.COM.VN nhận cọc tối thiểu 100.000đ; đơn từ 3.000.000đ trở lên cọc 30%.\n\nTrên Gudo.vn cũng áp dụng tương tự.'
+  const out = sanitizePolicyReplyFacts(input, 'có phải cọc không')
+  assert.equal(out, input)
+  assert.doesNotMatch(out, /100\. 000|3\. 000|188\. COM|Gudo\. vn/)
+})
+
+test('describing bag/clothing usage purpose is not a purchase pick list command', () => {
+  assert.equal(
+    inboundTextLooksLikePurchasePickListIntent(
+      'chị mua túi này để đi tiệc, đi chơi, size nhỏ khoảng 20 đựng điện thoại và một số đồ nhỏ'
+    ),
+    false
+  )
+  assert.equal(inboundTextLooksLikeLeadTimePolicyAsk('Hcm bao lâu có hàng shop, ngày 21 được không ạ'), true)
+  assert.equal(inboundTextLooksLikeLeadTimePolicyAsk('Hàng có thể về trước noel không'), true)
+  assert.equal(inboundTextLooksLikeLeadTimePolicyAsk('size 38 có hàng k'), false)
+})

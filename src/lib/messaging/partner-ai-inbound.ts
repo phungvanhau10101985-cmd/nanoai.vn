@@ -140,7 +140,19 @@ export function stripInboundBodyForIntentClassify(body: string): string {
 export function extractAnchoredPageContextSku(inboundBody: string): string | null {
   const match = String(inboundBody ?? '').match(/^\[Customer product SKU:\s*([^\]]+)\]/im)
   const sku = match?.[1]?.trim() ?? ''
-  return sku.length >= 2 && sku.length <= 64 ? sku : null
+  if (sku.length >= 2 && sku.length <= 64) return sku
+  const idMatch = String(inboundBody ?? '').match(/^\[Customer product inventory id:\s*([^\]]+)\]/im)
+  const invId = idMatch?.[1]?.trim() ?? ''
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(invId) ? invId : null
+}
+
+/** Tin shop ngay trước đó có đang xin mã đơn hoặc SĐT đặt hàng để tra cứu đơn không. */
+export function shopMessageAskedForOrderLookupId(lastShopBody: string | null | undefined): boolean {
+  const s = String(lastShopBody ?? '').trim()
+  if (!s) return false
+  return /(?:mã\s*đơn.{0,36}(?:số\s*điện\s*thoại|sđt)|(?:số\s*điện\s*thoại|sđt).{0,28}(?:lúc\s*đặt|đặt\s*hàng|kiểm\s*tra\s*đơn|tra\s*đơn|mã\s*đơn))/i.test(
+    s
+  )
 }
 
 async function classifyPartnerInboundIntent(input: {
@@ -538,9 +550,14 @@ export async function handlePartnerInboundForAi(input: {
       })
     }
 
+    // Hủy ngay job cũ đang chờ hoặc đang sleep giữa các bong bóng continuation trước khi gọi LLM phân loại (tránh chunk cũ chen sau tin mới).
+    await cancelPendingAiJobsForConversation(input.conversationId)
+
+    let lastShopOutboundBody: string | null = null
     if (isPgConfigured()) {
       try {
         const outbound = await fetchOutboundPayloadsAndBodiesNewestFirstPg(input.conversationId, 8)
+        lastShopOutboundBody = outbound[0]?.body ?? null
         const alreadyHanded = outbound.some((row) => humanZaloButtonFromPayload(row.raw_payload))
         if (!alreadyHanded) {
           const probe = stripInboundBodyForIntentClassify(
@@ -602,9 +619,16 @@ export async function handlePartnerInboundForAi(input: {
         ? input.intentClassifyText
         : input.inboundBody
     )
-    const orderStatusAsk = inboundTextLooksLikeOrderStatusAsk(probeForLookup)
+    const customerPhones = extractCustomerVnMobiles(probeForLookup)
+    const rawOrderStatusAsk = inboundTextLooksLikeOrderStatusAsk(probeForLookup)
     const policyWithoutTrack =
-      inboundTextLooksLikeShopPolicyAsk(probeForLookup) && !orderStatusAsk
+      inboundTextLooksLikeShopPolicyAsk(probeForLookup) && !rawOrderStatusAsk
+    const orderLookupPhoneReply =
+      !rawOrderStatusAsk &&
+      !policyWithoutTrack &&
+      customerPhones.length > 0 &&
+      shopMessageAskedForOrderLookupId(lastShopOutboundBody)
+    const orderStatusAsk = rawOrderStatusAsk || orderLookupPhoneReply
     const bareSku = extractBareProductSku(probeForLookup)
     const consultPhone = bareSku ? null : extractConsultCallbackPhone(probeForLookup)
     let inheritedSku: string | null = null
@@ -622,7 +646,6 @@ export async function handlePartnerInboundForAi(input: {
     const explicitProductSku = bareSku || inheritedSku
     const classifiedIntent = routeDecision?.intent ?? null
     const replacesClarifyOnly = classifiedIntent === 'clarify' || routeDecision == null
-    const customerPhones = extractCustomerVnMobiles(probeForLookup)
     const purchaseAsk = inboundTextLooksLikePurchasePickListIntent(probeForLookup)
     if (customerPhones.length > 0) {
       void emailShopAdminsCustomerPhoneLead({
@@ -934,10 +957,15 @@ export async function handlePartnerInboundForAi(input: {
       const typingHi = Math.max(settings.typing_pause_min_ms, settings.typing_pause_max_ms)
       return { show: true, maxWaitMs: typingHi + 10_000 }
     }
+    const skipPurchasePickForConsultFollowUp =
+      routeDecision?.source === 'ai_classifier' &&
+      routeDecision.intent === 'follow_up_current_product' &&
+      routeDecision.salesStage !== 'purchase_ready'
     if (
       !skipPurchasePickBranch &&
       !skipPurchasePickForCustomerImage &&
       !skipPurchasePickForAfterSales &&
+      !skipPurchasePickForConsultFollowUp &&
       inboundTextLooksLikePurchasePickListIntent(input.inboundBody)
     ) {
       const cards = await buildPurchasePickListCardsFromConversation(input.partnerId, input.conversationId)

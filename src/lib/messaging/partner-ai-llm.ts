@@ -4,6 +4,7 @@ import {
   fetchConversationUiLocaleFromPg,
   fetchCustomerCareConversationByIdPg,
   fetchCustomerCareTranscriptLinesFromPg,
+  fetchRecentCustomerInboundBodiesFromPg,
 } from '@/lib/db/customer-care-pg'
 import type { GuestProfileGender } from '@/lib/db/messaging-guest-pg'
 import { fetchNanoaiChatProfileFromPg } from '@/lib/db/profiles-repo'
@@ -12,11 +13,18 @@ import {
   FASHION_CHINESE_JIN_SIZE_WEIGHT_AI_PROMPT,
 } from '@/lib/messaging/fashion-size-weight-units'
 import {
+  extractKnownCustomerFitInfo,
   fashionSizeRecommendationPrompt,
+  formatKnownCustomerFitPromptBlock,
   resolveFashionSizeRecommendation,
   sizeSignalTextFromRecentInbound,
   type FashionSizeRecommendation,
+  type KnownCustomerFitInfo,
 } from '@/lib/messaging/fashion-size-recommendation'
+import {
+  inventoryRowLooksLikeBagAccessory,
+  inventoryRowLooksLikeShoes,
+} from '@/lib/messaging/partner-ai-fit-question'
 import {
   buildPartnerAiWarehouseVndPricingNote,
   shouldMarkInventoryPricesAsVndForAi,
@@ -916,6 +924,8 @@ export async function buildPartnerAiContext(
   /** Dòng kho đã chọn để gửi link tính năng. Ngành khác luôn null. */
   itFeatureLinkRows: Database['public']['Tables']['messaging_partner_inventory']['Row'][] | null
   deterministicSizeRecommendation: FashionSizeRecommendation | null
+  knownCustomerFit: KnownCustomerFitInfo | null
+  fitProductSizes: string[] | null
 }> {
   const effectiveLocaleOpts = await resolvePartnerAiLocaleOpts(conversationId, localeOpts)
   let isFashionPartner = false
@@ -1052,11 +1062,11 @@ export async function buildPartnerAiContext(
     try {
       const transcriptLimit =
         partnerAiRouteIntent === 'policy_or_order_support'
-          ? 6
+          ? 8
           : partnerAiRouteIntent === 'new_product_search' ||
               partnerAiRouteIntent === 'similar_alternatives'
-            ? 8
-            : 5
+            ? 10
+            : 12
       const rows = await fetchCustomerCareTranscriptLinesFromPg(conversationId, transcriptLimit)
       if (rows?.length) chronological = rows
     } catch (e) {
@@ -1118,6 +1128,13 @@ export async function buildPartnerAiContext(
   let contextReplyAnchorRow: Database['public']['Tables']['messaging_partner_inventory']['Row'] | null = null
   if (
     routeAllowsProductContext &&
+    !similarCatalogVersusLastConsulted &&
+    explicitSkuRows.length > 0
+  ) {
+    /** Khách nêu rõ mã SP mới trong tin này (vd. «Mã SP: Cx0532») — neo theo đúng mã mới, không kéo page_context cũ. */
+    contextReplyAnchorRow = explicitSkuRows[0]
+  } else if (
+    routeAllowsProductContext &&
     effectiveLocaleOpts?.channel === 'widget' &&
     widgetIntent === 'context_reply' &&
     isPgConfigured()
@@ -1138,6 +1155,34 @@ export async function buildPartnerAiContext(
         if (row) {
           contextReplyAnchorRow = row
           break
+        }
+      }
+      // Nếu tin shop mới hơn đã tư vấn 1 thẻ SP duy nhất (vd. khách chuyển mã bằng chữ), ưu tiên thẻ mới đó thay vì page_context cũ hơn.
+      if (
+        chronological[i]?.direction === 'outbound' &&
+        raw &&
+        typeof raw === 'object' &&
+        !Array.isArray(raw)
+      ) {
+        const cards = (raw as { ai_product_cards?: unknown }).ai_product_cards
+        if (Array.isArray(cards) && cards.length === 1 && cards[0] && typeof cards[0] === 'object') {
+          const card = cards[0] as { inventory_id?: unknown; sku?: unknown }
+          const cardInvId = typeof card.inventory_id === 'string' ? card.inventory_id.trim() : ''
+          if (cardInvId) {
+            const row = await fetchPartnerInventoryRowByIdForPartnerFromPg(partnerId, cardInvId)
+            if (row) {
+              contextReplyAnchorRow = row
+              break
+            }
+          }
+          const cardSku = typeof card.sku === 'string' ? card.sku.trim() : ''
+          if (cardSku) {
+            const row = await fetchPartnerInventoryRowByComparableSkuFromPg(partnerId, cardSku)
+            if (row) {
+              contextReplyAnchorRow = row
+              break
+            }
+          }
         }
       }
     }
@@ -1264,6 +1309,8 @@ ${humanShopFactsBlock}`,
       isItPartner,
       itFeatureLinkRows: null,
       deterministicSizeRecommendation: null,
+      knownCustomerFit: null,
+      fitProductSizes: null,
     }
   }
 
@@ -1309,6 +1356,8 @@ ${humanShopFactsBlock}`,
       isItPartner,
       itFeatureLinkRows: null,
       deterministicSizeRecommendation: null,
+      knownCustomerFit: null,
+      fitProductSizes: null,
     }
   }
 
@@ -1934,12 +1983,30 @@ Dưới đây là **toàn bộ dữ liệu kho** của **một** sản phẩm �
   }
 
   const sizeRow = isFashionPartner && invForContext.length === 1 ? invForContext[0] : null
+  const fitProductSizes =
+    sizeRow && Array.isArray(sizeRow.sizes_json)
+      ? sizeRow.sizes_json.map((s) => String(s ?? '').trim()).filter(Boolean)
+      : null
+  let inboundBodiesForFit: string[] = chronological
+    .filter((m) => m.direction === 'inbound')
+    .map((m) => m.body)
+  if (sizeRow && !cardConsultIsolatedThread && isPgConfigured()) {
+    try {
+      const recentInbounds = await fetchRecentCustomerInboundBodiesFromPg(conversationId, 30)
+      if (recentInbounds?.length) inboundBodiesForFit = recentInbounds
+    } catch (e) {
+      console.warn('[partner-ai-llm] recent inbound bodies for fit', e)
+    }
+  }
+  const latestTrimForFit = String(latestCustomerMessage ?? '').trim()
+  if (latestTrimForFit && inboundBodiesForFit[inboundBodiesForFit.length - 1] !== latestTrimForFit) {
+    inboundBodiesForFit = [...inboundBodiesForFit, latestTrimForFit]
+  }
+  const knownCustomerFit: KnownCustomerFitInfo | null =
+    sizeRow && !cardConsultIsolatedThread ? extractKnownCustomerFitInfo(inboundBodiesForFit) : null
   const deterministicSizeRecommendation = sizeRow
     ? resolveFashionSizeRecommendation(
-        sizeSignalTextFromRecentInbound(
-          latestCustomerMessage,
-          chronological.filter((m) => m.direction === 'inbound').map((m) => m.body)
-        ),
+        sizeSignalTextFromRecentInbound(latestCustomerMessage, inboundBodiesForFit),
         sizeRow.sizes_json, {
         name: sizeRow.name,
         categoryL1: sizeRow.category_l1,
@@ -1957,8 +2024,16 @@ Dưới đây là **toàn bộ dữ liệu kho** của **một** sản phẩm �
       })
     : null
   const deterministicSizeBlock = deterministicSizeRecommendation
-    ? fashionSizeRecommendationPrompt(deterministicSizeRecommendation)
+    ? fashionSizeRecommendationPrompt(deterministicSizeRecommendation, knownCustomerFit)
     : ''
+  const knownCustomerFitBlock =
+    sizeRow && knownCustomerFit
+      ? formatKnownCustomerFitPromptBlock(knownCustomerFit, {
+          isShoes: inventoryRowLooksLikeShoes(sizeRow),
+          isBag: inventoryRowLooksLikeBagAccessory(sizeRow),
+          sizes: fitProductSizes,
+        })
+      : ''
 
   const bareProductSku = extractBareProductSku(latestCustomerMessage)
   const consultCallbackPhone = consultCallbackPhoneFromRaw(triggerRawPayload)
@@ -1995,7 +2070,7 @@ ${transcript}
 ${conversationFocusBlock}${followUpSnapshotBlock}
 
 Tin nhắn mới nhất của khách:
-${latestCustomerMessage}${deterministicSizeBlock}${bareSkuMissBlock}${consultPhoneBlock}${phoneLeadBlock}
+${latestCustomerMessage}${deterministicSizeBlock}${knownCustomerFitBlock}${bareSkuMissBlock}${consultPhoneBlock}${phoneLeadBlock}
 ${
   realUsePhotoLimitExceeded
     ? `
@@ -2087,6 +2162,8 @@ ${salesConversionStageBlock}`
     isItPartner,
     itFeatureLinkRows: itFeatureLinkRows && itFeatureLinkRows.length > 0 ? itFeatureLinkRows : null,
     deterministicSizeRecommendation,
+    knownCustomerFit,
+    fitProductSizes,
   }
 }
 

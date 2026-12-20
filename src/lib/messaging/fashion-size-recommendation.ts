@@ -117,6 +117,15 @@ function parseHeightCm(text: string): number | null {
     const total = Number(meter[1]) * 100 + cm
     if (total >= 80 && total <= 230) return total
   }
+  const decimalMeter =
+    text.match(/(?:^|[^\d])([12])[.,](\d{1,2})\s*m(?=$|[^\p{L}\p{N}])/iu) ??
+    text.match(/(?:cao|height)\s*([12])[.,](\d{1,2})(?!\d)/iu)
+  if (decimalMeter) {
+    const cmPart = decimalMeter[2]
+    const cm = cmPart.length === 1 ? Number(cmPart) * 10 : Number(cmPart)
+    const total = Number(decimalMeter[1]) * 100 + cm
+    if (total >= 120 && total <= 230) return total
+  }
   const cm = text.match(CUSTOMER_HEIGHT_CM_RE)
   if (cm) {
     const total = numberOf(cm[1])
@@ -192,25 +201,177 @@ function parseBodySignals(text: string): BodySignals {
   }
 }
 
-/** Ghép số đo ở tin trước chỉ khi tin hiện tại đang hỏi size / đã có một phần số đo. */
+export type KnownCustomerFitInfo = {
+  heightCm: number | null
+  weightKg: number | null
+  usualApparelSize: string | null
+  shoeSizeEu: string | null
+}
+
+const OTHER_RECIPIENT_BUY_RE =
+  /(?:mua|tìm|chọn|đặt|lấy|xem)\s*(?:tặng|cho)\s*(?:bố|ba|mẹ|chồng|vợ|con|bạn|người\s*thân|anh\s*trai|chị\s*gái|em\s*trai|em\s*gái|ông|bà)(?=$|[^\p{L}\p{N}])/iu
+
+const CATALOG_SPEC_SIZE_ASK_RE =
+  /(?:số\s*đo|so\s*do|dài\s*áo|dai\s*ao|rộng\s*vai|rong\s*vai|dài\s*tay|dai\s*tay|(?:size|sz|cỡ|co)\s*(?:bé|be|nhỏ|nho|lớn|lon|to)\s*nhất|(?:có|co)\s*(?:những|cac|các)?\s*(?:size|sz|cỡ|co)\s*(?:nào|nao|gì|gi))/iu
+
+function extractKnownShoeSizeEu(raw: string): string | null {
+  const text = foldSizeText(raw).trim()
+  if (!text) return null
+  const worn = text.match(
+    /(?:thuong|hay)\s*di\s*(?:(?:size|sz|co)\s*(?:giay|dep|chan)?\s*)?(3[2-9]|4[0-9]|50)(?=$|[^0-9a-z%])/u
+  )
+  if (worn) return worn[1]
+  const labeled = text.match(
+    /(?:^|[^a-z0-9])(?:size|sz|co)\s*(?:giay|dep|chan)?\s*(3[2-9]|4[0-9]|50)(?!\s*(?:cm|mm|kg|%|k|tr|trieu|ngay|inch|in))\b/u
+  )
+  if (labeled) return labeled[1]
+  const bareWithPrefix = text.match(
+    /^(?:s|sz|size|co)\s*(3[2-9]|4[0-9]|50)(?:\s*[,/-]\s*[a-z0-9\s]{1,24}|\s*(?:nhe|nha|a))?[.!]?$/u
+  )
+  if (bareWithPrefix) return bareWithPrefix[1]
+  const bareNumber = text.match(
+    /^(3[2-9]|4[0-9]|50)(?:\s*,\s*[a-z\s]{1,20}|\s*(?:nhe|nha|a))?[.!]?$/u
+  )
+  if (bareNumber) return bareNumber[1]
+  return null
+}
+
+/**
+ * Trích số đo / size khách ĐÃ cung cấp trong toàn bộ lịch sử tin nhắn inbound gần đây
+ * (quét mới nhất → cũ nhất để số đo khách đính chính sau thắng).
+ */
+export function extractKnownCustomerFitInfo(inboundMessagesNewestLast: string[]): KnownCustomerFitInfo {
+  const lines = inboundMessagesNewestLast.map((s) => String(s ?? '').trim()).filter(Boolean)
+  if (!lines.length) {
+    return { heightCm: null, weightKg: null, usualApparelSize: null, shoeSizeEu: null }
+  }
+  const latest = lines[lines.length - 1]
+  const latestSignals = parseBodySignals(latest)
+  const latestUsual = extractUsualWornSize(latest)
+  const latestShoe = extractKnownShoeSizeEu(latest)
+  if (
+    OTHER_RECIPIENT_BUY_RE.test(latest) &&
+    latestSignals.heightCm == null &&
+    latestSignals.weightKg == null &&
+    latestUsual == null &&
+    latestShoe == null
+  ) {
+    return { heightCm: null, weightKg: null, usualApparelSize: null, shoeSizeEu: null }
+  }
+
+  let heightCm: number | null = null
+  let weightKg: number | null = null
+  let usualApparelSize: string | null = null
+  let shoeSizeEu: string | null = null
+
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]
+    if (heightCm == null || weightKg == null) {
+      const sig = parseBodySignals(line)
+      if (heightCm == null && sig.heightCm != null) heightCm = sig.heightCm
+      if (weightKg == null && sig.weightKg != null) weightKg = sig.weightKg
+    }
+    if (usualApparelSize == null) {
+      const usual = extractUsualWornSize(line)
+      if (usual && !/^\d{2}$/.test(usual.size)) {
+        usualApparelSize = usual.size
+      }
+    }
+    if (shoeSizeEu == null) {
+      const shoe = extractKnownShoeSizeEu(line)
+      if (shoe) shoeSizeEu = shoe
+    }
+    if (heightCm != null && weightKg != null && usualApparelSize != null && shoeSizeEu != null) break
+  }
+
+  return { heightCm, weightKg, usualApparelSize, shoeSizeEu }
+}
+
+export function formatKnownCustomerFitPromptBlock(
+  known: KnownCustomerFitInfo | null | undefined,
+  options: { isShoes: boolean; isBag: boolean; sizes?: string[] | null }
+): string {
+  if (!known || options.isBag) return ''
+  if (options.isShoes) {
+    if (!known.shoeSizeEu) return ''
+    return `\n\n[Thông tin size khách đã cung cấp trong hội thoại]\nKhách đã cho biết size giày: ${known.shoeSizeEu}. TUYỆT ĐỐI KHÔNG hỏi lại khách thường đi size giày bao nhiêu. Nếu khách đang hỏi câu khác (đế, chất liệu, màu, ảnh...), chỉ trả lời đúng câu hỏi đó và không lặp lại câu hỏi xin size giày.`
+  }
+
+  const parts: string[] = []
+  if (known.heightCm != null) parts.push(`cao ${known.heightCm} cm`)
+  if (known.weightKg != null) parts.push(`nặng ${known.weightKg} kg`)
+  if (known.usualApparelSize) parts.push(`thường mặc size ${known.usualApparelSize}`)
+  if (!parts.length) return ''
+
+  const heightSizes = listedUniformNumbers(
+    Array.isArray(options.sizes) ? options.sizes.map((s) => String(s ?? '')) : [],
+    3,
+    140,
+    230
+  )
+  let heightSizeNote = ''
+  if (heightSizes && known.heightCm != null) {
+    const chosen = heightSizes.find((n) => n >= known.heightCm!) ?? heightSizes[heightSizes.length - 1]
+    heightSizeNote = ` (mẫu này tính size theo chiều cao ${heightSizes.join(', ')} → cỡ tương ứng ${chosen})`
+  }
+
+  const forbidden: string[] = []
+  if (known.heightCm != null && (known.weightKg != null || heightSizes)) {
+    forbidden.push('TUYỆT ĐỐI KHÔNG hỏi lại chiều cao hay cân nặng của khách')
+  } else if (known.heightCm != null) {
+    forbidden.push(`KHÔNG hỏi lại chiều cao (đã có ${known.heightCm} cm)`)
+  } else if (known.weightKg != null) {
+    forbidden.push(`KHÔNG hỏi lại cân nặng (đã có ${known.weightKg} kg)`)
+  }
+  if (known.usualApparelSize) {
+    forbidden.push(`KHÔNG hỏi lại khách hay mặc size gì (đã có size ${known.usualApparelSize})`)
+  } else if (heightSizes && known.heightCm != null) {
+    forbidden.push('KHÔNG hỏi thêm size chữ S/M/L')
+  }
+
+  return `\n\n[Thông tin số đo/size khách đã cung cấp trong hội thoại]\nKhách đã cho biết: ${parts.join(', ')}${heightSizeNote}. ${forbidden.join('; ')}. Nếu khách đang hỏi nội dung khác (ảnh, video, kiểu dáng, phối đồ, chất liệu, số đo cụ thể...), chỉ trả lời đúng câu hỏi đó và không lặp lại câu hỏi xin số đo.`
+}
+
+/** Ghép số đo / size hay mặc ở tin trước chỉ khi tin hiện tại đang hỏi size hoặc đã có một phần số đo. */
 export function sizeSignalTextFromRecentInbound(latest: string, inboundNewestLast: string[]): string {
   const latestTrim = String(latest ?? '').trim()
   const own = parseBodySignals(latestTrim)
-  if (own.heightCm != null && own.weightKg != null) return latestTrim
+  const ownUsual = extractUsualWornSize(latestTrim)
+  const priorLines = inboundNewestLast
+    .map((line) => String(line ?? '').trim())
+    .filter((line) => line && line !== latestTrim)
+    .slice(-6)
+  if (own.heightCm != null && own.weightKg != null) {
+    if (!ownUsual) {
+      const priorUsual = priorLines.filter((line) => extractUsualWornSize(line) != null).slice(-1)
+      if (priorUsual.length > 0) return `${priorUsual.join('\n')}\n${latestTrim}`
+    }
+    return latestTrim
+  }
+  if (
+    own.heightCm == null &&
+    own.weightKg == null &&
+    ownUsual == null &&
+    CATALOG_SPEC_SIZE_ASK_RE.test(latestTrim)
+  ) {
+    return latestTrim
+  }
   const looksLikeMeasure =
     own.heightCm != null ||
     own.weightKg != null ||
+    ownUsual != null ||
     /\d{2,3}\s*[x×]\s*\d{2,3}/.test(latestTrim) ||
-    /size|cỡ|cao|nặng|nang/i.test(latestTrim)
+    /size|sizze|sezi|side|\bsz\b|cỡ|cao|nặng|nang|\b(?:[2-5]\s*x{1,2}l|xxl|xxxl|xl|xs)\b/i.test(latestTrim)
   if (!looksLikeMeasure) return latestTrim
-  const priors = inboundNewestLast
-    .map((line) => String(line ?? '').trim())
-    .filter((line) => line && line !== latestTrim)
-    .slice(-5)
-    .filter((line) => {
-      const signals = parseBodySignals(line)
-      return signals.heightCm != null || signals.weightKg != null || /\d{2,3}\s*[x×]\s*\d{2,3}/.test(line)
-    })
+  const priors = priorLines.filter((line) => {
+    const signals = parseBodySignals(line)
+    return (
+      signals.heightCm != null ||
+      signals.weightKg != null ||
+      /\d{2,3}\s*[x×]\s*\d{2,3}/.test(line) ||
+      (!ownUsual && extractUsualWornSize(line) != null)
+    )
+  })
   if (!priors.length) return latestTrim
   return `${priors.join('\n')}\n${latestTrim}`
 }
@@ -469,21 +630,27 @@ function foldSizeText(raw: string): string {
     .toLowerCase()
 }
 
-/** Size khách hay mặc. Câu «size X có vừa không» không tính. */
+/** Size khách hay mặc. Câu «size X có vừa không» hoặc «nên mặc 2XL hay 3XL» không tính. */
 function extractUsualWornSize(raw: string): { size: string; looser: boolean } | null {
-  const text = foldSizeText(raw)
+  const text = foldSizeText(raw).replace(/(^|[^a-z0-9])([2-5])\s*x{1,2}l\b/gu, '$1$2xl')
   const looser = /rong hon|thoai mai hon|dong hon/.test(text)
+  const sizeLabel = '(?:size|sizze|sezi|side|sz|co)'
   const token = '(5xl|4xl|3xl|xxxl|2xl|xxl|xl|xs|s|m|l|3[2-9]|4[0-9]|50)'
   const worn = text.match(
-    new RegExp(`(?:thuong|hay)\\s*(?:mac|di|dung)\\s*(?:size|sz|co)?\\s*${token}\\b`, 'u')
+    new RegExp(`(?:thuong|hay)\\s*(?:mac|di|dung)\\s*(?:la\\s*|:?\\s*)?(?:${sizeLabel}\\s*)?${token}\\b`, 'u')
   )
   if (worn) return { size: canonicalSize(worn[1]), looser }
-  if (/co vua|duoc khong|vua khong|vua ko/.test(text)) return null
-  const stated = text.match(new RegExp(`(?:^|[^a-z0-9])(?:mac|di)\\s+(?:size|sz|co)\\s+${token}\\b`, 'u'))
+  if (
+    /co vua|duoc khong|vua khong|vua ko|nen\s*(?:mac|di|chon)/.test(text) ||
+    new RegExp(`(?:^|\\s)hay\\s+(?:${sizeLabel}\\s+)?${token}\\b`, 'u').test(text)
+  ) {
+    return null
+  }
+  const stated = text.match(new RegExp(`(?:^|[^a-z0-9])(?:mac|di)\\s+(?:la\\s+)?${sizeLabel}\\s+${token}\\b`, 'u'))
   if (stated) return { size: canonicalSize(stated[1]), looser }
   const trimmed = text.trim()
   const bare =
-    trimmed.match(new RegExp(`^(?:size|sz|co)\\s+${token}\\s*(?:nhe|nha|a)?[.!]?$`, 'u')) ||
+    trimmed.match(new RegExp(`^${sizeLabel}\\s+${token}\\s*(?:nhe|nha|a)?[.!]?$`, 'u')) ||
     trimmed.match(new RegExp(`^${token}\\s*(?:nhe|nha|a)?[.!]?$`, 'u'))
   if (bare) return { size: canonicalSize(bare[1]), looser }
   return null
@@ -492,6 +659,20 @@ function extractUsualWornSize(raw: string): { size: string; looser: boolean } | 
 function applyUsualSizeChoice(text: string, result: FashionSizeRecommendation): FashionSizeRecommendation {
   const usual = extractUsualWornSize(text)
   if (!usual) return result
+  const isProductHeightOnly =
+    result.source === 'product' &&
+    result.candidateSizes.length >= 2 &&
+    result.candidateSizes.every((s) => /^\d{3}$/.test(s))
+  if (isProductHeightOnly && !/^\d{3}$/.test(usual.size)) {
+    return { ...result, askUsualSize: false }
+  }
+  const isProductShoeOnly =
+    result.source === 'product' &&
+    result.candidateSizes.length >= 2 &&
+    result.candidateSizes.every((s) => /^\d{2}$/.test(s) && Number(s) >= 32 && Number(s) <= 50)
+  if (isProductShoeOnly && !/^\d{2}$/.test(usual.size)) {
+    return { ...result, askUsualSize: false }
+  }
   const chosen = usual.looser ? bumpApparelOrShoeSize(usual.size) : usual.size
   return {
     ...result,
@@ -636,10 +817,14 @@ export function resolveFashionSizeRecommendation(
   )
 }
 
-export function fashionSizeRecommendationPrompt(result: FashionSizeRecommendation): string {
-  const ask = result.askUsualSize
-    ? 'Kèm đúng một câu hỏi: khách hay mặc size gì (nếu khách chưa nói).'
-    : ''
+export function fashionSizeRecommendationPrompt(
+  result: FashionSizeRecommendation,
+  knownFit?: KnownCustomerFitInfo | null
+): string {
+  const ask =
+    result.askUsualSize && !knownFit?.usualApparelSize
+      ? 'Kèm đúng một câu hỏi: khách hay mặc size gì (nếu khách chưa nói).'
+      : ''
   if (result.preferUsualSize && result.recommendedSize) {
     const fit = result.usualSizeLooser
       ? `Khách muốn rộng hơn nên chốt size ${result.recommendedSize}, lớn hơn một size so với size hay mặc.`
@@ -651,9 +836,9 @@ export function fashionSizeRecommendationPrompt(result: FashionSizeRecommendatio
     const min = result.candidateSizes[0]
     const below = result.heightCm != null && min != null && result.heightCm < Number(min)
     if (below) {
-      return `\n\n[Kết quả chọn size — số chiều cao trên sản phẩm]\nDanh sách size là số chiều cao (${listed}), không phải S/M/L. Khách cao ${result.heightCm} cm, thấp hơn size nhỏ nhất ${min}. Nói size nhỏ nhất đang có là ${result.recommendedSize}. Không bịa size chữ.`
+      return `\n\n[Kết quả chọn size — số chiều cao trên sản phẩm]\nDanh sách size là số chiều cao (${listed}), không phải S/M/L. Khách cao ${result.heightCm} cm, thấp hơn size nhỏ nhất ${min}. Nói size nhỏ nhất đang có là ${result.recommendedSize}. Không bịa size chữ. Không hỏi lại chiều cao/cân nặng đã có và không hỏi khách hay mặc size chữ.`
     }
-    return `\n\n[Kết quả chọn size — số chiều cao trên sản phẩm]\nDanh sách size là số chiều cao (${listed}), không phải S/M/L. Khách cao ${result.heightCm} cm. Tư vấn đúng size ${result.recommendedSize}. Không đổi sang size chữ.`
+    return `\n\n[Kết quả chọn size — số chiều cao trên sản phẩm]\nDanh sách size là số chiều cao (${listed}), không phải S/M/L. Khách cao ${result.heightCm} cm. Tư vấn đúng size ${result.recommendedSize}. Không đổi sang size chữ. Không hỏi lại chiều cao/cân nặng đã có và không hỏi khách hay mặc size chữ.`
   }
   if (
     result.source === 'product' &&
@@ -661,6 +846,7 @@ export function fashionSizeRecommendationPrompt(result: FashionSizeRecommendatio
     result.candidateSizes.length >= 2 &&
     result.candidateSizes.every((size) => /^\d{3}$/.test(size))
   ) {
+    if (knownFit?.heightCm != null) return ''
     return `\n\n[Kết quả chọn size — số chiều cao trên sản phẩm]\nSản phẩm chỉ có size chiều cao ${result.candidateSizes.join(', ')}. Chưa có chiều cao của khách. Hỏi chiều cao. Không bịa S/M/L.`
   }
   if (

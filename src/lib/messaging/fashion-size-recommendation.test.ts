@@ -2,8 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   enforceFashionSizeRecommendation,
+  extractKnownCustomerFitInfo,
   fashionSizeRecommendationPrompt,
   finalizeFashionSizeCustomerMessage,
+  formatKnownCustomerFitPromptBlock,
   resolveFashionSizeRecommendation,
   sizeSignalTextFromRecentInbound,
 } from './fashion-size-recommendation'
@@ -214,4 +216,133 @@ test('Unicode Vietnamese "size số đông" is never mangled into "size Mố đ�
   )
   assert.match(finalized, /chuẩn size số đông/)
   assert.doesNotMatch(finalized, /size Mố/i)
+})
+
+test('usual worn size with "là" ("Áo thun hay mặc là size xxl") is remembered when height/weight is repeated', () => {
+  const direct = resolveFashionSizeRecommendation('Áo thun hay mặc là size xxl', ['M', 'L', 'XL', 'XXL'], {
+    name: 'Áo khoác phao nam',
+    categoryL1: 'Thời trang Nam',
+  })
+  assert.equal(direct.preferUsualSize, true)
+  assert.equal(direct.recommendedSize, 'XXL')
+  assert.equal(direct.askUsualSize, false)
+
+  const combined = sizeSignalTextFromRecentInbound('Cao 1m68 nặng 85kg', [
+    'Cao 1m68 nặng 85kg',
+    'Áo thun hay mặc là size xxl',
+  ])
+  const afterRepeat = resolveFashionSizeRecommendation(combined, ['M', 'L', 'XL', 'XXL'], {
+    name: 'Áo khoác phao nam',
+    categoryL1: 'Thời trang Nam',
+  })
+  assert.equal(afterRepeat.preferUsualSize, true)
+  assert.equal(afterRepeat.recommendedSize, 'XXL')
+  assert.equal(afterRepeat.askUsualSize, false)
+})
+
+test('typo size choice ("nên mặc sizze 2XL hay 3 XL") keeps prior height/weight instead of dropping it', () => {
+  const combined = sizeSignalTextFromRecentInbound('nên mặc sizze 2XL hay 3 XL', ['Mình cao 1,7m; nặng 85 kg'])
+  const result = resolveFashionSizeRecommendation(combined, ['L', 'XL', 'XXL', '3XL'], {
+    name: 'Áo khoác dạ nam',
+    categoryL1: 'Thời trang Nam',
+  })
+  assert.equal(result.heightCm, 170)
+  assert.equal(result.weightKg, 85)
+  assert.equal(result.recommendedSize, 'XXL')
+  assert.equal(result.preferUsualSize, undefined)
+})
+
+test('height-only product keeps height size when customer replies "2 xxl" after giving height/weight', () => {
+  const combined = sizeSignalTextFromRecentInbound('2 xxl', ['Cao 1,8 nặng 90 kg'])
+  const result = resolveFashionSizeRecommendation(combined, ['170', '175', '180', '185', '190', '195'], {
+    name: 'Áo khoác phao nam',
+    categoryL1: 'Thời trang Nam',
+  })
+  assert.equal(result.source, 'product')
+  assert.equal(result.status, 'exact')
+  assert.equal(result.recommendedSize, '180')
+  assert.equal(result.askUsualSize, false)
+  assert.equal(result.preferUsualSize, undefined)
+})
+
+test('extractKnownCustomerFitInfo remembers height, weight, usual size and shoe size across earlier turns', () => {
+  const convA8796 = extractKnownCustomerFitInfo([
+    'Mình quan tâm mẫu này "A8796", shop tư vấn cho mình nhé.',
+    'cao 166 cm, nặng 67kg, thường mặc size M',
+    'nhưng tôi định khoác ngoài áo vest',
+    'nên cần biết số đo size M hoặc L',
+  ])
+  assert.deepEqual(convA8796, {
+    heightCm: 166,
+    weightKg: 67,
+    usualApparelSize: 'M',
+    shoeSizeEu: null,
+  })
+
+  const convB5601 = extractKnownCustomerFitInfo([
+    'Tôi cao 1m70',
+    '1m70, khoảng 68  kg',
+    'Nhưng phải cọc à shop?',
+    'Xem video thì lại là cổ bẻ?',
+    'Nhưng kiểu trong video và kiểu ảnh chụp đang khác nhau. Vậy kiểu nào đúng shop ơi?',
+  ])
+  assert.deepEqual(convB5601, {
+    heightCm: 170,
+    weightKg: 68,
+    usualApparelSize: null,
+    shoeSizeEu: null,
+  })
+
+  const convShoes = extractKnownCustomerFitInfo([
+    'Mình quan tâm mẫu này "Ci6693", shop tư vấn cho mình nhé.',
+    'S41',
+    'De có mềm ko em và đế bao nhieu cm',
+  ])
+  assert.equal(convShoes.shoeSizeEu, '41')
+
+  const nonShoeNumbers = extractKnownCustomerFitInfo([
+    'chị cần túi khoảng 40cm',
+    'Tôi cọc 40%',
+    'Đế cao 5cm',
+  ])
+  assert.equal(nonShoeNumbers.shoeSizeEu, null)
+
+  const giftForOther = extractKnownCustomerFitInfo([
+    'cao 166 cm, nặng 67kg, thường mặc size M',
+    'Mình muốn mua tặng bố mình mẫu này',
+  ])
+  assert.deepEqual(giftForOther, {
+    heightCm: null,
+    weightKg: null,
+    usualApparelSize: null,
+    shoeSizeEu: null,
+  })
+})
+
+test('height-only product does not inject "Chưa có chiều cao của khách. Hỏi chiều cao." once height is known', () => {
+  const sizes = ['170', '175', '180', '185', '190', '195']
+  const result = resolveFashionSizeRecommendation('Xem video thì lại là cổ bẻ?', sizes, {
+    name: 'Áo khoác dạ nam B5601',
+    categoryL1: 'Thời trang nam',
+  })
+  assert.match(fashionSizeRecommendationPrompt(result), /Chưa có chiều cao/)
+  const known = { heightCm: 170, weightKg: 68, usualApparelSize: null, shoeSizeEu: null }
+  assert.equal(fashionSizeRecommendationPrompt(result, known), '')
+  const block = formatKnownCustomerFitPromptBlock(known, { isShoes: false, isBag: false, sizes })
+  assert.match(block, /cao 170 cm, nặng 68 kg/)
+  assert.match(block, /cỡ tương ứng 170/)
+  assert.match(block, /KHÔNG hỏi lại chiều cao hay cân nặng/)
+})
+
+test('catalog measurement or smallest-size questions do not inject personal size override', () => {
+  assert.equal(
+    sizeSignalTextFromRecentInbound('Sz bé nhất là sz gì ạ', ['172 cm, nặng 69 kg vừa sz gì ạ']),
+    'Sz bé nhất là sz gì ạ'
+  )
+  assert.equal(
+    sizeSignalTextFromRecentInbound('nên cần biết số đo size M hoặc L', [
+      'cao 166 cm, nặng 67kg, thường mặc size M',
+    ]),
+    'nên cần biết số đo size M hoặc L'
+  )
 })

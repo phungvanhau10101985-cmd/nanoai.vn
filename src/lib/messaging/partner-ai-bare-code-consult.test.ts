@@ -2,6 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createPartnerAiRouteDecision, resolvePartnerAiFinalRouteDecision } from './partner-ai-intent-router'
 import {
+  extractAnchoredPageContextSku,
+  shopMessageAskedForOrderLookupId,
+} from './partner-ai-inbound'
+import {
   extractBareProductSku,
   extractConsultCallbackPhone,
   inheritBareProductSkuFromPriorInbounds,
@@ -119,4 +123,36 @@ test('anchored page_context SKU upgrades clarify to explicit_sku_consult without
   })
   assert.equal(kept.intent, 'new_product_search')
   assert.equal(kept.reason, 'search')
+})
+
+test('extractAnchoredPageContextSku supports SKU and UUID inventory_id fallback', () => {
+  assert.equal(extractAnchoredPageContextSku('tư vấn\n[Customer product SKU: E0425]'), 'E0425')
+  assert.equal(
+    extractAnchoredPageContextSku(
+      '📷\n[Customer product inventory id: 0dcc5f72-cb1a-4895-bee4-a4de3e982060]'
+    ),
+    '0dcc5f72-cb1a-4895-bee4-a4de3e982060'
+  )
+  assert.equal(extractAnchoredPageContextSku('tư vấn'), null)
+})
+
+test('shopMessageAskedForOrderLookupId detects order-check prompts and ignores normal shopping replies', () => {
+  assert.equal(
+    shopMessageAskedForOrderLookupId(
+      'Chị cho em xin mã đơn hoặc số điện thoại đặt hàng để em kiểm tra tình trạng đơn giúp chị nhé.'
+    ),
+    true
+  )
+  assert.equal(
+    shopMessageAskedForOrderLookupId(
+      'Dạ chị gửi giúp em số điện thoại lúc đặt hàng, hoặc mã đơn (DH…) / mã vận đơn — em tra đơn mới nhất theo số đó ngay ạ.'
+    ),
+    true
+  )
+  assert.equal(
+    shopMessageAskedForOrderLookupId(
+      'Anh cho em biết chiều cao, cân nặng và anh hay mặc size gì để em tư vấn size chuẩn nhé.'
+    ),
+    false
+  )
 })

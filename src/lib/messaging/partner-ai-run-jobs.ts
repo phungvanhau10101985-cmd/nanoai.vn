@@ -20,6 +20,7 @@ import { sanitizeFashionSizeWeightMessageForCustomer } from '@/lib/messaging/fas
 import {
   rewriteShoeHeightWeightFitQuestion,
   sanitizeFashionFitQuestionForBag,
+  stripAlreadyKnownFitQuestions,
 } from '@/lib/messaging/partner-ai-fit-question'
 import { finalizeFashionSizeCustomerMessage } from '@/lib/messaging/fashion-size-recommendation'
 import {
@@ -127,9 +128,13 @@ async function resolveHumanOutboundAfterTrigger(conversationId: string, triggerA
   return v === true
 }
 
-async function resolveAutoOutboundAfterTrigger(conversationId: string, triggerAtIso: string): Promise<boolean> {
+async function resolveAutoOutboundAfterTrigger(
+  conversationId: string,
+  triggerAtIso: string,
+  triggerMessageId?: string | null
+): Promise<boolean> {
   if (!isPgConfigured()) return false
-  const v = await hasAutoOutboundAfterTriggerPg(conversationId, triggerAtIso)
+  const v = await hasAutoOutboundAfterTriggerPg(conversationId, triggerAtIso, triggerMessageId)
   return v === true
 }
 
@@ -212,7 +217,11 @@ async function runMessagingPartnerAiJobBatchUsingPg(
       }
 
       if (!allowRepeatedReplyForVisionPick) {
-        const hasAuto = await resolveAutoOutboundAfterTrigger(job.conversation_id, triggerAt)
+        const hasAuto = await resolveAutoOutboundAfterTrigger(
+          job.conversation_id,
+          triggerAt,
+          job.trigger_message_id
+        )
         if (hasAuto) {
           await setPartnerAiJobStatus(job.id, { status: 'done', error: null })
           completed += 1
@@ -263,6 +272,8 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         isFashionPartner,
         isItPartner,
         deterministicSizeRecommendation,
+        knownCustomerFit,
+        fitProductSizes,
       } = await buildPartnerAiContext(
         job.partner_id,
         job.conversation_id,
@@ -348,6 +359,7 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         })
         const rawFeatureLink = {
           source: 'it_feature_link',
+          trigger_message_id: job.trigger_message_id,
           model: null,
           usage: null,
           ai_product_cards: [],
@@ -396,6 +408,7 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         const productsTemplate = await enrichPartnerAiProductCardsWithInventoryVideoFromPg(job.partner_id, cards)
         const rawAnglePhotoTemplate = {
           source: 'photo_angle_detail_template',
+          trigger_message_id: job.trigger_message_id,
           model: null,
           usage: null,
           ai_product_cards: productsTemplate,
@@ -452,6 +465,7 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         const productsTemplate = await enrichPartnerAiProductCardsWithInventoryVideoFromPg(job.partner_id, cards)
         const rawSimilarTemplate = {
           source: similarMiss ? 'similar_catalog_constraint_miss' : 'similar_catalog_template',
+          trigger_message_id: job.trigger_message_id,
           model: null,
           usage: null,
           ai_product_cards: productsTemplate,
@@ -502,6 +516,7 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         const productsTemplate = await enrichPartnerAiProductCardsWithInventoryVideoFromPg(job.partner_id, cards)
         const rawProductSearchTemplate = {
           source: 'product_search_template',
+          trigger_message_id: job.trigger_message_id,
           model: null,
           usage: null,
           ai_product_cards: productsTemplate,
@@ -565,6 +580,7 @@ async function runMessagingPartnerAiJobBatchUsingPg(
             )
             const rawCached = {
               source: 'ai_llm',
+              trigger_message_id: job.trigger_message_id,
               model: 'safe_sku_isolated_product_consult_cache',
               usage: null,
               ai_product_cards: productsWithVideoCached,
@@ -695,21 +711,24 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         (useLastConsultedContext && lastConsultedRow && !similarCatalogVersusLastConsulted
           ? lastConsultedRow
           : null)
+      const finalizeAndGuardFitMessage = (rawMessage: string): string => {
+        const sanitized = sanitizeFashionPartnerAiMessage(rawMessage, fitQuestionGuardRow, isFashionPartner)
+        const finalized = finalizeFashionSizeCustomerMessage(sanitized, deterministicSizeRecommendation)
+        return isFashionPartner
+          ? stripAlreadyKnownFitQuestions(finalized, fitQuestionGuardRow, knownCustomerFit, {
+              sizes: fitProductSizes,
+            })
+          : finalized
+      }
       parsed = {
         ...parsed,
         message:
           partnerAiRouteIntent === 'policy_or_order_support'
             ? sanitizePolicyReplyFacts(
-                finalizeFashionSizeCustomerMessage(
-                  sanitizeFashionPartnerAiMessage(parsed.message, fitQuestionGuardRow, isFashionPartner),
-                  deterministicSizeRecommendation
-                ),
+                finalizeAndGuardFitMessage(parsed.message),
                 `${inboundForAi}\n${user}`
               )
-            : finalizeFashionSizeCustomerMessage(
-                sanitizeFashionPartnerAiMessage(parsed.message, fitQuestionGuardRow, isFashionPartner),
-                deterministicSizeRecommendation
-              ),
+            : finalizeAndGuardFitMessage(parsed.message),
       }
       const productsWithVideo = await enrichPartnerAiProductCardsWithInventoryVideoFromPg(
         job.partner_id,
@@ -717,6 +736,7 @@ async function runMessagingPartnerAiJobBatchUsingPg(
       )
       const rawLlm = {
         source: 'ai_llm',
+        trigger_message_id: job.trigger_message_id,
         model,
         usage: llm.usage ?? null,
         ai_product_cards: productsWithVideo,

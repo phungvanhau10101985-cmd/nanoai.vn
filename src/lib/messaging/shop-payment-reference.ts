@@ -79,17 +79,31 @@ export function paymentReferenceLookupKeys(raw: string): string[] {
   return [...keys]
 }
 
+const NON_ORDER_CODE_PREFIX_RE =
+  /^(?:SIZE|SZ|CAO|NANG|NAM|NU|GIA|COC|MAU|NGAY|THANG|CHIEU|CHAN|VONG|LOAI|TET|NOEL|SALE|CODE|SKU)\d+$/
+
 /**
- * Mã ngắn shop+số (188COMVN01, SHOP01) hoặc DH/DC. Không nhận SKU 1 chữ (H9441).
+ * Mã ngắn shop+số (188COMVN01, SHOP01) hoặc DH/DC. Không nhận SKU 1 chữ (H9441)
+ * hay câu tiếng Việt nhiều từ có số ở cuối (vd. «size 40», «Tôi cọc 140», «Thư gửi yc tôi cọc 400»).
  */
 export function isSequentialShopOrderCode(raw: string): boolean {
-  const c = String(raw || '')
+  const trimmed = String(raw || '')
     .trim()
-    .toUpperCase()
-    .replace(/[\s_-]+/g, '')
+    .replace(/^#+\s*/, '')
     .replace(SEVQR_PREFIX_RE, '')
-    .replace(/[^A-Z0-9]/g, '')
+    .trim()
+  if (!trimmed) return false
+  // DH / ĐH / DC / ĐC cho phép khoảng trắng hoặc gạch nối ngắn giữa tiền tố và số (vd. «DH 131»).
+  if (/^(?:DH|ĐH|DC|ĐC)[\s_-]*\d{2,}$/i.test(trimmed)) {
+    const compact = trimmed.replace(/[\s_-]+/g, '')
+    return compact.length >= 4 && compact.length <= 22
+  }
+  // Mã tuần tự shop (188COMVN01, GUDOVN263, SHOP01): phải là một token ASCII liền mạch (chỉ cho phép - hoặc _),
+  // tuyệt đối không cho khoảng trắng hay dấu tiếng Việt để tránh khớp câu thường («size 40», «Tôi cọc 140»).
+  if (/[^A-Za-z0-9_-]/.test(trimmed)) return false
+  const c = trimmed.replace(/[_-]+/g, '').toUpperCase()
   if (c.length < 5 || c.length > 22) return false
+  if (NON_ORDER_CODE_PREFIX_RE.test(c)) return false
   if (/^D[HC]\d{2,}$/.test(c)) return true
   if (/^\d{1,6}[A-Z]{2,14}\d{2,6}$/.test(c)) return true
   if (/^[A-Z]{3,14}\d{2,6}$/.test(c)) return true

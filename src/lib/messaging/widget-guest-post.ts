@@ -80,6 +80,11 @@ export type WidgetGuestImageBatchItemResult = {
   afterSalesHandled?: boolean
   /** Ảnh màn mã đơn trong một lượt nhiều ảnh — route gom một tin, không trả từng ảnh. */
   pendingAfterSales?: AfterSalesImageDetection | null
+  aiEnabled?: boolean
+  matchedSource?: 'image_sku_match' | 'image_visual_lock' | 'caption_rank' | 'vector_auto' | null
+  inboundForAi?: string | null
+  imageCaption?: string | null
+  locNorm?: ReturnType<typeof normalizeWebLocale>
 }
 
 type ImageProductSignal = {
@@ -502,6 +507,7 @@ async function processGuestImageFollowUp(
   let detectedProductType: string | null = null
   let imageMatchedInventoryContext: { inventoryId: string; sku: string } | null = null
   let autoSelectedTopCandidate: GuestVisionCandidatePayload | null = null
+  let matchedSource: WidgetGuestImageBatchItemResult['matchedSource'] = null
   let imageSkuMatchDirectConsult = false
   let deferredPaymentVerify: { orderId: string; ocr: TransferReceiptOcrResult } | null = null
   let afterSalesPending: AfterSalesImageDetection | null = null
@@ -575,10 +581,21 @@ async function processGuestImageFollowUp(
         for (const code of codesToMatch) {
           const matchedBySku = await fetchPartnerInventoryRowByComparableSkuFromPg(ctx.partnerId, code)
           if (!matchedBySku) continue
+          const matchedSku = (matchedBySku.sku ?? code).trim().slice(0, 128)
           imageSkuMatchDirectConsult = true
+          matchedSource = 'image_sku_match'
           imageMatchedInventoryContext = {
             inventoryId: matchedBySku.id,
-            sku: (matchedBySku.sku ?? code).trim().slice(0, 128),
+            sku: matchedSku,
+          }
+          autoSelectedTopCandidate = {
+            inventoryId: matchedBySku.id,
+            name: String(matchedBySku.name ?? '').trim(),
+            sku: matchedSku || null,
+            image_url: String(matchedBySku.image_url ?? '').trim(),
+            ...(matchedBySku.product_url?.trim() ? { product_url: matchedBySku.product_url.trim() } : {}),
+            ...(matchedBySku.price_hint?.trim() ? { price_hint: matchedBySku.price_hint.trim() } : {}),
+            score: 1,
           }
           detectedProductGender =
             inferInventoryRowGender({
@@ -666,6 +683,7 @@ async function processGuestImageFollowUp(
 
           if (lockTopPhotoItem && productPickCandidates[0] && !autoSelectedTopCandidate) {
             autoSelectedTopCandidate = productPickCandidates[0]
+            matchedSource = 'image_visual_lock'
             imageMatchedInventoryContext = {
               inventoryId: productPickCandidates[0].inventoryId,
               sku: (productPickCandidates[0].sku ?? '').trim().slice(0, 128),
@@ -679,6 +697,7 @@ async function processGuestImageFollowUp(
             productPickCandidates = rerank.ranked
             if (rerank.preferred && !holdImageSearchCarouselForPurchaseIntent) {
               autoSelectedTopCandidate = rerank.preferred
+              matchedSource = 'caption_rank'
               imageMatchedInventoryContext = {
                 inventoryId: rerank.preferred.inventoryId,
                 sku: (rerank.preferred.sku ?? '').trim().slice(0, 128),
@@ -702,6 +721,7 @@ async function processGuestImageFollowUp(
               })
             if (topCandidate) {
               autoSelectedTopCandidate = topCandidate
+              matchedSource = 'vector_auto'
               imageMatchedInventoryContext = {
                 inventoryId: topCandidate.inventoryId,
                 sku: (topCandidate.sku ?? '').trim().slice(0, 128),
@@ -721,7 +741,7 @@ async function processGuestImageFollowUp(
     visionPatch.vision_pick_required = true
     visionPatch.vision_candidates = productPickCandidates
   }
-  if (autoSelectedTopCandidate) {
+  if (autoSelectedTopCandidate && !imageSkuMatchDirectConsult) {
     visionPatch.vision_auto_selected = true
     visionPatch.vision_selected_inventory_id = autoSelectedTopCandidate.inventoryId
     visionPatch.vision_selected_product_label = `${autoSelectedTopCandidate.name}${
@@ -890,15 +910,15 @@ async function processGuestImageFollowUp(
   ]
     .filter(Boolean)
     .join('\n')
+  const inboundForAi = [inboundTextForPartnerAi(ctx.body, ctx.imagePublicUrl), aiContextHints]
+    .filter(Boolean)
+    .join('\n')
   if (
     !ctx.deferImageBatchReply &&
     !visionPickRequired &&
     !deferredPaymentVerify &&
     !afterSalesHandled
   ) {
-    const inboundForAi = [inboundTextForPartnerAi(ctx.body, ctx.imagePublicUrl), aiContextHints]
-      .filter(Boolean)
-      .join('\n')
     await handlePartnerInboundForAi({
       partnerId: ctx.partnerId,
       conversationId: ctx.conversationId,
@@ -921,6 +941,11 @@ async function processGuestImageFollowUp(
     paymentVerificationHandled,
     afterSalesHandled,
     pendingAfterSales,
+    aiEnabled,
+    matchedSource,
+    inboundForAi,
+    imageCaption,
+    locNorm: ctx.locNorm,
   }
 }
 

@@ -177,13 +177,18 @@ const NOT_DIRECT_CHECKOUT_QUESTION_RE = new RegExp(
 const BUYING_FOR_RECIPIENT_CONTEXT_RE =
   /\bmua\s+(?:cho|tặng|tang)\s+(?:con|bé|be|bố|bo|ba|mẹ|me|chồng|chong|vợ|vo|anh|chị|chi|em|ông|ong|bà|ba|bạn|ban|người\s*nhà|nguoi\s*nha)\b/i
 
+/** Khách trả lời mục đích sử dụng trong lượt tư vấn («mua túi này để đi tiệc, đi chơi, đựng điện thoại...») — không phải lệnh chốt mua ngay. */
+const BUYING_PURPOSE_DESCRIPTION_RE =
+  /(?:^|[\s,.;:!?("'“‘])mua(?:[\s,.;:!?]|$).{0,36}(?:^|[\s,.;:!?])(?:để|de)\s*(?:đi|di|mặc|mac|đựng|dung|dùng|mang|đeo|deo|phối|phoi)(?=$|[\s,.;:!?)"'”’])/iu
+
 function looksLikeFashionCheckoutPhrase(message: string): boolean {
   if (!message) return false
   if (QUICK_FASHION_CHECKOUT_RE.test(message)) return true
   if (looksLikeBuyingModelInPhotoPhrase(message)) return true
-  // Câu hỏi mở (dấu «?») hoặc mô tả mua cho người thân không phải lệnh chốt mua ngay.
+  // Câu hỏi mở (dấu «?») hoặc mô tả mua cho người thân / mục đích dùng không phải lệnh chốt mua ngay.
   if (/[?？]/.test(message)) return false
   if (BUYING_FOR_RECIPIENT_CONTEXT_RE.test(message)) return false
+  if (BUYING_PURPOSE_DESCRIPTION_RE.test(message)) return false
   // Mẫu tự do: có động từ mua/chốt + đồng thời có số lượng thực sự hoặc size/mẫu cụ thể.
   const hasCheckoutVerb = /\b(?:lấy|lay|đặt|dat|chốt|chot|mua|order)\b/i.test(message)
   if (!hasCheckoutVerb) return false
@@ -327,6 +332,8 @@ const LEAD_TIME_POLICY_ASK_RE = new RegExp(
     String.raw`co\s*bao\s*lau`,
     String.raw`khi\s*nào.{0,20}(?:nhận|giao|ship)`,
     String.raw`khi\s*nao.{0,20}(?:nhan|giao)`,
+    String.raw`(?:ngày|ngay|mùng|mung)\s*\d{1,2}(?:\s*\/\s*\d{1,2})?\s*(?:có\s*hàng|co\s*hang|kịp|kip|về\s*kịp|ve\s*kip|nhận\s*được|nhan\s*duoc|được\s*không|duoc\s*khong|được\s*ko|dc\s*k)`,
+    String.raw`(?:về|ve|giao|ship|nhận|nhan)\s*(?:kịp|kip|trước|truoc)\s*(?:ngày|ngay|noel|tết|tet|lễ|le|\d{1,2}\b)`,
     String.raw`how\s+long.{0,24}(?:ship|deliver|receive|arrive)`,
   ].join('|'),
   'i'
@@ -509,20 +516,68 @@ function customerBlobHasOrderDigits(blob: string, digits: string): boolean {
   return new RegExp(`(?:\\bDH\\s*[-_]?|\\b)${digits}\\b`, 'i').test(norm)
 }
 
+/**
+ * Tách câu theo dấu câu kết thúc (`.`, `!`, `?` đứng trước khoảng trắng hoặc cuối dòng).
+ * Không dùng lookbehind (tương thích Safari iOS 15–16) và không cắt ngang số tiền (`100.000đ`, `3.000.000đ`)
+ * hay tên miền (`188.COM.VN`, `Gudo.vn`).
+ */
+function splitLineIntoSentencesPreserveDots(line: string): string[] {
+  const s = line.trim()
+  if (!s) return []
+  const out: string[] = []
+  let start = 0
+  for (let i = 0; i < s.length; i += 1) {
+    const ch = s[i]
+    if (ch !== '.' && ch !== '!' && ch !== '?') continue
+    let end = i + 1
+    while (end < s.length && (s[end] === '.' || s[end] === '!' || s[end] === '?')) {
+      end += 1
+    }
+    const next = end < s.length ? s[end] : ''
+    if (!next || /\s/.test(next)) {
+      const chunk = s.slice(start, end).trim()
+      if (chunk) out.push(chunk)
+      start = end
+      while (start < s.length && /\s/.test(s[start])) start += 1
+      i = start - 1
+    } else {
+      i = end - 1
+    }
+  }
+  if (start < s.length) {
+    const tail = s.slice(start).trim()
+    if (tail) out.push(tail)
+  }
+  return out
+}
+
 /** Bỏ câu chính sách tự bịa mã đơn hoặc nói đã ghi nhận đổi size. */
 export function sanitizePolicyReplyFacts(message: string, allowedBlob: string): string {
   const raw = String(message ?? '').trim()
   if (!raw) return message
-  const parts = (raw.match(/[^.!?\n]+[.!?\n]*/g) ?? [raw]).map((s) => s.trim()).filter(Boolean)
-  const kept = parts.filter((part) => {
-    if (/\b(?:em|mình|minh|shop)\s*(?:đã\s*)?ghi\s*nhận\b/i.test(part) && /đổi\s*size|doi\s*size/i.test(part)) {
-      return false
+  const lines = raw.split(/\r?\n/)
+  const keptLines: string[] = []
+  for (const line of lines) {
+    if (!line.trim()) {
+      keptLines.push('')
+      continue
     }
-    const codes = [...part.matchAll(/\b(?:DH|ĐH)\s*[-_]?\s*(\d{3,})\b/giu)]
-    if (!codes.length) return true
-    return codes.every((code) => customerBlobHasOrderDigits(allowedBlob, code[1] ?? ''))
-  })
-  const next = kept.join(' ').replace(/[ ]{2,}/g, ' ').trim()
+    const parts = splitLineIntoSentencesPreserveDots(line)
+    const kept = parts.filter((part) => {
+      if (/\b(?:em|mình|minh|shop)\s*(?:đã\s*)?ghi\s*nhận\b/i.test(part) && /đổi\s*size|doi\s*size/i.test(part)) {
+        return false
+      }
+      const codes = [...part.matchAll(/\b(?:DH|ĐH)\s*[-_]?\s*(\d{3,})\b/giu)]
+      if (!codes.length) return true
+      return codes.every((code) => customerBlobHasOrderDigits(allowedBlob, code[1] ?? ''))
+    })
+    const joined = kept.join(' ').replace(/[ ]{2,}/g, ' ').trim()
+    if (joined) keptLines.push(joined)
+  }
+  const next = keptLines
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
   if (next) return next
   return 'Em chưa thấy mã đơn trong tin nhắn để xác nhận size hay tình trạng. Mình gửi mã đơn giúp em.'
 }

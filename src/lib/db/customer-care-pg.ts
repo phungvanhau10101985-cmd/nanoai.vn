@@ -1468,6 +1468,31 @@ export async function fetchCustomerCareTranscriptLinesFromPg(
   }
 }
 
+export async function fetchRecentCustomerInboundBodiesFromPg(
+  conversationId: string,
+  limit = 30
+): Promise<string[] | null> {
+  if (!isPgConfigured()) return null
+  try {
+    const rows = await pgQuery<{ body: string | null }>(
+      `select body
+       from public.customer_care_messages
+       where conversation_id = $1::uuid
+         and direction = 'inbound'
+       order by created_at desc
+       limit $2`,
+      [conversationId, Math.max(1, Math.min(50, Math.floor(limit)))]
+    )
+    return [...rows]
+      .reverse()
+      .map((r) => String(r.body ?? '').trim())
+      .filter(Boolean)
+  } catch (e) {
+    console.error('[customer-care-pg] fetchRecentCustomerInboundBodiesFromPg', e)
+    return null
+  }
+}
+
 export async function hasHumanOutboundAfterTriggerPg(
   conversationId: string,
   triggerAtIso: string
@@ -1490,17 +1515,41 @@ export async function hasHumanOutboundAfterTriggerPg(
 
 export async function hasAutoOutboundAfterTriggerPg(
   conversationId: string,
-  triggerAtIso: string
+  triggerAtIso: string,
+  triggerMessageId?: string | null
 ): Promise<boolean | null> {
   if (!isPgConfigured()) return null
   try {
-    const row = await pgQueryOne<{ ok: number }>(
-      `select 1 as ok from public.customer_care_messages
-       where conversation_id = $1::uuid and direction = 'outbound'
-         and sender_admin_id is null and created_at > $2::timestamptz
-       limit 1`,
-      [conversationId, triggerAtIso]
-    )
+    const cleanTriggerId = typeof triggerMessageId === 'string' && PG_UUID_RE.test(triggerMessageId.trim())
+      ? triggerMessageId.trim()
+      : null
+    const row = cleanTriggerId
+      ? await pgQueryOne<{ ok: number }>(
+          `select 1 as ok
+           from public.customer_care_messages m
+           left join public.customer_care_messages tm
+             on (m.raw_payload->>'trigger_message_id') ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+             and tm.id = (m.raw_payload->>'trigger_message_id')::uuid
+           where m.conversation_id = $1::uuid
+             and m.direction = 'outbound'
+             and m.sender_admin_id is null
+             and m.created_at > $2::timestamptz
+             and (
+               nullif(btrim(coalesce(m.raw_payload->>'trigger_message_id', '')), '') is null
+               or m.raw_payload->>'trigger_message_id' = $3
+               or tm.created_at is null
+               or tm.created_at >= $2::timestamptz
+             )
+           limit 1`,
+          [conversationId, triggerAtIso, cleanTriggerId]
+        )
+      : await pgQueryOne<{ ok: number }>(
+          `select 1 as ok from public.customer_care_messages
+           where conversation_id = $1::uuid and direction = 'outbound'
+             and sender_admin_id is null and created_at > $2::timestamptz
+           limit 1`,
+          [conversationId, triggerAtIso]
+        )
     return row != null
   } catch (e) {
     console.error('[customer-care-pg] hasAutoOutboundAfterTriggerPg', e)

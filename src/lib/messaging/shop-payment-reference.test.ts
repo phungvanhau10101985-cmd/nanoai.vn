@@ -51,6 +51,12 @@ describe('shop sequential order codes', () => {
     assert.equal(isSequentialShopOrderCode('H9441'), false)
     assert.equal(isSequentialShopOrderCode('C0156'), false)
     assert.equal(isSequentialShopOrderCode('188COMVNF7428AC054'), false)
+    assert.equal(isSequentialShopOrderCode('size 40'), false)
+    assert.equal(isSequentialShopOrderCode('SIZE40'), false)
+    assert.equal(isSequentialShopOrderCode('Tôi cọc 140'), false)
+    assert.equal(isSequentialShopOrderCode('Thư gửi yc tôi cọc 400'), false)
+    assert.equal(isSequentialShopOrderCode('cao 175'), false)
+    assert.equal(isSequentialShopOrderCode('nặng 65'), false)
   })
 
   it('splits web DH orders from SaaS platform codes', () => {

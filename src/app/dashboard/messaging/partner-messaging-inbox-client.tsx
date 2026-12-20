@@ -392,17 +392,11 @@ export function PartnerMessagingInboxClient({
 
   useEffect(() => {
     const html = document.documentElement
-    html.dataset.shopInbox = '1'
-    return () => {
-      delete html.dataset.shopInbox
-      delete html.dataset.shopInboxThread
-    }
-  }, [])
-
-  useEffect(() => {
-    const html = document.documentElement
     if (mobileReadingThread) html.dataset.shopInboxThread = '1'
     else delete html.dataset.shopInboxThread
+    return () => {
+      delete html.dataset.shopInboxThread
+    }
   }, [mobileReadingThread])
 
   useEffect(() => {
@@ -526,7 +520,7 @@ export function PartnerMessagingInboxClient({
 
   if (partners.length === 0) {
     return (
-      <div className="space-y-4">
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
         <div className="rounded-xl border border-border/70 bg-card/90 p-6 shadow-sm">
           <p className="mb-3 text-sm text-muted-foreground">{t.noWorkspaceInboxCta}</p>
           <div className="flex flex-wrap gap-2">
@@ -546,7 +540,7 @@ export function PartnerMessagingInboxClient({
   }
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col gap-1 max-md:gap-0">
+    <div className="relative flex h-full min-h-0 flex-1 flex-col gap-1 max-md:gap-0">
       <Dialog
         open={createChannelOpen}
         onOpenChange={(next) => {
@@ -663,7 +657,7 @@ export function PartnerMessagingInboxClient({
       </Dialog>
 
       {hotelCount > 0 && !mobileReadingThread ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-violet-300/60 bg-violet-50/60 px-3 py-2 text-xs text-violet-950 dark:border-violet-800/50 dark:bg-violet-950/20 dark:text-violet-100">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-violet-300/60 bg-violet-50/60 px-3 py-2 text-xs text-violet-950 dark:border-violet-800/50 dark:bg-violet-950/20 dark:text-violet-100">
           <div className="flex items-center gap-2">
             <Building2 className="h-4 w-4 shrink-0" aria-hidden />
             <span>
@@ -677,7 +671,7 @@ export function PartnerMessagingInboxClient({
       ) : null}
 
       {selectedPartner?.purge_at && !mobileReadingThread ? (
-        <div className="rounded-lg border border-amber-500/50 bg-amber-50/90 px-3 py-2 text-xs text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">
+        <div className="shrink-0 rounded-lg border border-amber-500/50 bg-amber-50/90 px-3 py-2 text-xs text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <p className="flex-1">{t.deleteWorkspaceScheduledBanner}</p>
             <Button
@@ -779,7 +773,7 @@ export function PartnerMessagingInboxClient({
         className={cn(
           'min-h-0 flex-1 overflow-hidden overscroll-y-contain rounded-md border border-border/60 bg-muted/20',
           'flex flex-col',
-          'md:grid md:grid-cols-[minmax(0,270px)_minmax(0,1fr)] md:items-stretch md:gap-0 md:divide-x md:divide-y-0 md:divide-border/60',
+          'md:grid md:grid-cols-[minmax(0,270px)_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] md:items-stretch md:gap-0 md:divide-x md:divide-y-0 md:divide-border/60',
           'lg:grid-cols-[34px_minmax(0,270px)_minmax(0,1fr)_minmax(0,250px)]'
         )}
       >
