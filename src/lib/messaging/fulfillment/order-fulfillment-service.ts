@@ -37,6 +37,7 @@ import { refreshEmsRecordTracking } from '@/lib/messaging/shipping/ems-shipment-
 import { runDuePartnerFulfillmentPulls } from '@/lib/messaging/partner-fulfillment-sync'
 import { runPartnerOrderLifecycleHook } from '@/lib/messaging/fulfillment/order-lifecycle-hook'
 import { partnerOrderShippingTransitionSql } from '@/lib/messaging/fulfillment/order-lifecycle-transition'
+import { schedulePartnerHubOrderNotify } from '@/lib/messaging/partner-hub-order-notify'
 
 export async function seedPartnerOrderTimelineIfReady(input: {
   orderId: string
@@ -71,6 +72,8 @@ export async function seedPartnerOrderTimelineIfReady(input: {
   } catch (e) {
     console.warn('[seedPartnerOrderTimelineIfReady]', e)
   }
+  // Đơn vừa đủ điều kiện xuất (đã cọc / không cần cọc) → báo kho (188) kéo ngay; không chặn luồng.
+  schedulePartnerHubOrderNotify(input.orderId)
 }
 
 export async function reserveVietnamWarehouseStockForOrder(input: {

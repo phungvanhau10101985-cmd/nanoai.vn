@@ -308,6 +308,23 @@ export function buildFulfillmentPortalPageUrl(
   return u.toString()
 }
 
+/**
+ * Link báo đơn thay đổi sang kho (188): `<link cổng đơn đã gửi>/notify`, bỏ query/hash.
+ * Chỉ áp dụng cho link cổng partner-fulfillment/export của 188 — link khác trả null.
+ */
+export function buildPartnerHubNotifyUrl(sourceUrl: string): string | null {
+  let u: URL
+  try {
+    u = new URL((sourceUrl || '').trim())
+  } catch {
+    return null
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null
+  const path = u.pathname.replace(/\/+$/, '')
+  if (!/\/partner-fulfillment\/export\/[A-Za-z0-9_-]{24,80}(\/notify)?$/.test(path)) return null
+  return `${u.origin}${path.endsWith('/notify') ? path : `${path}/notify`}`
+}
+
 export function targetShippingStatusForStage(stage: FulfillmentStage): PartnerOrderShippingStatus | null {
   switch (stage) {
     case 'need_purchase':

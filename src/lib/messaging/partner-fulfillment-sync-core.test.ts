@@ -4,6 +4,7 @@ import {
   PARTNER_FULFILLMENT_SYNC_CONTRACT,
   advanceShipmentEventsForFulfillmentStage,
   buildFulfillmentPortalPageUrl,
+  buildPartnerHubNotifyUrl,
   maskFulfillmentPortalUrl,
   parseFulfillmentSyncPayload,
   shouldAdvanceShippingStatus,
@@ -118,5 +119,15 @@ describe('partner fulfillment sync core (188 → NanoAI)', () => {
     assert.equal(u.searchParams.get('page'), '2')
     assert.equal(u.searchParams.get('limit'), '50')
     assert.equal(u.searchParams.get('updated_since'), '2026-12-19T01:00:00Z')
+  })
+
+  it('builds the hub notify URL from the 188 portal link (NanoAI → 188 instant pull)', () => {
+    const base = 'https://admin.188.com.vn/api/v1/orders/partner-fulfillment/export/fs_abcdefghijklmnopqrstuvwxyz012345'
+    assert.equal(buildPartnerHubNotifyUrl(base), `${base}/notify`)
+    assert.equal(buildPartnerHubNotifyUrl(`${base}/?updated_since=2026-12-19T01:00:00Z&page=2`), `${base}/notify`)
+    assert.equal(buildPartnerHubNotifyUrl(`${base}/notify`), `${base}/notify`)
+    assert.equal(buildPartnerHubNotifyUrl('https://nanoai.vn/api/shop-orders/export/ox_abcdefghijklmnopqrstuvwxyz0123'), null)
+    assert.equal(buildPartnerHubNotifyUrl('not a url'), null)
+    assert.equal(buildPartnerHubNotifyUrl('ftp://admin.188.com.vn/partner-fulfillment/export/fs_abcdefghijklmnopqrstuvwxyz012345'), null)
   })
 })

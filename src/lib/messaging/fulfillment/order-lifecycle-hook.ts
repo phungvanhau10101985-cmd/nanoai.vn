@@ -8,6 +8,7 @@ import {
   grantPartnerAffiliateCommissionAfterPaidFromPg,
   transitionPartnerAffiliateCommissionFromPg,
 } from '@/lib/db/messaging-partner-affiliate-pg'
+import { schedulePartnerHubOrderNotify } from '@/lib/messaging/partner-hub-order-notify'
 
 export type PartnerOrderLifecycleEvent = 'paid' | 'delivered' | 'cancelled' | 'refunded' | 'returned'
 export type PartnerOrderLifecycleEffect =
@@ -56,4 +57,6 @@ export async function runPartnerOrderLifecycleHook(input: {
       await restorePartnerOrderWarehouseStockFromPg(input)
     }
   }
+  // Đơn huỷ → báo kho (188) kéo ngay để huỷ theo trước khi đặt TQ; fire-and-forget.
+  if (input.event === 'cancelled') schedulePartnerHubOrderNotify(input.orderId)
 }

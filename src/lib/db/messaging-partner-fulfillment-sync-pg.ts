@@ -247,6 +247,31 @@ export async function listDuePartnerFulfillmentSyncSettingsFromPg(
   }
 }
 
+/** Kho cần báo khi đơn thay đổi: shop bật cổng xuất đơn + đã dán link cổng đơn đã gửi của kho (188). */
+export async function fetchPartnerHubNotifyTargetFromPg(
+  orderId: string
+): Promise<{ partner_id: string; source_url: string } | null> {
+  if (!isPgConfigured()) return null
+  try {
+    const row = await pgQueryOne<{ partner_id: string; source_url: string }>(
+      `select o.partner_id::text as partner_id, f.source_url
+       from public.messaging_partner_orders o
+       join public.messaging_partner_fulfillment_sync_settings f on f.partner_id = o.partner_id
+       join public.messaging_partner_order_export_settings x on x.partner_id = o.partner_id
+       where o.id = $1::uuid
+         and f.is_enabled = true
+         and x.is_enabled = true
+         and trim(coalesce(f.source_url, '')) <> ''
+       limit 1`,
+      [orderId]
+    )
+    return row ? { partner_id: String(row.partner_id), source_url: String(row.source_url) } : null
+  } catch {
+    // Bảng cấu hình chưa được tạo (shop chưa từng kết nối kho) → không cần báo.
+    return null
+  }
+}
+
 export async function hasPartnerFulfillmentEventKeyFromPg(
   orderId: string,
   syncKey: string
