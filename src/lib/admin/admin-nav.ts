@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react'
 import {
+  Activity,
   Users,
   BarChart3,
   BookOpen,
@@ -357,6 +358,24 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
           ko: '교육과정을 열거나 만든 사람, 요금제를 산 교사, 유입 경로.',
         },
         icon: GraduationCap,
+      },
+      {
+        href: '/admin/curriculum-behavior',
+        title: {
+          vi: 'Hành vi giáo trình',
+          en: 'Curriculum behavior',
+          zh: '课程行为分析',
+          ja: '教材の利用行動',
+          ko: '교육과정 행동 분석',
+        },
+        description: {
+          vi: 'Xem giáo viên có quay lại giáo trình sau khi tạo, thời gian lưu lại và các mục hay mở.',
+          en: 'Track whether teachers return after creating a curriculum, dwell time, and most-opened sections.',
+          zh: '查看教师创建课程后是否回访、停留时长及最常打开的功能模块。',
+          ja: '作成後に教師が教材へ戻ったか、滞在時間、よく開く項目を確認。',
+          ko: '교사가 교육과정 생성 후 재방문 여부, 체류 시간, 자주 여는 항목을 확인.',
+        },
+        icon: Activity,
       },
       {
         href: '/admin/english-coach',

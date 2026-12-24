@@ -32,6 +32,7 @@ import { buildStudentSession } from '@/lib/learning/build-session'
 import { gradeLearningStep } from '@/lib/learning/grade-step'
 import { LearningPlayer } from '@/components/learning/learning-player'
 import { MathText } from '@/components/learning/math-text'
+import { useCurriculumBehaviorSession } from '@/lib/curriculum/use-curriculum-behavior-tracker'
 
 const STEP_TYPE_META: Record<
   LearningStepType,
@@ -246,6 +247,15 @@ export function LearningPathEditorClient({
   const [newStepType, setNewStepType] = useState<LearningStepType>('mcq')
   const [expandedStepIds, setExpandedStepIds] = useState<Record<string, boolean>>({})
   const [conceptsOpen, setConceptsOpen] = useState(false)
+
+  useCurriculumBehaviorSession({
+    curriculumId,
+    surface: 'review',
+    enabled: Boolean(curriculumId),
+    onlyTopLevel: true,
+    lessonNo,
+    initialSection: 'interactive_review',
+  })
 
   const previewSession = useMemo(() => {
     if (!draft) return null

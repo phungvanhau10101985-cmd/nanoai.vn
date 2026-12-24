@@ -40,6 +40,10 @@ import {
 import type { TeachClassOption } from '@/lib/db/class-taught-lessons-pg'
 import { createCurriculum, saveCurriculum, saveTextbookLessonFromImage, listCurricula, getCurriculumById, getWorksheetById, getWorksheetsByCurriculumId, deleteCurriculum, saveSlidesToCurriculum, checkCurriculumExists, recordCurriculumOpen, clearCurriculumDerivedData, saveWorksheetContent } from './actions'
 import { appendCurriculumBuyerSource, rememberCurriculumBuyerSource } from '@/lib/curriculum/curriculum-buyer-source'
+import {
+  trackCurriculumSectionOpen,
+  useCurriculumBehaviorSession,
+} from '@/lib/curriculum/use-curriculum-behavior-tracker'
 import { useWorksheetQuestionProposals, WorksheetQuestionCompare } from './components/worksheet-question-proposals'
 import {
   ensureCurriculumLessonSlidesPreparedAction,
@@ -1970,11 +1974,13 @@ export default function TaoGiaoTrinhClientPage({
   }
 
   const handleCopy = () => {
+    if (curriculumId) trackCurriculumSectionOpen({ curriculumId, sectionKey: 'curriculum_export' })
     navigator.clipboard.writeText(curriculumMarkdown)
     toast({ title: tr('Đã sao chép', 'Copied', '已复制', 'コピーしました', '복사됨'), duration: 2000 })
   }
 
   const handleDownload = () => {
+    if (curriculumId) trackCurriculumSectionOpen({ curriculumId, sectionKey: 'curriculum_export' })
     const blob = new Blob([curriculumMarkdown], { type: 'text/markdown;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -2460,6 +2466,7 @@ export default function TaoGiaoTrinhClientPage({
   const handleOpenSlides = async () => {
     if (!curriculumMarkdown.trim()) return
     if (openSlidesInFlightRef.current) return
+    if (curriculumId) trackCurriculumSectionOpen({ curriculumId, sectionKey: 'slide_studio' })
     openSlidesInFlightRef.current = true
     activeOpenedLessonMarkdownRef.current = null
     selectedLessonNoRef.current = null
@@ -2749,6 +2756,65 @@ export default function TaoGiaoTrinhClientPage({
   const [saveCurriculumLoading, setSaveCurriculumLoading] = useState(false)
   const [escalateLoading, setEscalateLoading] = useState(false)
   const [curriculumEditMode, setCurriculumEditMode] = useState(false)
+
+  // Theo dõi phiên lưu lại ở trang bản chữ độc lập (không nhân đôi khi mở trong iframe overlay của Slide Studio)
+  useCurriculumBehaviorSession({
+    curriculumId,
+    surface: 'classic',
+    enabled: Boolean(curriculumId && step === 'RESULT'),
+    onlyTopLevel: true,
+    initialSection: 'text_and_worksheet',
+  })
+
+  // Theo dõi các mục giáo viên mở trong bản chữ & phiếu bài tập
+  const classicBehaviorPrevRef = useRef({
+    curriculumEditMode: false,
+    exerciseListOpen: false,
+    wsStepByStepExpanded: false,
+    sgkLoading: false,
+    worksheetId: null as string | null,
+    teachDialogOpen: false,
+  })
+  useEffect(() => {
+    const teachDialogOpen = isTeachClassDialogOpen(teachDialog)
+    const prev = classicBehaviorPrevRef.current
+    if (curriculumId) {
+      if (curriculumEditMode && !prev.curriculumEditMode) {
+        trackCurriculumSectionOpen({ curriculumId, sectionKey: 'curriculum_edit' })
+      }
+      if (exerciseListOpen && !prev.exerciseListOpen) {
+        trackCurriculumSectionOpen({ curriculumId, sectionKey: 'exercise_list' })
+      }
+      if (wsStepByStepExpanded && !prev.wsStepByStepExpanded) {
+        trackCurriculumSectionOpen({ curriculumId, sectionKey: 'worksheet_step_by_step' })
+      }
+      if (sgkLoading && !prev.sgkLoading) {
+        trackCurriculumSectionOpen({ curriculumId, sectionKey: 'worksheet_sgk' })
+      }
+      if (worksheetId && worksheetId !== prev.worksheetId) {
+        trackCurriculumSectionOpen({ curriculumId, sectionKey: 'worksheet_view' })
+      }
+      if (teachDialogOpen && !prev.teachDialogOpen) {
+        trackCurriculumSectionOpen({ curriculumId, sectionKey: 'attach_class' })
+      }
+    }
+    classicBehaviorPrevRef.current = {
+      curriculumEditMode,
+      exerciseListOpen,
+      wsStepByStepExpanded,
+      sgkLoading,
+      worksheetId,
+      teachDialogOpen,
+    }
+  }, [
+    curriculumId,
+    curriculumEditMode,
+    exerciseListOpen,
+    wsStepByStepExpanded,
+    sgkLoading,
+    worksheetId,
+    teachDialog,
+  ])
   const [regionCheckLoading, setRegionCheckLoading] = useState(false)
   const [regionCheckErrors, setRegionCheckErrors] = useState<string[]>([])
   const [regionPreview, setRegionPreview] = useState<{ original: string; edited: string } | null>(null)

@@ -131,6 +131,10 @@ import type { TeachClassOption } from '@/lib/db/class-taught-lessons-pg'
 import { replaceCurriculumExercise } from '@/app/tao-giao-trinh/lib/curriculum-math-check'
 import { LessonExampleReviewDialog, patchSlidesWithReviewedExercise } from './lesson-example-review-dialog'
 import { detectAppleSlideDevice, useAppleSlideShell } from '../lib/apple-slide-shell'
+import {
+  trackCurriculumSectionOpen,
+  useCurriculumBehaviorSession,
+} from '@/lib/curriculum/use-curriculum-behavior-tracker'
 
 const TEACHER_CURRICULUM_RUNTIME_CACHE_KEY = 'tao-giao-trinh:teacher-curriculum-runtime:v1'
 const TEACHER_CAST_COMPUTER_KEY = 'nano-teacher-cast-computer'
@@ -2138,6 +2142,108 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
   const phoneImageActionsRef = useRef<HTMLDivElement | null>(null)
   const phoneSnapshotRef = useRef<() => Record<string, unknown>>(() => ({}))
   const applyPhoneCommandRef = useRef<(msg: Record<string, unknown>) => void>(() => {})
+
+  // Theo dõi phiên lưu lại (chỉ khi mở trang slide độc lập; khi chạy trong TeachingStudioShell đã đo ở shell)
+  useCurriculumBehaviorSession({
+    curriculumId: studioSampleMode ? null : curriculumId,
+    surface: 'slides',
+    enabled: Boolean(curriculumId && !worksheetId && !studioSampleMode && !isStudioMode && !phoneFollowerId),
+    lessonNo: activeLessonNo ?? 1,
+    initialSection: 'slide_studio',
+  })
+
+  // Theo dõi các mục giáo viên mở bên trong màn hình trình chiếu giáo trình
+  const behaviorTrackedLeftPaneRef = useRef<string | null>(null)
+  const behaviorTrackedPrevRef = useRef({
+    phoneRemoteOpen: false,
+    bilingualMode: false,
+    quizPopupOpen: false,
+    exampleReviewOpen: false,
+    attachClassOpen: false,
+    teacherTimerRunning: false,
+    infographicActive: false,
+    slideEditActive: false,
+  })
+  useEffect(() => {
+    if (!curriculumId || worksheetId || studioSampleMode) return
+    if (behaviorTrackedLeftPaneRef.current === null) {
+      behaviorTrackedLeftPaneRef.current = leftPanelMode
+      return
+    }
+    if (behaviorTrackedLeftPaneRef.current === leftPanelMode) return
+    behaviorTrackedLeftPaneRef.current = leftPanelMode
+    const sectionKey =
+      leftPanelMode === 'whiteboard'
+        ? 'whiteboard'
+        : leftPanelMode === 'infographic'
+          ? 'infographic'
+          : leftPanelMode === 'visual'
+            ? 'visual_panel'
+            : 'curriculum_panel'
+    trackCurriculumSectionOpen({ curriculumId, sectionKey, lessonNo: activeLessonNo ?? 1 })
+  }, [curriculumId, worksheetId, studioSampleMode, leftPanelMode, activeLessonNo])
+
+  useEffect(() => {
+    if (!curriculumId || worksheetId || studioSampleMode) return
+    const prev = behaviorTrackedPrevRef.current
+    const infographicActive = infographicFullscreenOpen || infographicGenerating || lessonInfographicGenerating
+    const slideEditActive = Boolean(proposalDialog?.open || editingBlock || editingHeader || editingTitle !== null)
+    const lesson = activeLessonNo ?? 1
+
+    if (phoneRemoteOpen && !prev.phoneRemoteOpen) {
+      trackCurriculumSectionOpen({ curriculumId, sectionKey: 'phone_remote', lessonNo: lesson })
+    }
+    if (bilingualMode && !prev.bilingualMode) {
+      trackCurriculumSectionOpen({ curriculumId, sectionKey: 'bilingual', lessonNo: lesson })
+    }
+    if (quizPopupOpen && !prev.quizPopupOpen) {
+      trackCurriculumSectionOpen({ curriculumId, sectionKey: 'slide_quiz', lessonNo: lesson })
+    }
+    if (exampleReviewOpen && !prev.exampleReviewOpen) {
+      trackCurriculumSectionOpen({ curriculumId, sectionKey: 'lesson_review_gate', lessonNo: lesson })
+    }
+    if (attachClassOpen && !prev.attachClassOpen) {
+      trackCurriculumSectionOpen({ curriculumId, sectionKey: 'attach_class', lessonNo: lesson })
+    }
+    if (teacherTimerRunning && !prev.teacherTimerRunning) {
+      trackCurriculumSectionOpen({ curriculumId, sectionKey: 'teaching_timer', lessonNo: lesson })
+    }
+    if (infographicActive && !prev.infographicActive) {
+      trackCurriculumSectionOpen({ curriculumId, sectionKey: 'infographic', lessonNo: lesson })
+    }
+    if (slideEditActive && !prev.slideEditActive) {
+      trackCurriculumSectionOpen({ curriculumId, sectionKey: 'slide_edit', lessonNo: lesson })
+    }
+
+    behaviorTrackedPrevRef.current = {
+      phoneRemoteOpen,
+      bilingualMode,
+      quizPopupOpen,
+      exampleReviewOpen,
+      attachClassOpen,
+      teacherTimerRunning,
+      infographicActive,
+      slideEditActive,
+    }
+  }, [
+    curriculumId,
+    worksheetId,
+    studioSampleMode,
+    activeLessonNo,
+    phoneRemoteOpen,
+    bilingualMode,
+    quizPopupOpen,
+    exampleReviewOpen,
+    attachClassOpen,
+    teacherTimerRunning,
+    infographicFullscreenOpen,
+    infographicGenerating,
+    lessonInfographicGenerating,
+    proposalDialog?.open,
+    editingBlock,
+    editingHeader,
+    editingTitle,
+  ])
   useEffect(() => {
     if (!narrowTeacherLayout) return
     setSlideViewMode('single')
@@ -6696,6 +6802,9 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
   }, [sendCurriculumDataToStudent, content, topic, currentIndex, curriculumId, slideMode, personalViewSubMode, hasOriginalSlides, slides, teacherTimerSeconds, teacherTimerRunning, visualFullscreenOpen, teacherExpandedCellIndex, infographicFullscreenOpen, toast, tr, worksheetId, answerRevealProgress, answerTypingEnabled, toStudentSlidePayload, presentationSyncId, studentCurriculumRemoteMode, activeVisualInfographic, lessonInfographic, leftPanelMode, infographicDrawStrokesBySlide, compactSlidesForStudentWire, flushPendingProjector])
 
   const shareStudentWindowToDisplay = useCallback(async (opts?: { silent?: boolean }): Promise<'shared' | 'no-display' | 'no-window' | 'failed'> => {
+    if (!opts?.silent && curriculumId && !worksheetId && !studioSampleMode) {
+      trackCurriculumSectionOpen({ curriculumId, sectionKey: 'tv_cast', lessonNo: activeLessonNo ?? 1 })
+    }
     if (onlyOneDisplayConnected()) {
       if (!opts?.silent) setStudentDisplayShare('no-display')
       return 'no-display'
@@ -6717,7 +6826,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     }
     if (!opts?.silent) setStudentDisplayShare(placed)
     return placed
-  }, [openStudentViewNow])
+  }, [openStudentViewNow, curriculumId, worksheetId, studioSampleMode, activeLessonNo])
 
   const requestStudentWindowOnTv = useCallback(() => {
     if (deskLinkId) {
@@ -6852,6 +6961,9 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
   }, [worksheetId, curriculumId, lessonSubjectId, lessonGradeLevelId])
 
   const openStudentView = useCallback(() => {
+    if (curriculumId && !worksheetId && !studioSampleMode) {
+      trackCurriculumSectionOpen({ curriculumId, sectionKey: 'student_view', lessonNo: activeLessonNo ?? 1 })
+    }
     if (worksheetId || slidesRef.current.length === 0) {
       openStudentViewNow()
       return
@@ -6865,7 +6977,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     }
     if (promptClassBeforeStudentWindow()) return
     launchStudentWindowAfterGate()
-  }, [worksheetId, lessonAlreadyReviewed, prepareLessonReview, openStudentViewNow, promptClassBeforeStudentWindow, launchStudentWindowAfterGate])
+  }, [curriculumId, worksheetId, studioSampleMode, activeLessonNo, lessonAlreadyReviewed, prepareLessonReview, openStudentViewNow, promptClassBeforeStudentWindow, launchStudentWindowAfterGate])
 
   const showAnswerBoard = useCallback(async (href: string) => {
     if (phoneFollowerIdRef.current) {
@@ -10581,7 +10693,12 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
           onAutoPlayIntervalChange={(ms) => { setRemoteAutoPlayIntervalMs(ms); sendToStudentView({ type: 'set-auto-play-interval', ms }) }}
           sandTimerSeconds={0}
           sandTimerRunning={false}
-          onSandTimerStart={(sec) => sendToStudentView({ type: 'sand-timer-start', seconds: sec })}
+          onSandTimerStart={(sec) => {
+            if (curriculumId && !worksheetId && !studioSampleMode) {
+              trackCurriculumSectionOpen({ curriculumId, sectionKey: 'teaching_timer', lessonNo: activeLessonNo ?? 1 })
+            }
+            sendToStudentView({ type: 'sand-timer-start', seconds: sec })
+          }}
           onPrev={() => sendSlideControl('slide-prev')}
           onNext={() => sendSlideControl('slide-next')}
           prevDisabled={beatAtStart}

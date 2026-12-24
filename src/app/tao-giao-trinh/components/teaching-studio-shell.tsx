@@ -50,6 +50,10 @@ import {
   isRunningInDetachedStudioWindow,
   openDetachedTeachingStudioWindow,
 } from '@/lib/tao-giao-trinh/teacher-slide-window'
+import {
+  trackCurriculumSectionOpen,
+  useCurriculumBehaviorSession,
+} from '@/lib/curriculum/use-curriculum-behavior-tracker'
 import { refreshTeacherStudioBootstrapAction } from '../studio-actions'
 import {
   StudioContextPicker,
@@ -350,6 +354,14 @@ export function TeachingStudioShell({
 
   const totalLessons = Math.max(1, activeCurriculum?.numLessons ?? 1, activeLessonNo)
 
+  useCurriculumBehaviorSession({
+    curriculumId: isSampleMode ? null : activeCurriculumId,
+    surface: 'studio',
+    enabled: Boolean(activeCurriculumId && !isSampleMode && !handedOffToDetachedWindow),
+    lessonNo: activeLessonNo,
+    initialSection: 'slide_studio',
+  })
+
   // Đồng bộ URL thanh địa chỉ gọn đẹp khi đổi lớp / giáo trình / tiết (tránh F5 bị mất vị trí)
   useEffect(() => {
     if (typeof window === 'undefined' || isSampleMode || !activeCurriculumId) return
@@ -396,7 +408,14 @@ export function TeachingStudioShell({
     setLessonMenuOpen(false)
     setActiveLessonNo(lessonNo)
     setLessonSwitchNonce((prev) => prev + 1)
-  }, [])
+    if (activeCurriculumId && !isSampleMode) {
+      trackCurriculumSectionOpen({
+        curriculumId: activeCurriculumId,
+        sectionKey: 'lesson_switch',
+        lessonNo,
+      })
+    }
+  }, [activeCurriculumId, isSampleMode])
 
   useEffect(() => {
     if (!lessonMenuOpen) return
@@ -487,6 +506,9 @@ export function TeachingStudioShell({
           return
         }
         case 'create-exam': {
+          if (activeCurriculumId && !isSampleMode) {
+            trackCurriculumSectionOpen({ curriculumId: activeCurriculumId, sectionKey: 'create_exam', lessonNo: activeLessonNo })
+          }
           const cls = action.classOption === undefined ? selectedClass : action.classOption
           setOverlay({
             kind: 'exam',
@@ -501,6 +523,9 @@ export function TeachingStudioShell({
           return
         }
         case 'create-homework': {
+          if (activeCurriculumId && !isSampleMode) {
+            trackCurriculumSectionOpen({ curriculumId: activeCurriculumId, sectionKey: 'create_homework', lessonNo: activeLessonNo })
+          }
           const cls = action.classOption === undefined ? selectedClass : action.classOption
           setOverlay({
             kind: 'homework',
@@ -542,6 +567,9 @@ export function TeachingStudioShell({
           return
         }
         case 'class-review': {
+          if (activeCurriculumId && !isSampleMode) {
+            trackCurriculumSectionOpen({ curriculumId: activeCurriculumId, sectionKey: 'interactive_review', lessonNo: activeLessonNo })
+          }
           const cls = action.classOption
           persistSelectedClass(cls)
           setOverlay({
@@ -556,6 +584,9 @@ export function TeachingStudioShell({
           return
         }
         case 'class-exams': {
+          if (activeCurriculumId && !isSampleMode) {
+            trackCurriculumSectionOpen({ curriculumId: activeCurriculumId, sectionKey: 'create_exam', lessonNo: activeLessonNo })
+          }
           const cls = action.classOption
           persistSelectedClass(cls)
           setOverlay({
@@ -570,6 +601,9 @@ export function TeachingStudioShell({
           return
         }
         case 'class-homework': {
+          if (activeCurriculumId && !isSampleMode) {
+            trackCurriculumSectionOpen({ curriculumId: activeCurriculumId, sectionKey: 'create_homework', lessonNo: activeLessonNo })
+          }
           const cls = action.classOption
           persistSelectedClass(cls)
           setOverlay({
@@ -584,6 +618,9 @@ export function TeachingStudioShell({
           return
         }
         case 'class-games': {
+          if (activeCurriculumId && !isSampleMode) {
+            trackCurriculumSectionOpen({ curriculumId: activeCurriculumId, sectionKey: 'classroom_game', lessonNo: activeLessonNo })
+          }
           const cls = action.classOption
           persistSelectedClass(cls)
           setOverlay({
@@ -627,6 +664,11 @@ export function TeachingStudioShell({
       handleStudioHubAction({ kind: 'create-curriculum' })
       return
     }
+    trackCurriculumSectionOpen({
+      curriculumId: activeCurriculumId,
+      sectionKey: 'text_and_worksheet',
+      lessonNo: activeLessonNo,
+    })
     setOverlay({
       kind: 'worksheet',
       title: 'Bản chữ & Phiếu bài tập',
@@ -637,7 +679,7 @@ export function TeachingStudioShell({
         subject: selectedClass?.subjectId,
       }),
     })
-  }, [activeCurriculumId, activeCurriculum?.topic, isSampleMode, selectedClass, toast, handleStudioHubAction])
+  }, [activeCurriculumId, activeCurriculum?.topic, activeLessonNo, isSampleMode, selectedClass, toast, handleStudioHubAction])
 
   const openGameOverlay = useCallback(() => {
     if (!activeCurriculumId || isSampleMode) {
@@ -652,6 +694,11 @@ export function TeachingStudioShell({
       handleStudioHubAction({ kind: 'class-games', classOption: selectedClass })
       return
     }
+    trackCurriculumSectionOpen({
+      curriculumId: activeCurriculumId,
+      sectionKey: 'classroom_game',
+      lessonNo: activeLessonNo,
+    })
     setOverlay({
       kind: 'game',
       title: 'Trò chơi trên lớp',
@@ -672,6 +719,11 @@ export function TeachingStudioShell({
       handleStudioHubAction({ kind: 'create-curriculum' })
       return
     }
+    trackCurriculumSectionOpen({
+      curriculumId: activeCurriculumId,
+      sectionKey: 'interactive_review',
+      lessonNo: activeLessonNo,
+    })
     setOverlay({
       kind: 'review',
       title: `Ôn tập tương tác · Tiết ${activeLessonNo}`,
