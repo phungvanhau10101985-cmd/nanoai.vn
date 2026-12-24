@@ -24,6 +24,7 @@ export function normalizePartnerWebsiteSlug(raw: string): string {
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 64)
+    .replace(/^-+|-+$/g, '')
 }
 
 export function validatePartnerWebsiteSlug(slug: string): string | null {
@@ -45,6 +46,7 @@ export function normalizePartnerLandingSlug(raw: string): string {
 }
 
 export function validatePartnerLandingSlug(slug: string): string | null {
+  if (slug.trim().length > 64) return 'Slug must be at most 64 characters.'
   const s = normalizePartnerLandingSlug(slug)
   if (!s || s.length < 2) return 'Slug must be at least 2 characters.'
   if (!LANDING_SLUG_RE.test(s)) return 'Slug may only use lowercase letters, numbers, and hyphens.'

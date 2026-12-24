@@ -2854,8 +2854,22 @@ export async function fetchPartnerInventoryCardsForOutfitSlotFromPg(
     ? excludeId
     : null
   const lim = Math.min(40, Math.max(8, Math.floor(input.limit)))
-  const sqlFrom = (useSearchDocument: boolean) =>
-    `where mpi.partner_id = $1::uuid
+  const fastPatternSql =
+    patterns.length > 0
+      ? `and (${patterns.map((_, idx) => `mpi.search_document ilike $${6 + idx}`).join(' or ')})`
+      : ''
+  const fastWhereSql = `where mpi.partner_id = $1::uuid
+       and coalesce(mpi.is_active, true) = true
+       and ($4::uuid is null or mpi.id <> $4::uuid)
+       and (
+         lower(trim(coalesce(mpi.category_l1, ''))) = any($2::text[])
+         or lower(trim(coalesce(mpi.category_l1, ''))) like any($3::text[])
+       )
+       ${fastPatternSql}
+     order by coalesce(mpi.purchases_count, 0) desc, mpi.updated_at desc nulls last
+     limit $5`
+  const fastParams = [partnerId, lowered, prefixes, excludeUuid, lim, ...patterns]
+  const legacyWhereSql = `where mpi.partner_id = $1::uuid
        and coalesce(mpi.is_active, true) = true
        and ($5::uuid is null or mpi.id <> $5::uuid)
        and (
@@ -2867,21 +2881,20 @@ export async function fetchPartnerInventoryCardsForOutfitSlotFromPg(
          or exists (
            select 1
            from unnest($4::text[]) as q(pattern)
-           where ${useSearchDocument ? 'mpi.search_document ilike q.pattern or ' : ''}
-                 coalesce(mpi.name, '') ilike q.pattern
+           where coalesce(mpi.name, '') ilike q.pattern
               or coalesce(mpi.category_l2, '') ilike q.pattern
               or coalesce(mpi.category_l3, '') ilike q.pattern
          )
        )
      order by coalesce(mpi.purchases_count, 0) desc, mpi.updated_at desc nulls last
      limit $6`
-  const params = [partnerId, lowered, prefixes, patterns, excludeUuid, lim]
+  const legacyParams = [partnerId, lowered, prefixes, patterns, excludeUuid, lim]
   try {
-    return await runOutfitMatchSelectWithFallback(sqlFrom(true), params)
+    return await runOutfitMatchSelectWithFallback(fastWhereSql, fastParams)
   } catch (e) {
     if (isMissingSearchDocumentColumnError(e)) {
       try {
-        return await runOutfitMatchSelectWithFallback(sqlFrom(false), params)
+        return await runOutfitMatchSelectWithFallback(legacyWhereSql, legacyParams)
       } catch (e2) {
         if (isMissingCatalog188ColumnError(e2)) return []
         console.warn('[fetchPartnerInventoryCardsForOutfitSlotFromPg]', e2)

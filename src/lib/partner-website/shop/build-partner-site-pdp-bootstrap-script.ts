@@ -376,7 +376,7 @@ function apply(p){
           var n=String(attr.name||'').toLowerCase();
           var v=String(attr.value||'').trim();
           if(n.indexOf('on')===0||n==='srcdoc'){node.removeAttribute(attr.name);return;}
-          if((n==='href'||n==='src'||n==='action')&&!/^(?:https?:\/\/|\/(?!\/)|#|mailto:|tel:)/i.test(v)){node.removeAttribute(attr.name);}
+          if((n==='href'||n==='src'||n==='action')&&!/^(?:https?:\\/\\/|\\/(?!\\/)|#|mailto:|tel:)/i.test(v)){node.removeAttribute(attr.name);}
         });
       });
       return doc.body.innerHTML;

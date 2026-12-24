@@ -496,7 +496,7 @@ if [[ "${DEPLOY_SETUP_CRONS}" == "1" ]]; then
 
   # Heap spiral keeps PM2 "online" under the RSS kill line. Probe :3000 every minute.
   chmod +x "${APP_DIR}/deploy/nanoai-health-watchdog.sh" 2>/dev/null || true
-  ensure_cron "nanoai-health-watchdog" "* * * * * ${APP_DIR}/deploy/nanoai-health-watchdog.sh >> /root/logs/nanoai-health-watchdog.log 2>&1"
+  ensure_cron "nanoai-health-watchdog" "* * * * * /usr/bin/bash ${APP_DIR}/deploy/nanoai-health-watchdog.sh >> /root/logs/nanoai-health-watchdog.log 2>&1"
 
   echo "  Cron hiện tại:"
   crontab -l | grep -E "messaging-external-catalog-sync|nanoai-health-watchdog|vision-" || true

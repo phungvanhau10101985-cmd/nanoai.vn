@@ -823,7 +823,7 @@ export async function hasMarketingOptOutFromPg(input: {
       `select id::text
        from public.messaging_partner_marketing_opt_out
        where partner_id = $1::uuid
-         and (recipient_key = $2 or ($3 is not null and email_normalized = $3))
+         and (recipient_key = $2 or ($3::text is not null and email_normalized = $3::text))
        limit 1`,
       [input.partnerId, input.recipientKey.slice(0, 128), email]
     )

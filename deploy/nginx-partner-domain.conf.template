@@ -26,7 +26,6 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/__HOSTNAME__/privkey.pem;
     include /etc/letsencrypt/options-ssl-nginx.conf;
     ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
-    server_tokens off;
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
 
     include /etc/nginx/snippets/nanoai-shop-locations.inc;

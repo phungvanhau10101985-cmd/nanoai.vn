@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import vm from 'node:vm'
 import { buildPartnerSitePdpBootstrapScript } from '@/lib/partner-website/shop/build-partner-site-pdp-bootstrap-script'
 
 test('PDP bootstrap hydrates reviews, Q&A, and options instead of clearing cards', () => {
@@ -143,4 +144,12 @@ test('PDP bootstrap paints helpful count outside the button and opens a write mo
   )
   assert.match(s, /if\(el\.parentElement!==document\.body\)document\.body\.appendChild\(el\)/)
   assert.doesNotMatch(s, /getAttribute\('data-pw-pdp-live'\)==='1'\)return/)
+})
+
+test('PDP bootstrap emits syntactically valid JavaScript so reviews and Q&A hydrate', () => {
+  const s = buildPartnerSitePdpBootstrapScript({ siteSlug: 'gudo-vn-3f93', locale: 'vi' })
+  const inner = s.match(/<script\b[^>]*>([\s\S]*?)<\/script>/i)?.[1] ?? ''
+  assert.ok(inner.length > 0, 'expected inline PDP bootstrap script body')
+  assert.doesNotThrow(() => new vm.Script(inner, { filename: 'pdp-bootstrap.js' }))
+  assert.match(inner, /\/\^\(\?:https\?:\\\/\\\/\|\\\/\(\?!\\\/\)\|#\|mailto:\|tel:\)\/i\.test\(v\)/)
 })

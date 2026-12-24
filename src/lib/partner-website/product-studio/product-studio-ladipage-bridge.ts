@@ -21,9 +21,16 @@ import { normalizePartnerLandingSlug, validatePartnerLandingSlug } from '@/lib/p
  * LIVE từ inventory, không snapshot — landing này chỉ giữ `inventoryIds=[id mới]`.
  */
 
-function uniqueLandingSlugCandidates(base: string): string[] {
+export function uniqueLandingSlugCandidates(base: string, randToken?: string): string[] {
   const normalized = normalizePartnerLandingSlug(base) || 'san-pham'
-  return [normalized, `${normalized}-lp`, `${normalized}-${Date.now().toString(36).slice(-5)}`]
+  const withSuffix = (suffix: string): string => {
+    const cleanSuffix = suffix.startsWith('-') ? suffix : `-${suffix}`
+    const maxBase = Math.max(2, 64 - cleanSuffix.length)
+    const stem = normalized.slice(0, maxBase).replace(/-+$/g, '') || 'sp'
+    return `${stem}${cleanSuffix}`
+  }
+  const token = (randToken ?? Date.now().toString(36).slice(-5)).replace(/[^a-z0-9]+/gi, '').toLowerCase().slice(-5) || 'x1'
+  return [normalized, withSuffix('-lp'), withSuffix(`-${token}`)]
 }
 
 export type StudioLadipageBootstrapOptions = {
