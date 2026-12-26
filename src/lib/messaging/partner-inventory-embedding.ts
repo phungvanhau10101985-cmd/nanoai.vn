@@ -51,6 +51,26 @@ const SCAN_MAX_ROWS = Math.max(
   1000,
   Math.min(200000, parseInt(process.env.GEMINI_IMAGE_EMBED_SCAN_MAX_ROWS || '30000', 10) || 30000)
 )
+export const EMBED_ERROR_RETRY_COOLDOWN_MS = Math.max(
+  60_000,
+  Math.min(
+    7 * 24 * 60 * 60 * 1000,
+    parseInt(process.env.GEMINI_EMBED_ERROR_RETRY_COOLDOWN_MS || String(6 * 60 * 60 * 1000), 10) ||
+      6 * 60 * 60 * 1000
+  )
+)
+
+/** Tránh retry liên tục cùng 1 link ảnh chết (404) làm kẹt vòng cron; hết cooldown hoặc đổi ảnh sẽ thử lại. */
+export function isEmbeddingErrorInCooldown(
+  updatedAt: string | null | undefined,
+  nowMs = Date.now(),
+  cooldownMs = EMBED_ERROR_RETRY_COOLDOWN_MS
+): boolean {
+  if (!updatedAt) return false
+  const ts = Date.parse(updatedAt)
+  if (!Number.isFinite(ts)) return false
+  return nowMs - ts >= 0 && nowMs - ts < cooldownMs
+}
 
 function normalizeImageUrl(raw: string | null | undefined): string {
   const t = (raw ?? '').trim()
@@ -69,6 +89,7 @@ function rowAsEmbeddingComparable(
         | 'image_embedding_model'
         | 'image_embedding_dims'
         | 'image_embedding_vec'
+        | 'image_embedding_updated_at'
         | 'image_embedding_error'
         | 'image_localization_status'
       >
@@ -104,7 +125,7 @@ function rowAsEmbeddingComparable(
     image_embedding_model: row.image_embedding_model ?? null,
     image_embedding_dims: row.image_embedding_dims ?? null,
     image_embedding_vec: row.image_embedding_vec ?? null,
-    image_embedding_updated_at: null,
+    image_embedding_updated_at: row.image_embedding_updated_at ?? null,
     image_embedding_error: row.image_embedding_error ?? null,
     image_localization_status: row.image_localization_status ?? undefined,
     text_embedding_json: null,
@@ -169,24 +190,39 @@ type EmbeddingComparableRow = Pick<
   | 'image_embedding_model'
   | 'image_embedding_dims'
   | 'image_embedding_vec'
+  | 'image_embedding_updated_at'
   | 'image_embedding_error'
   | 'image_localization_status'
 >
 
-function needsEmbeddingSync(row: EmbeddingComparableRow, force = false): boolean {
+export function needsImageEmbeddingSync(
+  row: EmbeddingComparableRow,
+  force = false,
+  nowMs = Date.now()
+): boolean {
   const imageUrl = normalizeImageUrl(row.image_url)
   if (!row.is_active) return false
   if (!isHttpImageUrl(imageUrl)) return false
   if (!inventoryImageReadyForImageEmbedding(row.image_localization_status)) return false
   if (force) return true
-  if (String(row.image_embedding_error ?? '').trim()) return true
   const nextFp = rowFingerprint(row)
-  const hasEmbedding = Array.isArray(row.image_embedding_json)
-  const hasVectorColumn = typeof row.image_embedding_vec === 'string' && row.image_embedding_vec.trim().length > 0
   const sameFp = row.image_embedding_fingerprint === nextFp
   const sameModel = (row.image_embedding_model ?? '') === GEMINI_EMBED_MODEL
   const sameDims = (row.image_embedding_dims ?? 0) === GEMINI_EMBED_DIMS
+  const hasError = Boolean(String(row.image_embedding_error ?? '').trim())
+  if (hasError) {
+    if (sameFp && sameModel && sameDims && isEmbeddingErrorInCooldown(row.image_embedding_updated_at, nowMs)) {
+      return false
+    }
+    return true
+  }
+  const hasEmbedding = Array.isArray(row.image_embedding_json)
+  const hasVectorColumn = typeof row.image_embedding_vec === 'string' && row.image_embedding_vec.trim().length > 0
   return !(hasEmbedding && hasVectorColumn && sameFp && sameModel && sameDims)
+}
+
+function needsEmbeddingSync(row: EmbeddingComparableRow, force = false): boolean {
+  return needsImageEmbeddingSync(row, force)
 }
 
 export async function embedImageBufferWithGemini(
@@ -291,12 +327,21 @@ export async function syncPartnerInventoryEmbeddings(
   } else {
     let scanned = 0
     let from = 0
+    const pendingFilter = options?.force
+      ? undefined
+      : {
+          model: GEMINI_EMBED_MODEL,
+          dims: GEMINI_EMBED_DIMS,
+          errorCooldownCutoffIso: new Date(Date.now() - EMBED_ERROR_RETRY_COOLDOWN_MS).toISOString(),
+        }
+    const pageSize = pendingFilter ? Math.min(SCAN_PAGE_SIZE, Math.max(cap * 2, 100)) : SCAN_PAGE_SIZE
     while (scanned < SCAN_MAX_ROWS && rows.length < cap) {
       const page = await fetchPartnerInventorySliceForEmbeddingSyncFromPg(
         partnerId,
-        SCAN_PAGE_SIZE,
+        pageSize,
         from,
-        'image'
+        'image',
+        pendingFilter
       )
       if (page === null) {
         return { ok: false, error: 'Could not scan inventory for embedding sync.' }
@@ -308,8 +353,8 @@ export async function syncPartnerInventoryEmbeddings(
         if (needsEmbeddingSync(row, Boolean(options?.force))) rows.push(row)
         if (rows.length >= cap) break
       }
-      if (chunk.length < SCAN_PAGE_SIZE) break
-      from += SCAN_PAGE_SIZE
+      if (chunk.length < pageSize) break
+      from += pageSize
     }
   }
 

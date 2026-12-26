@@ -3563,21 +3563,34 @@ export async function fetchPartnerInventorySliceByUpdatedAtAscFromPg(
   }
 }
 
+export type EmbeddingSyncPendingSqlFilter = {
+  model: string
+  dims: number
+  errorCooldownCutoffIso: string
+}
+
 /**
  * Trang ưu tiên mục chưa embed (`*_embedding_updated_at` null) trước — tránh bỏ sót
  * khi kho > GEMINI_*_EMBED_SCAN_MAX_ROWS và các SP mới import có `updated_at` mới hơn.
+ * Khi truyền `pendingFilter`, lọc thẳng trong Postgres các dòng chưa có vector / đổi model /
+ * đổi ảnh (với image) / hết cooldown lỗi để không kéo hàng chục nghìn dòng đã có vector.
  */
 export async function fetchPartnerInventorySliceForEmbeddingSyncFromPg(
   partnerId: string,
   limit: number,
   offset: number,
-  kind: 'image' | 'text'
+  kind: 'image' | 'text',
+  pendingFilter?: EmbeddingSyncPendingSqlFilter
 ): Promise<MessagingPartnerInventoryRow[] | null> {
   if (!isPgConfigured()) return null
   const lim = Math.max(1, Math.floor(limit))
   const off = Math.max(0, Math.floor(offset))
   const updatedCol = kind === 'image' ? 'image_embedding_updated_at' : 'text_embedding_updated_at'
   const errorCol = kind === 'image' ? 'image_embedding_error' : 'text_embedding_error'
+  const vecCol = kind === 'image' ? 'image_embedding_vec' : 'text_embedding_vec'
+  const jsonCol = kind === 'image' ? 'image_embedding_json' : 'text_embedding_json'
+  const modelCol = kind === 'image' ? 'image_embedding_model' : 'text_embedding_model'
+  const dimsCol = kind === 'image' ? 'image_embedding_dims' : 'text_embedding_dims'
   const eligibleFilter =
     kind === 'image'
       ? `and coalesce(mpi.is_active, true)
@@ -3593,15 +3606,56 @@ export async function fetchPartnerInventorySliceForEmbeddingSyncFromPg(
            or trim(coalesce(mpi.consult_note, '')) <> ''
          )
          and ${inventoryVectorReadySql()}`
+  const params: unknown[] = [partnerId, lim, off]
+  let pendingWhere = ''
+  if (pendingFilter) {
+    const modelParam = `$${params.length + 1}::text`
+    const dimsParam = `$${params.length + 2}::int`
+    const cutoffParam = `$${params.length + 3}::timestamptz`
+    params.push(pendingFilter.model, pendingFilter.dims, pendingFilter.errorCooldownCutoffIso)
+    const imageFpExpr = `(case when trim(coalesce(mpi.image_url, '')) like '//%' then 'https:' || trim(coalesce(mpi.image_url, '')) else trim(coalesce(mpi.image_url, '')) end || E'\\n' || trim(coalesce(mpi.name, '')))`
+    const fpMismatchOr =
+      kind === 'image' ? `or coalesce(mpi.image_embedding_fingerprint, '') <> ${imageFpExpr}` : ''
+    const fpSameCooldown =
+      kind === 'image' ? `and coalesce(mpi.image_embedding_fingerprint, '') = ${imageFpExpr}` : ''
+    pendingWhere = `
+       and (
+         mpi.${vecCol} is null
+         or mpi.${jsonCol} is null
+         or mpi.${updatedCol} is null
+         or coalesce(mpi.${modelCol}, '') <> ${modelParam}
+         or coalesce(mpi.${dimsCol}, 0) <> ${dimsParam}
+         ${fpMismatchOr}
+         or (
+           trim(coalesce(mpi.${errorCol}, '')) <> ''
+           and (mpi.${updatedCol} is null or mpi.${updatedCol} < ${cutoffParam})
+         )
+       )
+       and not (
+         trim(coalesce(mpi.${errorCol}, '')) <> ''
+         and mpi.${updatedCol} is not null
+         and mpi.${updatedCol} >= ${cutoffParam}
+         and coalesce(mpi.${modelCol}, '') = ${modelParam}
+         and coalesce(mpi.${dimsCol}, 0) = ${dimsParam}
+         ${fpSameCooldown}
+       )`
+  }
   try {
     const rows = await runInventorySelectWithStockQtyFallback(
       `where mpi.partner_id = $1::uuid
        ${eligibleFilter}
-       order by (case when trim(coalesce(mpi.${errorCol}, '')) <> '' then 0 else 1 end),
+       ${pendingWhere}
+       order by (
+         case
+           when mpi.${updatedCol} is null then 0
+           when trim(coalesce(mpi.${errorCol}, '')) = '' then 1
+           else 2
+         end
+       ),
                 mpi.${updatedCol} asc nulls first,
                 mpi.updated_at asc nulls last
        limit $2 offset $3`,
-      [partnerId, lim, off]
+      params
     )
     return rows.map(mapPgInventoryRow)
   } catch (e) {
@@ -4249,6 +4303,58 @@ export async function insertPartnerInventoryChunkFromPg(
   } catch (e) {
     console.warn('[insertPartnerInventoryChunkFromPg]', e)
     return false
+  }
+}
+
+/**
+ * Đánh dấu các dòng kho mới đồng bộ từ web đối tác (GET catalog / Open Catalog API) sẵn sàng tạo vector
+ * ngay mà không phải chờ job bản địa hóa hay kiểm hàng giả nội bộ NanoAI.
+ * Chỉ tác động khi `image_localization_status` đang trống/'pending' hoặc `counterfeit_risk` đang null.
+ */
+export async function markExternalCatalogInventoryVectorReadyFromPg(
+  partnerId: string,
+  inventoryIds: string[],
+  source = 'external-catalog-sync'
+): Promise<number> {
+  if (!isPgConfigured()) return 0
+  const ids = Array.from(new Set(inventoryIds.map((id) => String(id || '').trim()).filter(Boolean)))
+  if (ids.length === 0) return 0
+  const nowIso = new Date().toISOString()
+  try {
+    const row = await pgQueryOne<{ count: string | number }>(
+      `with updated as (
+         update public.messaging_partner_inventory
+         set image_localization_status = case
+               when coalesce(nullif(trim(image_localization_status), ''), 'pending') = 'pending' then 'skipped'
+               else image_localization_status
+             end,
+             counterfeit_risk = case
+               when counterfeit_risk is null then jsonb_build_object(
+                 'checked', true,
+                 'risk', false,
+                 'brands', '[]'::jsonb,
+                 'source', $3::text,
+                 'checked_at', $4::text
+               )
+               else counterfeit_risk
+             end
+         where partner_id = $1::uuid
+           and id = any($2::uuid[])
+           and (
+             coalesce(nullif(trim(image_localization_status), ''), 'pending') = 'pending'
+             or counterfeit_risk is null
+           )
+         returning 1
+       )
+       select count(*)::bigint as count from updated`,
+      [partnerId, ids, source, nowIso]
+    )
+    return Math.max(0, Math.floor(Number(row?.count ?? 0)))
+  } catch (e) {
+    const code = e && typeof e === 'object' && 'code' in e ? String((e as { code?: string }).code) : ''
+    if (code === '42703') return 0
+    console.warn('[markExternalCatalogInventoryVectorReadyFromPg]', e)
+    return 0
   }
 }
 
@@ -5515,10 +5621,11 @@ export async function fetchActivePartnerInventoryScanRowsFromPg(
   const cap = Math.max(1, Math.min(100_000, limit))
   try {
     const rows = await pgQuery<{ partner_id: string; updated_at: unknown }>(
-      `select partner_id::text, updated_at
+      `select partner_id::text, max(updated_at) as updated_at
        from public.messaging_partner_inventory
        where coalesce(is_active, true) = true
-       order by updated_at desc
+       group by partner_id
+       order by max(updated_at) desc nulls last
        limit $1::int`,
       [cap]
     )

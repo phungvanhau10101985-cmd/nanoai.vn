@@ -233,6 +233,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ partnerId: str
   const batch = await upsertPartnerInventoryBatch(partnerId, reconcileRows, {
     existingRows: listed.rows,
     deferEmbeddings,
+    markExternalVectorReady: true,
   })
   if (!batch.ok) {
     if (batch.error === CATEGORY_AUTO_CREATE_DISABLED) {

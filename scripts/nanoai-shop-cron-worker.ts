@@ -136,6 +136,28 @@ async function minuteTick(): Promise<void> {
     if (now.minute % 10 === 5 && !(now.hour === 2 && now.minute === 25)) {
       await step('partner-marketing-banners-catchup', () => jobs.runMarketingBannersCron(1))
     }
+    if (now.minute % 5 === 2 && !(now.hour === 3 && now.minute === 20)) {
+      void step(
+        'messaging-inventory-embed-catchup',
+        () =>
+          jobs.runInventoryEmbedCron({
+            timeBudgetMs: 120_000,
+            limitPerPartner: 40,
+            maxBatchesPerPartner: 1,
+          }),
+        false
+      ).then((res) => {
+        const body =
+          res && typeof res === 'object' && 'body' in res
+            ? ((res as { body?: Record<string, unknown> }).body ?? null)
+            : null
+        const synced = Number(body?.total_synced ?? 0)
+        const failed = Number(body?.total_failed ?? 0)
+        if (synced > 0 || failed > 0) {
+          console.log(`[shop-cron] messaging-inventory-embed-catchup ${summarize(res)}`)
+        }
+      })
+    }
     if (now.minute % 15 === 0) await step('partner-order-shipment-timeline', () => jobs.runOrderShipmentCron())
   } finally {
     minuteBusy = false

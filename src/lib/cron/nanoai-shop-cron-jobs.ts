@@ -2,7 +2,10 @@ import { ANSWER_CARD_SHOT_RETENTION_DAYS, purgeExpiredAnswerCardShotsPg } from '
 import { purgeStaleWidgetAutoOpeningConversationsPg } from '@/lib/db/customer-care-pg'
 import { isPgConfigured } from '@/lib/db/pool'
 import { emailUnsolvedHomeworkDigest } from '@/lib/homework-help/homework-help-unsolved'
-import { runInventoryEmbedBackfill } from '@/lib/messaging/inventory-embed-backfill-cron'
+import {
+  runInventoryEmbedBackfill,
+  type InventoryEmbedBackfillOptions,
+} from '@/lib/messaging/inventory-embed-backfill-cron'
 import { runPartnerOrderFulfillmentCron } from '@/lib/messaging/fulfillment/order-fulfillment-service'
 import { tickOpenCounterfeitBatches } from '@/lib/messaging/image-localization/counterfeit-report'
 import { sweepImageLocProbes } from '@/lib/messaging/image-localization/probe-run'
@@ -142,8 +145,8 @@ export async function runReviewReminderCron() {
   return runPartnerOrderReviewReminderBatch()
 }
 
-export async function runInventoryEmbedCron() {
-  return runInventoryEmbedBackfill()
+export async function runInventoryEmbedCron(options?: InventoryEmbedBackfillOptions) {
+  return runInventoryEmbedBackfill(options)
 }
 
 export async function runEmailDailyCron() {

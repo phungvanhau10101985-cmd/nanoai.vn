@@ -8,6 +8,7 @@ import {
   fetchPartnerInventoryWriteCompareFromPg,
   type PartnerInventoryImportMatchRow,
   insertPartnerInventoryChunkFromPg,
+  markExternalCatalogInventoryVectorReadyFromPg,
   upsertPartnerInventoryChunkFromPg,
   type InventoryCatalogPatchRow,
 } from '@/lib/db/messaging-partner-inventory-pg'
@@ -577,6 +578,13 @@ export async function applyPartnerInventoryExternalCatalogGetBatch(
       .map((row) => String(row.id ?? '').trim())
       .filter(Boolean)
   )
+  if (liveInsertIds.size > 0) {
+    await markExternalCatalogInventoryVectorReadyFromPg(
+      partnerId,
+      Array.from(liveInsertIds),
+      'external-catalog-sync'
+    )
+  }
   const consultWrites = [
     ...plan.consultContextPatches.map((patch) => ({
       id: patch.inventoryId,
@@ -748,6 +756,16 @@ export async function upsertPartnerInventoryRemarketingIncrementalBatch(
     const ok = await insertPartnerInventoryChunkFromPg(rowsChunk)
     if (!ok) return { ok: false, error: 'Inventory insert failed (Postgres).' }
   }
+  const incrementalInsertIds = Array.from(plannedInserts.values())
+    .map((row) => String(row.id ?? '').trim())
+    .filter(Boolean)
+  if (incrementalInsertIds.length > 0) {
+    await markExternalCatalogInventoryVectorReadyFromPg(
+      partnerId,
+      incrementalInsertIds,
+      'external-catalog-sync'
+    )
+  }
 
   const patches = Array.from(catalogPatches.values())
   if (patches.length > 0) {
@@ -788,6 +806,8 @@ export async function upsertPartnerInventoryBatch(
     remarketingIdSnapshot?: boolean
     /** Excel: cột id A…/T… đã có thì bỏ qua, không ghi đè. */
     skipExistingSourceProductIds?: boolean
+    /** Open Catalog API từ web đối tác: đánh dấu SP mới sẵn sàng tạo vector ngay. */
+    markExternalVectorReady?: boolean
   }
 ): Promise<InventoryUpsertOk | { ok: false; error: string }> {
   if (!isPgConfigured()) {
@@ -1084,6 +1104,18 @@ export async function upsertPartnerInventoryBatch(
     const ok = await insertPartnerInventoryChunkFromPg(rowsChunk)
     if (!ok) {
       return { ok: false, error: 'Inventory insert failed (Postgres).' }
+    }
+  }
+  if (options?.markExternalVectorReady) {
+    const externalInsertIds = Array.from(plannedInserts.values())
+      .map((row) => String(row.id ?? '').trim())
+      .filter(Boolean)
+    if (externalInsertIds.length > 0) {
+      await markExternalCatalogInventoryVectorReadyFromPg(
+        partnerId,
+        externalInsertIds,
+        'external-open-sync'
+      )
     }
   }
 

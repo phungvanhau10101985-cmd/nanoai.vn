@@ -17,6 +17,10 @@ import {
   inventoryImageReadyForImageEmbedding,
   keepInventoryRowsReadyForVectors,
 } from '@/lib/messaging/inventory-image-embedding-gate'
+import {
+  EMBED_ERROR_RETRY_COOLDOWN_MS,
+  isEmbeddingErrorInCooldown,
+} from '@/lib/messaging/partner-inventory-embedding'
 import type { Database } from '@/types/database.types'
 
 type InvRow = Database['public']['Tables']['messaging_partner_inventory']['Row']
@@ -368,6 +372,7 @@ type TextEmbComparable = Pick<
   | 'text_embedding_model'
   | 'text_embedding_dims'
   | 'text_embedding_vec'
+  | 'text_embedding_updated_at'
   | 'text_embedding_error'
 >
 
@@ -379,13 +384,19 @@ function needsTextEmbeddingSync(row: TextEmbComparable, force = false): boolean 
   const catalog = buildCatalogTextForEmbedding(row)
   if (!catalog.trim()) return false
   if (force) return true
-  if (String(row.text_embedding_error ?? '').trim()) return true
   const nextFp = textFingerprint(row)
-  const hasEmbedding = Array.isArray(row.text_embedding_json)
-  const hasVectorColumn = typeof row.text_embedding_vec === 'string' && row.text_embedding_vec.trim().length > 0
   const sameFp = row.text_embedding_fingerprint === nextFp
   const sameModel = (row.text_embedding_model ?? '') === GEMINI_EMBED_MODEL
   const sameDims = (row.text_embedding_dims ?? 0) === GEMINI_EMBED_DIMS
+  const hasError = Boolean(String(row.text_embedding_error ?? '').trim())
+  if (hasError) {
+    if (sameFp && sameModel && sameDims && isEmbeddingErrorInCooldown(row.text_embedding_updated_at)) {
+      return false
+    }
+    return true
+  }
+  const hasEmbedding = Array.isArray(row.text_embedding_json)
+  const hasVectorColumn = typeof row.text_embedding_vec === 'string' && row.text_embedding_vec.trim().length > 0
   return !(hasEmbedding && hasVectorColumn && sameFp && sameModel && sameDims)
 }
 
@@ -415,12 +426,21 @@ export async function syncPartnerInventoryTextEmbeddings(
   } else {
     let scanned = 0
     let from = 0
+    const pendingFilter = options?.force
+      ? undefined
+      : {
+          model: GEMINI_EMBED_MODEL,
+          dims: GEMINI_EMBED_DIMS,
+          errorCooldownCutoffIso: new Date(Date.now() - EMBED_ERROR_RETRY_COOLDOWN_MS).toISOString(),
+        }
+    const pageSize = pendingFilter ? Math.min(SCAN_PAGE_SIZE, Math.max(cap * 2, 100)) : SCAN_PAGE_SIZE
     while (scanned < SCAN_MAX_ROWS && rows.length < cap) {
       const page = await fetchPartnerInventorySliceForEmbeddingSyncFromPg(
         partnerId,
-        SCAN_PAGE_SIZE,
+        pageSize,
         from,
-        'text'
+        'text',
+        pendingFilter
       )
       if (page === null) {
         return { ok: false, error: 'Could not scan inventory for text embedding sync.' }
@@ -431,8 +451,8 @@ export async function syncPartnerInventoryTextEmbeddings(
         if (needsTextEmbeddingSync(row, Boolean(options?.force))) rows.push(row)
         if (rows.length >= cap) break
       }
-      if (page.length < SCAN_PAGE_SIZE) break
-      from += SCAN_PAGE_SIZE
+      if (page.length < pageSize) break
+      from += pageSize
     }
   }
 

@@ -1,3 +1,4 @@
+import { shopHostBlocksBackground } from '@/lib/cron/shop-host-pressure'
 import { fetchPartnerIdsSyncedCatalogTodayVnFromPg } from '@/lib/db/messaging-partner-inventory-external-sync-pg'
 import { fetchActivePartnerInventoryScanRowsFromPg } from '@/lib/db/messaging-partner-inventory-pg'
 import { isPgConfigured } from '@/lib/db/pool'
@@ -29,6 +30,33 @@ export type InventoryEmbedBackfillResult = {
   body: Record<string, unknown>
 }
 
+export type InventoryEmbedBackfillOptions = {
+  /** Tổng thời gian tối đa cho một lượt chạy (ms). Mặc định 540s. */
+  timeBudgetMs?: number
+  /** Số SP tối đa mỗi batch ảnh/chữ của một shop. Mặc định theo env (200). */
+  limitPerPartner?: number
+  /** Giới hạn số batch mỗi shop trong một lượt để chia đều giữa nhiều shop (round-robin). */
+  maxBatchesPerPartner?: number
+  /** Bỏ qua / dừng sớm khi CPU hoặc RAM máy chủ chạm ngưỡng nền (85%). */
+  stopWhenHostBusy?: boolean
+}
+
+/** Quyết định vòng lặp có chạy tiếp batch kế tiếp cho cùng 1 shop hay dừng lại. */
+export function shouldContinuePartnerEmbedLoop(input: {
+  syncedInBatch: number
+  batchesDone: number
+  maxBatchesPerPartner?: number
+  elapsedMs: number
+  timeBudgetMs: number
+  hostBusy?: boolean
+}): boolean {
+  if (input.syncedInBatch <= 0) return false
+  if (input.hostBusy) return false
+  if (input.elapsedMs >= input.timeBudgetMs) return false
+  if (input.maxBatchesPerPartner && input.batchesDone >= input.maxBatchesPerPartner) return false
+  return true
+}
+
 async function collectPartnerIds(): Promise<string[] | null> {
   const todaySynced = await fetchPartnerIdsSyncedCatalogTodayVnFromPg(PARTNERS_PER_RUN)
   const inventoryRows = await fetchActivePartnerInventoryScanRowsFromPg(PARTNER_SCAN_ROWS)
@@ -54,7 +82,13 @@ async function collectPartnerIds(): Promise<string[] | null> {
 
 async function embedPartnerUntilDone(
   partnerId: string,
-  startedAt: number
+  startedAt: number,
+  config: {
+    timeBudgetMs: number
+    limitPerPartner: number
+    maxBatchesPerPartner?: number
+    stopWhenHostBusy: boolean
+  }
 ): Promise<{
   ok: boolean
   synced?: number
@@ -67,29 +101,67 @@ async function embedPartnerUntilDone(
   let failed = 0
   let skipped = 0
   let batches = 0
-  while (Date.now() - startedAt < RUN_TIME_BUDGET_MS) {
-    const one = await syncPartnerInventoryEmbeddings(partnerId, { limit: LIMIT_PER_PARTNER, force: false })
+  while (Date.now() - startedAt < config.timeBudgetMs) {
+    if (config.stopWhenHostBusy && shopHostBlocksBackground()) break
+    const one = await syncPartnerInventoryEmbeddings(partnerId, {
+      limit: config.limitPerPartner,
+      force: false,
+    })
     if (!one.ok) return { ok: false, error: one.error, synced, failed, skipped, batches }
     const oneText = await syncPartnerInventoryTextEmbeddings(partnerId, {
-      limit: LIMIT_PER_PARTNER,
+      limit: config.limitPerPartner,
       force: false,
     })
     if (!oneText.ok) return { ok: false, error: oneText.error, synced, failed, skipped, batches }
     batches += 1
-    synced += one.synced + oneText.synced
+    const syncedInBatch = one.synced + oneText.synced
+    synced += syncedInBatch
     failed += one.failed + oneText.failed
     skipped += one.skipped + oneText.skipped
-    const pending = one.synced + one.failed + oneText.synced + oneText.failed
-    if (pending === 0) break
+    if (
+      !shouldContinuePartnerEmbedLoop({
+        syncedInBatch,
+        batchesDone: batches,
+        maxBatchesPerPartner: config.maxBatchesPerPartner,
+        elapsedMs: Date.now() - startedAt,
+        timeBudgetMs: config.timeBudgetMs,
+        hostBusy: config.stopWhenHostBusy && shopHostBlocksBackground(),
+      })
+    ) {
+      break
+    }
   }
   return { ok: true, synced, failed, skipped, batches }
 }
 
 /** Vector ảnh/chữ. Gọi từ PM2 nanoai-shop-cron hoặc HTTP tay. */
-export async function runInventoryEmbedBackfill(): Promise<InventoryEmbedBackfillResult> {
+export async function runInventoryEmbedBackfill(
+  options?: InventoryEmbedBackfillOptions
+): Promise<InventoryEmbedBackfillResult> {
   if (!isPgConfigured()) {
     return { status: 503, body: { error: 'DATABASE_URL not configured — inventory embed cron requires Postgres.' } }
   }
+
+  const stopWhenHostBusy = Boolean(options?.stopWhenHostBusy)
+  if (stopWhenHostBusy && shopHostBlocksBackground()) {
+    return {
+      status: 200,
+      body: { ok: true, skipped: true, reason: 'host_busy' },
+    }
+  }
+
+  const timeBudgetMs = Math.max(
+    15_000,
+    Math.min(RUN_TIME_BUDGET_MS, Math.floor(options?.timeBudgetMs ?? RUN_TIME_BUDGET_MS))
+  )
+  const limitPerPartner = Math.max(
+    10,
+    Math.min(1000, Math.floor(options?.limitPerPartner ?? LIMIT_PER_PARTNER))
+  )
+  const maxBatchesPerPartner =
+    options?.maxBatchesPerPartner && options.maxBatchesPerPartner > 0
+      ? Math.floor(options.maxBatchesPerPartner)
+      : undefined
 
   const g = globalThis as EmbedCronGlobal
   const startedAtLock = g.__messagingInventoryEmbedCronStartedAt ?? 0
@@ -123,8 +195,14 @@ export async function runInventoryEmbedBackfill(): Promise<InventoryEmbedBackfil
     let totalSkipped = 0
 
     for (const partnerId of uniquePartnerIds) {
-      if (Date.now() - startedAt >= RUN_TIME_BUDGET_MS) break
-      const one = await embedPartnerUntilDone(partnerId, startedAt)
+      if (Date.now() - startedAt >= timeBudgetMs) break
+      if (stopWhenHostBusy && shopHostBlocksBackground()) break
+      const one = await embedPartnerUntilDone(partnerId, startedAt, {
+        timeBudgetMs,
+        limitPerPartner,
+        maxBatchesPerPartner,
+        stopWhenHostBusy,
+      })
       results.push({ partnerId, ...one })
       totalSynced += one.synced ?? 0
       totalFailed += one.failed ?? 0
@@ -136,7 +214,7 @@ export async function runInventoryEmbedBackfill(): Promise<InventoryEmbedBackfil
       body: {
         ok: true,
         partners_scanned: uniquePartnerIds.length,
-        limit_per_batch: LIMIT_PER_PARTNER,
+        limit_per_batch: limitPerPartner,
         total_synced: totalSynced,
         total_failed: totalFailed,
         total_skipped: totalSkipped,
