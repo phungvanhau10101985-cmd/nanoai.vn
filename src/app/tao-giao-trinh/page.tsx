@@ -4,6 +4,8 @@ import { isCatalogShopper } from '@/lib/catalog/catalog-shopper'
 import { CurriculumLanding } from '@/components/curriculum/curriculum-landing'
 import { CurriculumMobileLeadLanding } from '@/components/curriculum/curriculum-mobile-lead-landing'
 import { isCurriculumPhoneLeadUserAgent } from '@/lib/curriculum/curriculum-phone-lead-ua'
+import { buildCurriculumLoginReturnPath } from '@/lib/curriculum/curriculum-entry-ux'
+import { isGoogleOAuthEnabled } from '@/lib/auth/google-oauth-config'
 import { CURRICULUM_DAILY_FREE_BODIES } from '@/lib/curriculum-ai-charge-policy'
 import TaoGiaoTrinhClientPage from './tao-giao-trinh-client-page'
 import { TeachingStudioShell } from './components/teaching-studio-shell'
@@ -41,6 +43,7 @@ export default async function TaoGiaoTrinhPage({
 }: {
   searchParams?: Record<string, string | string[] | undefined>
 }) {
+  const sp = (await Promise.resolve(searchParams)) ?? {}
   const sessionUser = await getEmailSessionUser()
   const { locale, t } = getServerDictionary()
   const jsonLd = buildJsonLdService(seo.serviceName, seo.serviceDescription, `${SITE_URL}${seo.path}`)
@@ -63,7 +66,19 @@ export default async function TaoGiaoTrinhPage({
     },
   }
   if (!isCatalogShopper(sessionUser)) {
-    const loginHref = `/auth/login?next=${encodeURIComponent(seo.path)}`
+    const returnPath = buildCurriculumLoginReturnPath(seo.path, sp)
+    const loginHref = `/auth/login?next=${encodeURIComponent(returnPath)}`
+    const createReturnPath = buildCurriculumLoginReturnPath(seo.path, {
+      ...sp,
+      tab: firstQueryValue(sp.tab) || 'create',
+    })
+    const createLoginHref = `/auth/login?next=${encodeURIComponent(createReturnPath)}`
+    const hasExplicitDeepLink = Boolean(
+      firstQueryValue(sp.openCurriculum) || firstQueryValue(sp.tab)
+    )
+    const emailAuthEnabled =
+      process.env.EMAIL_AUTH_ENABLED === '1' || process.env.EMAIL_AUTH_ENABLED === 'true'
+    const googleAuthEnabled = isGoogleOAuthEnabled()
     const phoneLead = isCurriculumPhoneLeadUserAgent(headers().get('user-agent'))
     return (
       <div className={phoneLead ? undefined : 'app-shell'}>
@@ -76,16 +91,26 @@ export default async function TaoGiaoTrinhPage({
             locale={locale}
             freeBodies={CURRICULUM_DAILY_FREE_BODIES}
             creditVnd={new Intl.NumberFormat('vi-VN').format(CREDIT_UNIT_PRICE_VND)}
+            loginHref={loginHref}
           />
         ) : (
-          <CurriculumLanding copy={t.curriculumLanding} loginHref={loginHref} />
+          <CurriculumLanding
+            copy={t.curriculumLanding}
+            loginHref={loginHref}
+            createLoginHref={createLoginHref}
+            defaultNextPath={returnPath}
+            createNextPath={createReturnPath}
+            hasExplicitDeepLink={hasExplicitDeepLink}
+            locale={locale}
+            emailAuthEnabled={emailAuthEnabled}
+            googleAuthEnabled={googleAuthEnabled}
+          />
         )}
         {phoneLead ? null : <div className="h-16 lg:hidden" aria-hidden />}
       </div>
     )
   }
 
-  const sp = (await Promise.resolve(searchParams)) ?? {}
   const embed = firstQueryValue(sp.embed) === '1'
   const view = firstQueryValue(sp.view)
 

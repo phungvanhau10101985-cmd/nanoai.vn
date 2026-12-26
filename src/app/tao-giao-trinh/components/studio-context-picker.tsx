@@ -31,6 +31,7 @@ import {
 } from '@/app/tao-giao-trinh/lib/curriculum-subjects'
 import {
   groupStudioClasses,
+  resolveInitialStudioPickerStep,
   resolveStepAfterPickingClass,
   resolveStepAfterPickingCurriculum,
   studioCurriculumMatchesClass,
@@ -131,9 +132,21 @@ export function StudioContextPicker({
     setDraftClassId(selectedClass?.classId ?? null)
     setDraftSubjectKey(selectedClass?.key ?? null)
     setDraftCurriculumId(activeCurriculum?.id ?? null)
-    setStep('class')
+    setStep(
+      selectedClass
+        ? 'class'
+        : resolveInitialStudioPickerStep({
+            classCount: groupedClasses.length,
+            curriculumCount: curricula.length,
+          })
+    )
     setOpen(true)
   }
+
+  const ownRecentCurricula = useMemo(
+    () => curricula.filter((c) => c.isOwn !== false).slice(0, 3),
+    [curricula]
+  )
 
   useEffect(() => {
     if (!open) return
@@ -578,6 +591,48 @@ export function StudioContextPicker({
                     </div>
                   </div>
 
+                  {/* Mở lại nhanh bài giảng gần đây (1 chạm không cần chọn Lớp -> Môn -> Giáo trình) */}
+                  {ownRecentCurricula.length > 0 ? (
+                    <div>
+                      <p className="mb-1.5 px-1 text-[10px] font-bold uppercase tracking-wide text-violet-700 dark:text-violet-300">
+                        Mở lại bài giảng gần đây
+                      </p>
+                      <div className="space-y-1">
+                        {ownRecentCurricula.map((item) => {
+                          const isCurrent = item.id === activeCurriculum?.id && !isSampleMode
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => handlePickCurriculum(item)}
+                              className={cn(
+                                'flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition hover:border-violet-300 hover:bg-violet-50/70 dark:hover:border-violet-700 dark:hover:bg-violet-950/30',
+                                isCurrent
+                                  ? 'border-violet-400 bg-violet-50/90 dark:border-violet-700 dark:bg-violet-950/40'
+                                  : 'border-border/70 bg-card'
+                              )}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="truncate text-xs font-bold text-foreground">
+                                    {item.topic}
+                                  </span>
+                                  <span className="shrink-0 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700 dark:text-emerald-300">
+                                    Của tôi
+                                  </span>
+                                </div>
+                                <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                                  {subjectLabelForId(item.subjectId, locale)} · {gradeLevelLabel(item.gradeLevelId, locale)} · {item.numLessons} tiết
+                                </p>
+                              </div>
+                              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
+
                   {/* Danh sách Lớp đang dạy: bấm thẻ là vào lớp, kèm nút Thêm HS */}
                   <div>
                     <div className="mb-1.5 flex items-center justify-between px-1">
@@ -960,7 +1015,18 @@ export function StudioContextPicker({
                             )}
                           >
                             <div className="min-w-0 flex-1">
-                              <p className="truncate text-xs font-semibold text-foreground">{item.topic}</p>
+                              <div className="flex items-center gap-1.5">
+                                <p className="truncate text-xs font-semibold text-foreground">{item.topic}</p>
+                                {item.isOwn === true ? (
+                                  <span className="shrink-0 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700 dark:text-emerald-300">
+                                    Của tôi
+                                  </span>
+                                ) : item.isOwn === false ? (
+                                  <span className="shrink-0 rounded-full bg-slate-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-slate-600 dark:text-slate-300">
+                                    Kho gợi ý
+                                  </span>
+                                ) : null}
+                              </div>
                               <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
                                 {subjectLabelForId(item.subjectId, locale)} · {gradeLevelLabel(item.gradeLevelId, locale)} · {item.numLessons} tiết
                               </p>

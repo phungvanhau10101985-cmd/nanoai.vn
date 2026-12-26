@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Search, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { keepEntryFieldInCard, useMobileVisibleFrame } from './use-mobile-visible-frame'
 import {
@@ -13,7 +14,14 @@ import {
   type FigureParams,
   type FigureSubject,
 } from '../lib/teacher-whiteboard/figures'
-import { figureItemVisible, figureShown, type FigureBand, type FigureScope } from '../lib/teacher-whiteboard/figure-grade'
+import {
+  figureItemVisible,
+  figureShown,
+  figureStageBadgeLabel,
+  normalizeWhiteboardSearch,
+  type FigureBand,
+  type FigureScope,
+} from '../lib/teacher-whiteboard/figure-grade'
 import { parsePlotInput, parseSpatialInput, samplePlot, formatAxisNumber, axisTickStep } from '../lib/teacher-whiteboard/plot'
 import { FigureMenuIcon } from './teacher-whiteboard-figure-icons'
 
@@ -25,33 +33,43 @@ function say(tr: Tr, label: FigureLabel) {
 
 const MENU_GROUPS: Record<FigureSubject, { title: FigureLabel; ids: string[] }[]> = {
   math: [
-    { title: ['Tiểu học', 'Primary', '小学', '小学校', '초등'], ids: ['count-set', 'number-line', 'base-ten', 'clock', 'bar-model', 'fraction-disc', 'measure-units', 'percent-bar', 'bar-chart', 'mirror-symmetry'] },
-    { title: ['THCS', 'Middle school', '初中', '中学校', '중학교'], ids: ['line-pair', 'venn', 'congruence', 'proportion', 'algebra-tile', 'thales', 'similar', 'pythagoras-fig', 'circle-angles', 'chance'] },
-    { title: ['Đồ thị hàm số', 'Function graphs', '函数图像', '関数のグラフ', '함수 그래프'], ids: ['math-graph', 'math-trig', 'spatial', 'tangent-graph', 'asymptote', 'variation-table', 'integral-area', 'sequence-line'] },
-    { title: ['THPT', 'High school', '高中', '高校', '고등'], ids: ['vector-add', 'half-plane', 'stats-chart', 'space-line-plane', 'cross-section'] },
+    { title: ['Tiểu học', 'Primary', '小学', '小学校', '초등'], ids: ['count-set', 'number-line', 'base-ten', 'abacus-place-value', 'ten-frame-grid100', 'vertical-arithmetic-primary', 'balance-mass-money', 'clock', 'bar-model', 'fraction-disc', 'measure-units', 'liter-capacity-pour', 'tangram-area-grid', 'roll-slide-solids-primary', 'percent-bar', 'motion-word-lab', 'bar-chart', 'pie-pictogram-primary', 'mirror-symmetry'] },
+    { title: ['THCS', 'Middle school', '初中', '中学校', '중학교'], ids: ['prime-sieve-gcd', 'irrational-sqrt-spiral', 'line-pair', 'venn', 'point-rotation-symmetry', 'congruence', 'triangle-concurrency-lab', 'proportion', 'algebra-tile', 'thales', 'similar', 'pythagoras-fig', 'linear-system-2d', 'parabola-line-metric', 'circle-angles', 'inscribed-quad-tangent', 'cylinder-cone-sphere-ratio', 'chance'] },
+    { title: ['Đồ thị hàm số', 'Function graphs', '函数图像', '関数のグラフ', '함수 그래프'], ids: ['math-graph', 'math-trig', 'trig-eq-circle-graph', 'exp-log-mirror', 'spatial', 'limit-continuity-epsilon', 'tangent-graph', 'asymptote', 'cubic-oblique-survey', 'variation-table', 'integral-area', 'riemann-integral-sum', 'sequence-line'] },
+    { title: ['THPT — GDPT 2018', 'High school', '高中', '高校', '고등'], ids: ['pascal-newton-binomial', 'oxy-line-normal-director', 'conic-sections-lab', 'linear-prog-feasible', 'vector-add', 'half-plane', 'bayes-tree-prob', 'grouped-stats-quartiles', 'stats-chart', 'space-line-plane', 'cross-section'] },
+    { title: ['Tin học & Địa lí', 'CS & Geography', '信息与地理', '情報・地理', '정보·지리'], ids: ['climatograph-logic-algo', 'stack-queue-bfs-dfs'] },
     { title: ['Nghề và đại học', 'Vocational and university', '职业与大学', '職業と大学', '직업과 대학'], ids: ['projection', 'complex-plane', 'slope-field', 'polar-curve'] },
     { title: ['Công thức toán', 'Math formulas', '数学公式', '数学の公式', '수학 공식'], ids: ['math-formula'] },
   ],
   physics: [
+    { title: ['Khoa học Tiểu học', 'Primary science', '小学科学', '理科（小学）', '초등 과학'], ids: ['compass-sun-shadow', 'heat-sound-primary', 'conductor-insulator-primary'] },
     { title: ['Lực, mạch, ánh sáng', 'Force, circuits, light', '力、电路、光', '力・回路・光', '힘·회로·빛'], ids: ['force', 'circuit', 'ray', 'mirror', 'refraction', 'field'] },
     { title: ['Quang học', 'Optics', '光学', '光学', '광학'], ids: ['tir', 'slab', 'eye', 'diffract', 'spectrum', 'young'] },
     { title: ['Đồ thị chuyển động, sóng', 'Motion and wave graphs', '运动与波的图像', '運動・波のグラフ', '운동·파동 그래프'], ids: ['phys-graph', 'wave', 'law-graph'] },
     { title: ['Thí nghiệm và công thức', 'Experiments and formulas', '实验与公式', '実験と公式', '실험과 공식'], ids: ['interfere', 'experiment-phys', 'formula-physics', 'constants'] },
     { title: ['Bàn thí nghiệm', 'Lab bench', '实验台', '実験台', '실험대'], ids: ['standing', 'meters', 'radiation', 'transformer', 'buoyancy', 'photoelectric'] },
+    { title: ['THCS & Công nghệ', 'Middle school & Tech', '初中与技术', '中学・技術', '중학교·기술'], ids: ['pascal-hydraulic-pressure', 'submarine-archimedes-lab', 'friction-drag-bench', 'bimetallic-convection', 'pitch-loudness-oscilloscope', 'ocean-tides-moon-sun', 'electrostatics-rubbing', 'breaker-short-circuit-safety', 'dc-motor-ac-dynamo-2d', 'gear-belt-drive'] },
+    { title: ['THPT — GDPT 2018', 'High school', '高中', '高校', '고등'], ids: ['horizontal-throw-freefall', 'collision-2d-momentum', 'bernoulli-venturi', 'shm-phasor-energy', 'doppler-beats-lab', 'charge-in-capacitor-2d', 'ideal-gas-kinetic-2d', 'first-law-thermo-cylinder', 'power-grid-three-phase', 'pn-junction-semiconductor', 'bohr-spectra-xray', 'binding-energy-curve'] },
     { title: ['Theo cấp học', 'By grade', '按学段', '学年別', '학년별'], ids: ['measure-lab', 'states', 'shadow', 'energy-flow', 'simple-machine', 'communicating', 'phase-temp', 'electromagnet', 'home-wire', 'circular-motion', 'collision', 'torque', 'hooke', 'sound-wave', 'capacitor', 'solenoid', 'induction', 'ac-circuit', 'nuclear', 'thermo-path', 'diode'] },
   ],
   chemistry: [
+    { title: ['Khoa học Tiểu học', 'Primary science', '小学科学', '理科（小学）', '초등 과학'], ids: ['water-cycle-2d', 'candle-oxygen-jar-primary', 'soil-erosion-green-energy'] },
     { title: ['Phương trình và cấu tạo', 'Equations and structure', '方程式与结构', '反応式と構造', '반응식과 구조'], ids: ['equation', 'structure', 'atom'] },
     { title: ['Thí nghiệm', 'Lab', '实验', '実験', '실험'], ids: ['glass', 'titration', 'chem-experiment'] },
     { title: ['Bộ thí nghiệm', 'Lab setups', '实验装置', '実験装置', '실험 장치'], ids: ['distill', 'gaslab', 'filter', 'galvanic', 'rate'] },
+    { title: ['THCS & Trái Đất', 'Middle school & Earth', '初中与地球', '中学・地球', '중학교·지구'], ids: ['mass-conservation-balance', 'solubility-saturation', 'ph-indicators-natural', 'organic-tests-khtn9', 'earth-crust-greenhouse'] },
+    { title: ['THPT — GDPT 2018', 'High school', '高中', '高校', '고등'], ids: ['orbital-boxes-hund', 'enthalpy-hess-profile', 'hbond-boiling-point', 'steam-distill-column-chrom', 'transition-complex-ligand', 'electrochemical-corrosion', 'fuel-cell-hall-heroult', 'polymer-vulcanization', 'redox-titration-kmno4'] },
     { title: ['Tra cứu', 'Reference', '查阅', '資料', '자료'], ids: ['chem-scheme', 'periodic', 'formula-chem'] },
     { title: ['Theo cấp học', 'By grade', '按学段', '学年別', '학년별'], ids: ['separate', 'compound-class', 'ion-test', 'rust', 'shells', 'redox', 'lechatelier', 'titration-curve', 'electrolysis-solution', 'isomer', 'hydrocarbon', 'org-reaction', 'biomolecule', 'electro-series', 'industry', 'kinetics-plot'] },
   ],
   biology: [
+    { title: ['Khoa học Tiểu học', 'Primary science', '小学科学', '理科（小学）', '초등 과학'], ids: ['lifecycle-plant-animal', 'plant-metabolism-chain', 'phototropism-germination', 'lungs-diaphragm-primary', 'nutrition-teeth-organs'] },
     { title: ['Tế bào', 'Cells', '细胞', '細胞', '세포'], ids: ['cell', 'division', 'genetic'] },
     { title: ['Di truyền', 'Genetics', '遗传', '遺伝', '유전'], ids: ['pedigree', 'punnett'] },
     { title: ['Quần thể', 'Populations', '种群', '個体群', '개체군'], ids: ['ecology', 'bio-graph', 'formula-bio'] },
     { title: ['Thí nghiệm', 'Experiments', '实验', '実験', '실험'], ids: ['osmosis', 'photo', 'slide', 'blood', 'reflex'] },
+    { title: ['THCS', 'Middle school', '初中', '中学校', '중학교'], ids: ['microscope-optics-bio', 'skeleton-muscle-ear', 'nitrogen-cycle-glucose-homeo'] },
+    { title: ['THPT — GDPT 2018', 'High school', '高中', '高校', '고등'], ids: ['membrane-pump-cellcycle', 'action-potential-synapse', 'cardiac-cycle-c3-c4-cam', 'lac-operon-crispr', 'sex-linked-morgan-drift'] },
     { title: ['Theo cấp học', 'By grade', '按学段', '学年別', '학년별'], ids: ['kingdoms', 'flowering-plant', 'body-system', 'photo-resp', 'pollination', 'sex-chromosome', 'carbon-cycle', 'microbe', 'organelles', 'enzyme', 'transpiration', 'crossover', 'mutation', 'selection', 'succession', 'pcr-gel', 'ferment', 'central-dogma'] },
   ],
 }
@@ -268,6 +286,7 @@ export function GraphPreview({
 
 export function FigureMenu({ tr, onPick, onInsertImage, onInsertMap, onInsertYoutube, onClose, mathPlot, sheet = false, band = null, scope = 'all', onScope }: { tr: Tr; onPick: (id: string) => void; onInsertImage: () => void; onInsertMap?: () => void; onInsertYoutube?: () => void; onClose?: () => void; mathPlot?: ReactNode; sheet?: boolean; band?: FigureBand | null; scope?: FigureScope; onScope?: (scope: FigureScope) => void }) {
   const [subject, setSubject] = useState<FigureSubject>('math')
+  const [query, setQuery] = useState('')
   const boxRef = useRef<HTMLDivElement>(null)
   const [maxH, setMaxH] = useState(320)
   const [nudge, setNudge] = useState(0)
@@ -294,8 +313,25 @@ export function FigureMenu({ tr, onPick, onInsertImage, onInsertMap, onInsertYou
     fit()
     window.addEventListener('resize', fit)
     return () => window.removeEventListener('resize', fit)
-  }, [nudge, subject, showPlot, sheet])
+  }, [nudge, subject, showPlot, sheet, query])
+  const normQuery = normalizeWhiteboardSearch(query)
+  const matchesQuery = (item: FigureItem) => {
+    if (!normQuery) return true
+    if (normalizeWhiteboardSearch(say(tr, item.label)).includes(normQuery)) return true
+    if (normalizeWhiteboardSearch(item.id).includes(normQuery)) return true
+    return (item.variants ?? []).some((v) => v.menu !== false && normalizeWhiteboardSearch(say(tr, v.label)).includes(normQuery))
+  }
   const pool = FIGURE_ITEMS.filter((item) => item.subject === subject && figureItemVisible(item, band, scope))
+  const searchPool = normQuery
+    ? FIGURE_ITEMS.filter((item) => figureItemVisible(item, band, scope) && matchesQuery(item))
+    : []
+  const allScopeMatchCount = normQuery && scope !== 'all'
+    ? FIGURE_ITEMS.filter((item) => item.menu !== false && matchesQuery(item)).length
+    : 0
+  const allSubjectTotal = scope !== 'all'
+    ? FIGURE_ITEMS.filter((item) => item.subject === subject && item.menu !== false).length
+    : 0
+  const subjectColorMap = new Map(FIGURE_SUBJECTS.map((entry) => [entry.id, entry.color]))
   const listed = new Set(MENU_GROUPS[subject].flatMap((group) => group.ids))
   const groups = MENU_GROUPS[subject].flatMap((group) => {
     const items = group.ids.flatMap((id) => {
@@ -306,7 +342,45 @@ export function FigureMenu({ tr, onPick, onInsertImage, onInsertMap, onInsertYou
   })
   const rest = pool.filter((item) => !listed.has(item.id))
   if (rest.length) groups.push({ title: ['Khác', 'Other', '其他', 'その他', '기타'], items: rest })
-  const tap = sheet ? 'min-h-10 px-2 py-2 text-[13px]' : 'min-h-8 px-2 py-1.5 text-[12px]'
+  const tap = sheet ? 'min-h-11 px-2.5 py-2 text-[13px]' : 'min-h-8 px-2 py-1.5 text-[12px]'
+  const renderCard = (item: FigureItem, showSubjectDot = false) => {
+    const badge = figureStageBadgeLabel(item.grades)
+    const dotColor = subjectColorMap.get(item.subject) ?? '#0284c7'
+    const matchedVariant = normQuery && !normalizeWhiteboardSearch(say(tr, item.label)).includes(normQuery)
+      ? (item.variants ?? []).find((v) => v.menu !== false && normalizeWhiteboardSearch(say(tr, v.label)).includes(normQuery))
+      : undefined
+    return (
+      <button
+        key={item.id}
+        type="button"
+        className={cn(
+          'flex items-start gap-1.5 rounded-lg border border-slate-200 bg-white text-left leading-tight text-slate-800 transition-colors hover:border-sky-300 hover:bg-sky-50 active:bg-sky-100',
+          tap,
+        )}
+        onClick={() => onPick(item.id)}
+      >
+        <FigureMenuIcon id={item.id} />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1">
+            {showSubjectDot ? (
+              <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: dotColor }} aria-hidden />
+            ) : null}
+            <span className="min-w-0 flex-1 break-words font-medium">{say(tr, item.label)}</span>
+          </span>
+          {matchedVariant ? (
+            <span className="mt-0.5 block truncate text-[10px] font-medium text-sky-700">
+              ↳ {say(tr, matchedVariant.label)}
+            </span>
+          ) : null}
+          {badge ? (
+            <span className="mt-0.5 inline-block rounded bg-slate-100 px-1 py-px text-[9.5px] font-semibold text-slate-500">
+              {say(tr, badge)}
+            </span>
+          ) : null}
+        </span>
+      </button>
+    )
+  }
   return (
     <div
       ref={boxRef}
@@ -340,7 +414,7 @@ export function FigureMenu({ tr, onPick, onInsertImage, onInsertMap, onInsertYou
         ) : null}
         <div className="grid grid-cols-4 gap-1">
           {FIGURE_SUBJECTS.map((entry) => {
-            const on = entry.id === subject
+            const on = entry.id === subject && !normQuery
             return (
               <button
                 key={entry.id}
@@ -349,6 +423,7 @@ export function FigureMenu({ tr, onPick, onInsertImage, onInsertMap, onInsertYou
                 style={on ? { backgroundColor: entry.color } : undefined}
                 onClick={() => {
                   setSubject(entry.id)
+                  setQuery('')
                   setShowPlot(false)
                 }}
               >
@@ -375,6 +450,29 @@ export function FigureMenu({ tr, onPick, onInsertImage, onInsertMap, onInsertYou
             ))}
           </div>
         ) : null}
+        <div className="relative mt-1.5 flex items-center">
+          <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" aria-hidden />
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value)
+              setShowPlot(false)
+            }}
+            placeholder={tr('Tìm mô hình, thí nghiệm cả 4 môn…', 'Search models across all subjects…', '搜索四科模型与实验…', '全教科のモデルを検索…', '전 과목 모델 검색…')}
+            className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-8 text-[12px] text-slate-900 placeholder:text-slate-400 focus:border-sky-400 focus:bg-white focus:outline-none max-md:h-10 max-md:text-[16px]"
+          />
+          {query ? (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              aria-label={tr('Xoá tìm kiếm', 'Clear search', '清除搜索', '検索をクリア', '검색 지우기')}
+              className="absolute right-1 flex min-h-7 min-w-7 items-center justify-center rounded-md text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          ) : null}
+        </div>
         <div className={cn('mt-1 grid gap-1', onInsertMap && onInsertYoutube ? 'grid-cols-3' : onInsertMap || onInsertYoutube ? 'grid-cols-2' : 'grid-cols-1')}>
           <button
             type="button"
@@ -424,38 +522,85 @@ export function FigureMenu({ tr, onPick, onInsertImage, onInsertMap, onInsertYou
           {mathPlot}
         </div>
       ) : (
-      <div className="min-h-0 flex-1 overflow-auto px-2 pb-2">
-        {subject === 'math' && mathPlot ? (
-          <button
-            type="button"
-            className={cn('mt-2 flex w-full items-center gap-1.5 rounded-md bg-sky-600 text-left font-semibold text-white hover:bg-sky-500', tap)}
-            onClick={() => setShowPlot(true)}
-          >
-            <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-              <path d="M5 18 V5 M5 18 H20" />
-              <path d="M7 15 C10 15 11 8 14 8 C17 8 18 6 20 5" />
-            </svg>
-            <span>{tr('Vẽ đồ thị', 'Plot a graph', '绘制图像', 'グラフを描く', '그래프 그리기')}</span>
-          </button>
-        ) : null}
-        {groups.map((group) => (
-          <div key={group.title[0]}>
-            <p className="px-0.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{say(tr, group.title)}</p>
-            <div className="grid grid-cols-2 gap-1">
-              {group.items.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={cn('flex items-start gap-1.5 rounded-md border border-slate-200 text-left leading-tight text-slate-800 hover:border-sky-300 hover:bg-sky-50', tap)}
-                  onClick={() => onPick(item.id)}
-                >
-                  <FigureMenuIcon id={item.id} />
-                  <span className="min-w-0 flex-1">{say(tr, item.label)}</span>
-                </button>
-              ))}
+      <div className="min-h-0 flex-1 touch-pan-y overflow-auto overscroll-contain px-2 pb-2">
+        {normQuery ? (
+          searchPool.length ? (
+            <div>
+              <p className="px-0.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                {tr(`Kết quả (${searchPool.length})`, `Results (${searchPool.length})`, `结果 (${searchPool.length})`, `検索結果 (${searchPool.length})`, `검색 결과 (${searchPool.length})`)}
+              </p>
+              <div className="grid grid-cols-2 gap-1.5 max-[350px]:grid-cols-1">
+                {searchPool.map((item) => renderCard(item, true))}
+              </div>
             </div>
-          </div>
-        ))}
+          ) : (
+            <div className="flex flex-col items-center gap-2 px-3 py-6 text-center">
+              <p className="text-[12px] text-slate-500">
+                {tr('Không tìm thấy mô hình phù hợp.', 'No matching models found.', '未找到匹配的模型。', '一致するモデルが見つかりません。', '일치하는 모델이 없습니다.')}
+              </p>
+              {allScopeMatchCount > 0 && onScope ? (
+                <button
+                  type="button"
+                  onClick={() => onScope('all')}
+                  className="rounded-lg bg-sky-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-sky-500"
+                >
+                  {tr(
+                    `Mở rộng tìm trong Tất cả các cấp (${allScopeMatchCount} mô hình)`,
+                    `Search all grades (${allScopeMatchCount})`,
+                    `在全部学段中搜索 (${allScopeMatchCount})`,
+                    `全学年で検索 (${allScopeMatchCount})`,
+                    `전체 학년에서 검색 (${allScopeMatchCount})`,
+                  )}
+                </button>
+              ) : null}
+            </div>
+          )
+        ) : (
+          <>
+            {subject === 'math' && mathPlot ? (
+              <button
+                type="button"
+                className={cn('mt-2 flex w-full items-center gap-1.5 rounded-md bg-sky-600 text-left font-semibold text-white hover:bg-sky-500', tap)}
+                onClick={() => setShowPlot(true)}
+              >
+                <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+                  <path d="M5 18 V5 M5 18 H20" />
+                  <path d="M7 15 C10 15 11 8 14 8 C17 8 18 6 20 5" />
+                </svg>
+                <span>{tr('Vẽ đồ thị', 'Plot a graph', '绘制图像', 'グラフを描く', '그래프 그리기')}</span>
+              </button>
+            ) : null}
+            {groups.length ? groups.map((group) => (
+              <div key={group.title[0]}>
+                <p className="px-0.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{say(tr, group.title)}</p>
+                <div className="grid grid-cols-2 gap-1.5 max-[350px]:grid-cols-1">
+                  {group.items.map((item) => renderCard(item, false))}
+                </div>
+              </div>
+            )) : (
+              <div className="flex flex-col items-center gap-2 px-3 py-6 text-center">
+                <p className="text-[12px] text-slate-500">
+                  {tr('Lớp này chưa có mô hình ở môn đang chọn.', 'No models for this grade in this subject.', '本年级该科目暂无模型。', 'この学年の該当教科にはまだありません。', '이 학년의 해당 과목에는 모델이 없습니다.')}
+                </p>
+                {allSubjectTotal > 0 && onScope ? (
+                  <button
+                    type="button"
+                    onClick={() => onScope('all')}
+                    className="rounded-lg bg-sky-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-sky-500"
+                  >
+                    {tr(
+                      `Xem tất cả các cấp (${allSubjectTotal} mô hình)`,
+                      `View all grades (${allSubjectTotal})`,
+                      `查看全部学段 (${allSubjectTotal})`,
+                      `全学年を表示 (${allSubjectTotal})`,
+                      `전체 학년 보기 (${allSubjectTotal})`,
+                    )}
+                  </button>
+                ) : null}
+              </div>
+            )}
+          </>
+        )}
       </div>
       )}
     </div>
@@ -510,7 +655,7 @@ export function FigureEditor({
     >
       <div className="flex items-start justify-between gap-2">
         <p className="text-sm font-semibold">{say(tr, item.label)}</p>
-        <button type="button" className="text-[12px] text-slate-500" onClick={onClose}>
+        <button type="button" className="min-h-8 shrink-0 rounded-lg bg-slate-100 px-2.5 py-1 text-[12px] font-medium text-slate-600 hover:bg-slate-200 max-md:min-h-10 max-md:px-3" onClick={onClose}>
           {tr('Đóng', 'Close', '关闭', '閉じる', '닫기')}
         </button>
       </div>
@@ -522,7 +667,7 @@ export function FigureEditor({
                 ? tr('Dụng cụ thuỷ tinh', 'Glassware', '玻璃器具', 'ガラス器具', '유리 기구')
                 : tr('Nội dung hình', 'What to draw', '图的内容', '図の内容', '그림 내용')}
               <select
-                className="mt-0.5 h-8 w-full rounded border border-slate-300 px-2 text-[12px]"
+                className="mt-0.5 h-8 w-full rounded border border-slate-300 px-2 text-[12px] max-md:h-10 max-md:text-[16px]"
                 value={params.variant}
                 onChange={(event) => {
                   const variant = item.variants?.find((entry) => entry.id === event.target.value)
@@ -553,7 +698,7 @@ export function FigureEditor({
               <input
                 value={params.equation}
                 onChange={(event) => onParams({ ...params, equation: event.target.value })}
-                className="mt-0.5 h-8 w-full rounded border border-slate-300 px-2 text-[12px]"
+                className="mt-0.5 h-8 w-full rounded border border-slate-300 px-2 text-[12px] max-md:h-10 max-md:text-[16px]"
                 placeholder="H2 + O2 -> H2O"
               />
             </label>
@@ -581,7 +726,7 @@ export function FigureEditor({
                   const next = Number(event.target.value)
                   onParams({ ...params, level: Number.isFinite(next) ? next : 0 })
                 }}
-                className="mt-0.5 h-8 w-full rounded border border-slate-300 px-2 text-[12px]"
+                className="mt-0.5 h-8 w-full rounded border border-slate-300 px-2 text-[12px] max-md:h-10 max-md:text-[16px]"
               />
             </label>
           ) : null}
@@ -593,7 +738,7 @@ export function FigureEditor({
               <input
                 value={params.label}
                 onChange={(event) => onParams({ ...params, label: event.target.value })}
-                className="mt-0.5 h-8 w-full rounded border border-slate-300 px-2 text-[12px]"
+                className="mt-0.5 h-8 w-full rounded border border-slate-300 px-2 text-[12px] max-md:h-10 max-md:text-[16px]"
                 placeholder={item.id === 'periodic' ? 'Na' : 'CO2'}
               />
             </label>
@@ -607,7 +752,7 @@ export function FigureEditor({
               '오른쪽 그림을 본 뒤 판에 넣습니다.',
             )}
           </p>
-          <button type="button" className={cn('mt-2 rounded bg-sky-600 px-3 py-1.5 text-[12px] font-medium text-white')} onClick={onInsert}>
+          <button type="button" className={cn('mt-2 rounded-lg bg-sky-600 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-sky-500 max-md:min-h-10 max-md:w-full')} onClick={onInsert}>
             {tr('Chèn vào bảng', 'Insert on the board', '插入白板', 'ボードに挿入', '판에 넣기')}
           </button>
         </div>

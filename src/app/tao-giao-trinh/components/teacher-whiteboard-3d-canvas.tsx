@@ -31,6 +31,7 @@ import {
   RotateCw,
   Ruler,
   RulerDimensionLine,
+  Search,
   Trash2,
   Undo2,
   X,
@@ -38,10 +39,10 @@ import {
 import { cn } from '@/lib/utils'
 import { useMobileVisibleFrame } from './use-mobile-visible-frame'
 import {
+  ALL_SPACE3D_EXPERIMENTS,
   DEFAULT_SPACE3D_CAMERA,
   SPACE3D_DEFAULT_FRAME_ID,
   SPACE3D_DIM_TOOLS,
-  SPACE3D_EXPERIMENTS,
   SPACE3D_EXPERIMENT_SUBJECTS,
   SPACE3D_MAX_FRAMES,
   SPACE3D_RULER_KINDS,
@@ -56,6 +57,8 @@ import {
   collectSnapCandidates3D,
   collectSpace3DEdges,
   composeDim3D,
+  buildQuickExtension3D,
+  collectExtendedLineSnaps3D,
   computeFrameDragOrigin3D,
   createExperiment3DObject,
   createMeasureToolOnPlane3D,
@@ -95,12 +98,14 @@ import {
   projectPoint3D,
   recognizeStraightStroke3D,
   removeSpace3DFrame,
+  resolvePointOnExtendedLine3D,
   scaleSpace3DFrame,
   screenToMeasurePlaneUV,
   screenToWorkplane3D,
   snapAngleOnMeasurePlane3D,
   snapUVOnMeasurePlane3D,
   solid3DMeta,
+  space3DExperimentVisible,
   space3DFrameAxisLabels,
   space3DFrameScale,
   space3DFrameShowAxes,
@@ -139,6 +144,7 @@ import {
   type Vec3,
 } from '../lib/teacher-whiteboard'
 import { parseMathExpr } from '../lib/curriculum-math-expr'
+import { figureStageBadgeLabel, normalizeWhiteboardSearch, type FigureBand, type FigureScope } from '../lib/teacher-whiteboard/figure-grade'
 
 type Tr = (vi: string, en: string, zh: string, ja: string, ko: string) => string
 
@@ -146,7 +152,7 @@ function say(tr: Tr, label: I18nLabel) {
   return tr(label[0], label[1], label[2], label[3], label[4])
 }
 
-type Tool3D = 'orbit' | 'pen' | 'segment' | 'vector' | 'point' | 'polygon' | 'measure' | 'dim' | 'select'
+type Tool3D = 'orbit' | 'pen' | 'segment' | 'extend' | 'vector' | 'point' | 'polygon' | 'measure' | 'dim' | 'select'
 
 const RULER3D_LABEL: Record<Space3DMeasureToolKind, { vi: string; en: string; zh: string; ja: string; ko: string }> = {
   length: { vi: 'Thước đo chiều dài', en: 'Length ruler', zh: '长度尺', ja: '長さの定規', ko: '길이 자' },
@@ -464,6 +470,9 @@ export type TeacherWhiteboard3DCanvasProps = {
   followedSimRef?: { current: number | null }
   onSim?: (sim: number) => void
   onClaimSim?: () => void
+  band?: FigureBand | null
+  scope?: FigureScope
+  onScope?: (scope: FigureScope) => void
   tr: Tr
 }
 
@@ -476,6 +485,9 @@ export function TeacherWhiteboard3DCanvas({
   followedSimRef,
   onSim,
   onClaimSim,
+  band = null,
+  scope = 'all',
+  onScope,
   tr,
 }: TeacherWhiteboard3DCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -516,6 +528,7 @@ export function TeacherWhiteboard3DCanvas({
   // Floating menus
   const [openMenu, setOpenMenu] = useState<null | 'solid' | 'graph' | 'experiment' | 'color' | 'ruler' | 'dim'>(null)
   const [expSubject, setExpSubject] = useState<Experiment3DSubject>('geometry')
+  const [expQuery, setExpQuery] = useState('')
   const [solidPick, setSolidPick] = useState<Space3DSolidKind>('square-pyramid')
   const [solidA, setSolidA] = useState('3')
   const [solidB, setSolidB] = useState('3')
@@ -562,6 +575,14 @@ export function TeacherWhiteboard3DCanvas({
   const [hoverEdge, setHoverEdge] = useState<Space3DEdgeCandidate | null>(null)
   const [planePickFeedback, setPlanePickFeedback] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null)
   const [lastPlaneMeta, setLastPlaneMeta] = useState<{ id: string; relation: 'intersecting' | 'parallel'; label: string } | null>(null)
+
+  // Extend existing 3D line / edge tool
+  const [extendEdge, setExtendEdge] = useState<Space3DEdgeCandidate | null>(null)
+  const extendEdgeRef = useRef<Space3DEdgeCandidate | null>(null)
+  extendEdgeRef.current = extendEdge
+  const [extendHoverEdge, setExtendHoverEdge] = useState<Space3DEdgeCandidate | null>(null)
+  const [extendDashed, setExtendDashed] = useState(true)
+  const extendDraggingRef = useRef(false)
 
   // 3D Rulers (5 loại giống 2D: thước thẳng, đo độ, êke 45°, êke 30°–60°, compa)
   const [measureKind, setMeasureKind] = useState<Space3DMeasureToolKind>('length')
@@ -644,6 +665,21 @@ export function TeacherWhiteboard3DCanvas({
     }
   }, [planePickMode, tool])
 
+  // Clear extend-line state when leaving extend tool
+  useEffect(() => {
+    if (tool !== 'extend') {
+      setExtendEdge(null)
+      extendEdgeRef.current = null
+      setExtendHoverEdge(null)
+      extendDraggingRef.current = false
+    }
+  }, [tool])
+
+  const extendSnapCandidates = useMemo(() => {
+    if (tool !== 'extend' || !extendEdge) return []
+    return collectExtendedLineSnaps3D(space3d, simRef.current, extendEdge).slice(0, 6)
+  }, [extendEdge, space3d, tool])
+
   // Clear plane-picking preview when leaving measure plane-picking mode
   useEffect(() => {
     if (tool !== 'measure' || !measurePickingPlane) {
@@ -709,6 +745,22 @@ export function TeacherWhiteboard3DCanvas({
           label: measureHover.edge.label,
         })
       }
+    } else if (tool === 'extend') {
+      if (extendEdge) {
+        list.push({
+          a: extendEdge.a,
+          b: extendEdge.b,
+          color: '#ea580c',
+          label: extendEdge.label ? `Đường gốc (${extendEdge.label})` : 'Đường gốc',
+        })
+      } else if (extendHoverEdge) {
+        list.push({
+          a: extendHoverEdge.a,
+          b: extendHoverEdge.b,
+          color: '#0284c7',
+          label: extendHoverEdge.label,
+        })
+      }
     } else if (tool === 'dim') {
       if (dimLine) {
         list.push({
@@ -728,9 +780,16 @@ export function TeacherWhiteboard3DCanvas({
       }
     }
     return list.length > 0 ? list : undefined
-  }, [dimLine, dimLine2, hoverEdge, livePlaneCandidate, measureHover, measurePickEdge, measurePickingPlane, pickedEdge1, planePickMode, tool])
+  }, [dimLine, dimLine2, extendEdge, extendHoverEdge, hoverEdge, livePlaneCandidate, measureHover, measurePickEdge, measurePickingPlane, pickedEdge1, planePickMode, tool])
 
   const highlightedPointsForRender = useMemo(() => {
+    if (tool === 'extend' && extendEdge && extendSnapCandidates.length > 0) {
+      return extendSnapCandidates.map((cand) => ({
+        pos: cand.pos,
+        label: cand.label,
+        color: cand.kind === 'edge-intersection' ? '#10b981' : cand.kind === 'plane-intersection' ? '#0284c7' : '#f59e0b',
+      }))
+    }
     if (tool === 'measure' && measurePickingPlane) {
       const list: { pos: Vec3; label?: string; color?: string }[] = measurePickPoints.map((pt, idx) => ({
         pos: pt.pos,
@@ -749,7 +808,7 @@ export function TeacherWhiteboard3DCanvas({
       return list.length > 0 ? list : undefined
     }
     return undefined
-  }, [dimPicks, dimPoint, measureHover, measurePickPoints, measurePickingPlane, tool])
+  }, [dimPicks, dimPoint, extendEdge, extendSnapCandidates, measureHover, measurePickPoints, measurePickingPlane, tool])
 
   const planePreviewForRender = useMemo(() => {
     if (tool === 'measure' && measurePickingPlane && measureHover?.kind === 'plane') {
@@ -772,6 +831,9 @@ export function TeacherWhiteboard3DCanvas({
     [selectedId, space3d.objects],
   )
   const selectedPlane = selectedObj && (selectedObj.kind === 'polygon3d' || selectedObj.kind === 'planeEq3d')
+    ? selectedObj
+    : null
+  const selectedSegment = selectedObj && (selectedObj.kind === 'segment3d' || selectedObj.kind === 'vector3d')
     ? selectedObj
     : null
 
@@ -1088,7 +1150,7 @@ export function TeacherWhiteboard3DCanvas({
       planePreview: planePreviewForRender,
       readOnly,
       activeMeasureHandle,
-      showWorkplaneHint: tool !== 'orbit' && tool !== 'select' && tool !== 'measure' && !(tool === 'polygon' && planePickMode === 'two-edges'),
+      showWorkplaneHint: tool !== 'orbit' && tool !== 'select' && tool !== 'measure' && tool !== 'extend' && !(tool === 'polygon' && planePickMode === 'two-edges'),
     })
     paintMinimap()
     syncFrameHandlePositions(w, h)
@@ -1266,6 +1328,55 @@ export function TeacherWhiteboard3DCanvas({
     [commitState, selectedId],
   )
 
+  const toggleSelectedSegmentDashed = useCallback(() => {
+    if (!selectedId) return
+    const cur = stateRef.current
+    let changed = false
+    const objects = cur.objects.map((o) => {
+      if (o.id !== selectedId || o.kind !== 'segment3d') return o
+      changed = true
+      return {
+        ...o,
+        lineStyle: o.lineStyle === 'dashed' ? ('solid' as const) : ('dashed' as const),
+      }
+    })
+    if (changed) commitState({ ...cur, objects })
+  }, [commitState, selectedId])
+
+  const commitExtendedSegments = useCallback(
+    (segments: Array<{ start: Vec3; end: Vec3 }>, frameId?: string) => {
+      if (segments.length === 0) return
+      const cur = stateRef.current
+      const targetFrameId = frameId ?? getActiveSpace3DFrame(cur).id
+      const added: Space3DObject[] = segments
+        .filter((s) => v3Dist(s.start, s.end) > 0.08)
+        .map((s) => ({
+          kind: 'segment3d',
+          id: newWhiteboardId(),
+          a: s.start,
+          b: s.end,
+          color,
+          size: 2.2,
+          lineStyle: extendDashed ? ('dashed' as const) : ('solid' as const),
+          showLength: true,
+          frameId: targetFrameId,
+        }))
+      if (added.length === 0) return
+      commitState({ ...cur, objects: [...cur.objects, ...added] })
+    },
+    [color, commitState, extendDashed],
+  )
+
+  const applyQuickExtension = useCallback(
+    (side: 'a' | 'b' | 'both') => {
+      const base = extendEdgeRef.current
+      if (!base) return
+      const segs = buildQuickExtension3D(base.a, base.b, side)
+      commitExtendedSegments(segs, base.frameId)
+    },
+    [commitExtendedSegments],
+  )
+
   const revertAutoStraightToStroke = useCallback(() => {
     if (!lastAutoStraight) return
     const info = lastAutoStraight
@@ -1355,6 +1466,38 @@ export function TeacherWhiteboard3DCanvas({
     setDimChain(null)
     clearDimPicks()
   }, [clearDimPicks])
+
+  const startExtendFromSelectedSegment = useCallback(() => {
+    if (!selectedSegment) return
+    const edge: Space3DEdgeCandidate =
+      selectedSegment.kind === 'segment3d'
+        ? {
+            id: selectedSegment.id,
+            a: selectedSegment.a,
+            b: selectedSegment.b,
+            label:
+              selectedSegment.labelA && selectedSegment.labelB
+                ? `${selectedSegment.labelA}${selectedSegment.labelB}`
+                : undefined,
+            sourceKind: 'segment3d',
+            frameId: selectedSegment.frameId,
+          }
+        : {
+            id: selectedSegment.id,
+            a: selectedSegment.from,
+            b: selectedSegment.to,
+            label: selectedSegment.label,
+            sourceKind: 'vector3d',
+            frameId: selectedSegment.frameId,
+          }
+    setOpenMenu(null)
+    clearDim()
+    setSelectedId(null)
+    setTool('extend')
+    setExtendEdge(edge)
+    extendEdgeRef.current = edge
+    setExtendHoverEdge(null)
+  }, [clearDim, selectedSegment])
 
   const chooseDim3D = useCallback(
     (next: Space3DDimTool) => {
@@ -1935,8 +2078,13 @@ export function TeacherWhiteboard3DCanvas({
         pickedEdge1Ref.current = null
         setHoverEdge(null)
         setPlanePickFeedback(null)
+        setExtendEdge(null)
+        extendEdgeRef.current = null
+        setExtendHoverEdge(null)
+        extendDraggingRef.current = false
         setLastAutoStraight(null)
         setDraft(null)
+        setSnapPreview(null)
         setSelectedId(null)
         setSelectedFrameId(null)
         setMeasurePickingPlane(false)
@@ -2113,6 +2261,56 @@ export function TeacherWhiteboard3DCanvas({
       }
       setSelectedId(null)
       setSelectedFrameId(null)
+      return
+    }
+
+    if (tool === 'extend') {
+      const thresh = e.pointerType === 'touch' ? 24 : 16
+      const currentBase = extendEdgeRef.current
+      if (!currentBase) {
+        const hitEdge = hitTestSpace3DEdge(stateRef.current, sx, sy, rect.width, rect.height, simRef.current, thresh)
+        if (!hitEdge) return
+        setExtendEdge(hitEdge)
+        extendEdgeRef.current = hitEdge
+        setExtendHoverEdge(null)
+        extendDraggingRef.current = true
+        return
+      }
+      const res = resolvePointOnExtendedLine3D(
+        stateRef.current,
+        sx,
+        sy,
+        rect.width,
+        rect.height,
+        simRef.current,
+        currentBase,
+        e.pointerType === 'touch' ? 24 : 18,
+      )
+      if (res?.ext) {
+        commitExtendedSegments([{ start: res.ext.start, end: res.ext.end }], currentBase.frameId)
+        setDraft(null)
+        setSnapPreview(null)
+        return
+      }
+      // Nếu bấm trực tiếp sang một cạnh/đường thẳng khác -> chuyển ngay sang kéo dài đường đó
+      const otherEdge = hitTestSpace3DEdge(
+        stateRef.current,
+        sx,
+        sy,
+        rect.width,
+        rect.height,
+        simRef.current,
+        thresh,
+        currentBase.id,
+      )
+      if (otherEdge) {
+        setExtendEdge(otherEdge)
+        extendEdgeRef.current = otherEdge
+        setExtendHoverEdge(null)
+        setDraft(null)
+        setSnapPreview(null)
+        extendDraggingRef.current = true
+      }
       return
     }
 
@@ -2433,6 +2631,53 @@ export function TeacherWhiteboard3DCanvas({
       return
     }
 
+    if (tool === 'extend') {
+      const currentBase = extendEdgeRef.current
+      if (!currentBase) {
+        if (snapPreview) setSnapPreview(null)
+        const hitEdge = hitTestSpace3DEdge(
+          stateRef.current,
+          sx,
+          sy,
+          rect.width,
+          rect.height,
+          simRef.current,
+          e.pointerType === 'touch' ? 24 : 16,
+        )
+        setExtendHoverEdge((prev) => (prev?.id === hitEdge?.id ? prev : hitEdge))
+        return
+      }
+      const res = resolvePointOnExtendedLine3D(
+        stateRef.current,
+        sx,
+        sy,
+        rect.width,
+        rect.height,
+        simRef.current,
+        currentBase,
+        e.pointerType === 'touch' ? 24 : 18,
+      )
+      if (res?.ext) {
+        setDraft({
+          kind: 'segment3d',
+          a: res.ext.start,
+          b: res.ext.end,
+          color,
+          size: 2.2,
+          dashed: extendDashed,
+        })
+        setSnapPreview(
+          res.snap
+            ? { pos: res.snap.pos, label: res.snap.label, kind: 'intersection' }
+            : { pos: res.ext.end, label: `${res.ext.length.toFixed(2)}`, kind: 'edge' },
+        )
+      } else {
+        setDraft(null)
+        setSnapPreview(null)
+      }
+      return
+    }
+
     if (tool === 'polygon' && planePickMode === 'two-edges') {
       if (snapPreview) setSnapPreview(null)
       const hitEdge = hitTestSpace3DEdge(
@@ -2543,6 +2788,17 @@ export function TeacherWhiteboard3DCanvas({
         } else if (selectedFrameId) {
           setSelectedFrameId(null)
         }
+      }
+      return
+    }
+    if (extendDraggingRef.current) {
+      extendDraggingRef.current = false
+      const cur = draftRef.current
+      const base = extendEdgeRef.current
+      if (cur && cur.kind === 'segment3d' && base && v3Dist(cur.a, cur.b) > 0.08) {
+        commitExtendedSegments([{ start: cur.a, end: cur.b }], base.frameId)
+        setDraft(null)
+        setSnapPreview(null)
       }
       return
     }
@@ -3126,7 +3382,23 @@ export function TeacherWhiteboard3DCanvas({
   }
 
   const activeMeta = solid3DMeta(solidPick)
-  const filteredExperiments = SPACE3D_EXPERIMENTS.filter((e) => e.subject === expSubject)
+  const normExpQuery = normalizeWhiteboardSearch(expQuery)
+  const matchesExpQuery = (exp: (typeof ALL_SPACE3D_EXPERIMENTS)[number]) => {
+    if (!normExpQuery) return true
+    if (normalizeWhiteboardSearch(say(tr, exp.label)).includes(normExpQuery)) return true
+    if (normalizeWhiteboardSearch(say(tr, exp.summary)).includes(normExpQuery)) return true
+    if (normalizeWhiteboardSearch(exp.id).includes(normExpQuery)) return true
+    return (exp.variants ?? []).some((v) => normalizeWhiteboardSearch(say(tr, v.label)).includes(normExpQuery))
+  }
+  const filteredExperiments = normExpQuery
+    ? ALL_SPACE3D_EXPERIMENTS.filter((e) => space3DExperimentVisible(e, band, scope) && matchesExpQuery(e))
+    : ALL_SPACE3D_EXPERIMENTS.filter((e) => e.subject === expSubject && space3DExperimentVisible(e, band, scope))
+  const allScopeExpMatches = normExpQuery && scope !== 'all'
+    ? ALL_SPACE3D_EXPERIMENTS.filter((e) => matchesExpQuery(e)).length
+    : 0
+  const allScopeSubjectTotal = !normExpQuery && scope !== 'all'
+    ? ALL_SPACE3D_EXPERIMENTS.filter((e) => e.subject === expSubject).length
+    : 0
   const nextFrameSpec = useMemo(() => nextIndependentSpace3DFrameSpec(frames), [frames])
   const nextFrameAxis = space3DFrameAxisLabels(nextFrameSpec.label)
   const activeFrameAxis = space3DFrameAxisLabels(activeFrame.label)
@@ -3458,7 +3730,12 @@ export function TeacherWhiteboard3DCanvas({
       {/* Live 3D Experiment Control Card (visible for teacher; live metrics chip also visible to student!) */}
       {activeExperiment && activeExperimentDef ? (
         <div
-          className="pointer-events-auto absolute left-2 top-12 z-20 flex max-h-[calc(100%-6.5rem)] max-w-[min(320px,calc(100%-1rem))] flex-col overflow-hidden rounded-xl border border-sky-200/90 bg-white/92 text-slate-800 shadow-lg backdrop-blur-sm max-md:top-20"
+          className={cn(
+            'pointer-events-auto absolute left-2 top-12 z-20 flex max-h-[calc(100%-6.5rem)] max-w-[min(320px,calc(100%-1rem))] flex-col overflow-hidden rounded-xl border border-sky-200/90 bg-white/95 text-slate-800 shadow-lg backdrop-blur-sm',
+            expPanelCollapsed
+              ? 'max-md:bottom-[max(4.75rem,calc(env(safe-area-inset-bottom)+4.25rem))] max-md:top-auto max-md:max-w-[calc(100%-8.5rem)]'
+              : 'max-md:left-2 max-md:right-2 max-md:top-[7.5rem] max-md:max-h-[40%] max-md:max-w-none',
+          )}
           onPointerDown={(e) => e.stopPropagation()}
           onWheel={(e) => e.stopPropagation()}
         >
@@ -4026,8 +4303,139 @@ export function TeacherWhiteboard3DCanvas({
             </div>
           ) : null}
 
+          {/* Quick bar when an existing 3D segment / vector is selected */}
+          {selectedSegment && !selectedPlane && tool !== 'extend' ? (
+            <div className="mx-auto flex flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-slate-200/90 bg-white/95 px-2.5 py-1.5 text-[11px] text-slate-800 shadow-lg backdrop-blur">
+              <span className="font-bold text-slate-700">
+                {selectedSegment.kind === 'segment3d'
+                  ? selectedSegment.labelA && selectedSegment.labelB
+                    ? `${selectedSegment.labelA}${selectedSegment.labelB}`
+                    : tr('Đoạn thẳng 3D', '3D Segment', '三维线段', '3D線分', '3D 선분')
+                  : selectedSegment.label || tr('Vector 3D', '3D Vector', '三维向量', '3Dベクトル', '3D 벡터')}
+              </span>
+              <button
+                type="button"
+                onClick={startExtendFromSelectedSegment}
+                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-500"
+              >
+                {tr('Kéo dài đường này', 'Extend line', '延长此直线', 'この直線を延長', '이 직선 연장')}
+              </button>
+              {selectedSegment.kind === 'segment3d' ? (
+                <button
+                  type="button"
+                  onClick={toggleSelectedSegmentDashed}
+                  className="rounded-lg border border-slate-300 bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-200"
+                >
+                  {selectedSegment.lineStyle === 'dashed'
+                    ? tr('Đổi nét liền', 'Make solid', '改为实线', '実線にする', '실선으로')
+                    : tr('Đổi nét đứt', 'Make dashed', '改为虚线', '破線にする', '점선으로')}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={deleteSelected}
+                className="rounded-md p-1 text-rose-600 hover:bg-rose-50"
+                title={tr('Xoá đối tượng này', 'Delete selected', '删除', '削除', '삭제')}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedId(null)}
+                className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                title={tr('Đóng', 'Close', '关闭', '閉じる', '닫기')}
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : null}
+
+          {/* Contextual guidance chip for 3D line extension tool */}
+          {tool === 'extend' ? (
+            <div className="mx-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-2xl bg-black/82 px-2.5 py-1 text-[11px] text-white shadow">
+              {extendEdge ? (
+                <>
+                  <span className="font-semibold text-amber-300">
+                    {extendEdge.label
+                      ? tr(`Kéo dài ${extendEdge.label}`, `Extending ${extendEdge.label}`, `延长 ${extendEdge.label}`, `${extendEdge.label} を延長`, `${extendEdge.label} 연장`)
+                      : tr('Đang kéo dài đường thẳng', 'Extending line', '正在延长直线', '直線を延長中', '직선 연장 중')}
+                  </span>
+                  <span className="text-slate-300">
+                    {tr('· Kéo/bấm ra ngoài 2 đầu (tự bắt giao điểm)', '· Drag/click past either end (auto-snaps intersections)', '· 向两端拖动或点击（自动吸附交点）', '· 両端の外側へドラッグ/クリック（交点自動スナップ）', '· 양 끝 바깥쪽으로 드래그/클릭 (교점 자동 스냅)')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setExtendDashed((v) => !v)}
+                    className={cn(
+                      'rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors',
+                      extendDashed ? 'bg-amber-500/30 text-amber-200 hover:bg-amber-500/40' : 'bg-white/15 text-white hover:bg-white/25',
+                    )}
+                  >
+                    {extendDashed
+                      ? tr('Nét đứt', 'Dashed', '虚线', '破線', '점선')
+                      : tr('Nét liền', 'Solid', '实线', '実線', '실선')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyQuickExtension('a')}
+                    className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold hover:bg-white/25"
+                    title={tr('Kéo dài nhanh thêm phía đầu A', 'Quick extend past A', '向A端快速延长', 'A側へクイック延長', 'A쪽 빠른 연장')}
+                  >
+                    {tr('+ Đầu A', '+ End A', '+ A端', '+ A側', '+ A쪽')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyQuickExtension('b')}
+                    className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold hover:bg-white/25"
+                    title={tr('Kéo dài nhanh thêm phía đầu B', 'Quick extend past B', '向B端快速延长', 'B側へクイック延長', 'B쪽 빠른 연장')}
+                  >
+                    {tr('+ Đầu B', '+ End B', '+ B端', '+ B側', '+ B쪽')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyQuickExtension('both')}
+                    className="rounded-full bg-sky-500/80 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-sky-400"
+                    title={tr('Kéo dài nhanh cả 2 đầu đường thẳng', 'Quick extend both ends', '两端同时延长', '両端を延長', '양쪽 연장')}
+                  >
+                    {tr('+ 2 đầu', '+ Both', '+ 两端', '+ 両端', '+ 양쪽')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExtendEdge(null)
+                      extendEdgeRef.current = null
+                      setDraft(null)
+                      setSnapPreview(null)
+                    }}
+                    className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] hover:bg-white/25"
+                  >
+                    {tr('Đổi đường', 'Switch line', '换线', '線を変更', '선 변경')}
+                  </button>
+                </>
+              ) : (
+                <span className="px-1 font-medium text-white">
+                  {extendHoverEdge
+                    ? tr(
+                        `Bấm hoặc kéo từ ${extendHoverEdge.label || 'đường thẳng này'} để kéo dài đúng phương 3D`,
+                        `Click or drag from ${extendHoverEdge.label || 'this line'} to extend in 3D`,
+                        `点击或拖动 ${extendHoverEdge.label || '此直线'} 以沿原方向延长`,
+                        `${extendHoverEdge.label || 'この直線'} をクリック/ドラッグして3D延長`,
+                        `${extendHoverEdge.label || '이 직선'}을(를) 클릭/드래그하여 3D 연장`,
+                      )
+                    : tr(
+                        'Bấm hoặc kéo từ một đoạn thẳng / cạnh có sẵn để vẽ đường kéo dài đúng phương 3D',
+                        'Click or drag from any existing 3D segment or edge to draw its extension line',
+                        '点击或拖动已有三维线段/边以绘制延长线',
+                        '既存の3D線分・辺をクリック/ドラッグして延長線を描画',
+                        '기존 3D 선분이나 모서리를 클릭/드래그하여 연장선 그리기',
+                      )}
+                </span>
+              )}
+            </div>
+          ) : null}
+
           {/* Quick chip right after 3D pen recognizes a straight line */}
-          {lastAutoStraight && !selectedPlane ? (
+          {lastAutoStraight && !selectedPlane && !selectedSegment && tool !== 'extend' ? (
             <div className="mx-auto flex flex-wrap items-center justify-center gap-1.5 rounded-full bg-slate-900/85 px-3 py-1 text-[11px] text-white shadow">
               <span className="font-semibold text-sky-300">
                 {tr(
@@ -4486,53 +4894,142 @@ export function TeacherWhiteboard3DCanvas({
               ? placeSheet(
                   tr('Kho Thí nghiệm & Mô phỏng Không gian 3D', '3D Experiments & Simulations', '三维实验与仿真库', '3D実験・シミュレーション', '3D 실험·시뮬레이션'),
                   <div className="space-y-2">
-                    <div className="grid grid-cols-4 gap-1">
-                      {SPACE3D_EXPERIMENT_SUBJECTS.map((sub) => {
-                        const active = sub.id === expSubject
-                        return (
+                    <div className="sticky -top-2.5 z-10 -mx-2.5 -mt-2.5 space-y-1.5 border-b border-slate-100 bg-white/95 px-2.5 pb-2 pt-2.5 backdrop-blur-sm">
+                      <div className="grid grid-cols-4 gap-1">
+                        {SPACE3D_EXPERIMENT_SUBJECTS.map((sub) => {
+                          const active = sub.id === expSubject && !normExpQuery
+                          return (
+                            <button
+                              key={sub.id}
+                              type="button"
+                              onClick={() => {
+                                setExpSubject(sub.id)
+                                setExpQuery('')
+                              }}
+                              className={cn(
+                                'rounded-lg px-1.5 py-1.5 text-[11px] font-bold leading-tight transition-colors max-md:min-h-10',
+                                active ? 'text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200',
+                              )}
+                              style={active ? { backgroundColor: sub.color } : undefined}
+                            >
+                              {say(tr, sub.label)}
+                            </button>
+                          )
+                        })}
+                      </div>
+                      {band && onScope ? (
+                        <div className="grid grid-cols-3 gap-1">
+                          {([
+                            ['band', tr('Lớp này', 'This grade', '本年级', 'この学年', '이 학년')],
+                            ['stage', tr('Cả cấp', 'This stage', '本学段', 'この段階', '이 단계')],
+                            ['all', tr('Tất cả', 'All', '全部', 'すべて', '전체')],
+                          ] as const).map(([id, label]) => (
+                            <button
+                              key={id}
+                              type="button"
+                              onClick={() => onScope(id)}
+                              className={cn(
+                                'rounded-md border py-1 text-[11px] font-semibold max-md:min-h-9',
+                                scope === id
+                                  ? 'border-sky-600 bg-sky-50 text-sky-800'
+                                  : 'border-slate-200 text-slate-600 hover:bg-slate-50',
+                              )}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                      <div className="relative flex items-center">
+                        <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" aria-hidden />
+                        <input
+                          type="search"
+                          value={expQuery}
+                          onChange={(e) => setExpQuery(e.target.value)}
+                          placeholder={tr('Tìm mô hình 3D (conic, tế bào, lập phương…)…', 'Search 3D models…', '搜索3D模型…', '3Dモデルを検索…', '3D 모델 검색…')}
+                          className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-8 text-[12px] text-slate-900 placeholder:text-slate-400 focus:border-sky-400 focus:bg-white focus:outline-none max-md:h-10 max-md:text-[16px]"
+                        />
+                        {expQuery ? (
                           <button
-                            key={sub.id}
                             type="button"
-                            onClick={() => setExpSubject(sub.id)}
-                            className={cn(
-                              'rounded-lg px-1.5 py-1.5 text-[11px] font-bold leading-tight transition-colors',
-                              active ? 'text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200',
-                            )}
-                            style={active ? { backgroundColor: sub.color } : undefined}
+                            onClick={() => setExpQuery('')}
+                            aria-label={tr('Xoá tìm kiếm', 'Clear search', '清除搜索', '検索をクリア', '검색 지우기')}
+                            className="absolute right-1 flex min-h-7 min-w-7 items-center justify-center rounded-md text-slate-400 hover:bg-slate-200 hover:text-slate-700"
                           >
-                            {say(tr, sub.label)}
+                            <X className="h-3.5 w-3.5" aria-hidden />
                           </button>
-                        )
-                      })}
+                        ) : null}
+                      </div>
                     </div>
-                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                      {filteredExperiments.map((exp) => {
-                        const isActive = allExperiments.some((item) => item.experimentId === exp.id)
-                        return (
-                          <button
-                            key={exp.id}
-                            type="button"
-                            onClick={() => requestInsertExperiment(exp.id)}
-                            className={cn(
-                              'flex flex-col rounded-xl border p-2 text-left transition-colors',
-                              isActive
-                                ? 'border-sky-600 bg-sky-50 ring-1 ring-sky-300'
-                                : 'border-slate-200 bg-white hover:border-sky-300 hover:bg-sky-50/50',
-                            )}
-                          >
-                            <div className="flex items-center justify-between gap-1">
-                              <span className="text-[11.5px] font-bold text-slate-900">{say(tr, exp.label)}</span>
-                              {exp.animated ? (
-                                <span className="shrink-0 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">
-                                  3D Live
+                    {filteredExperiments.length ? (
+                      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                        {filteredExperiments.map((exp) => {
+                          const isActive = allExperiments.some((item) => item.experimentId === exp.id)
+                          const badge = figureStageBadgeLabel(exp.grades)
+                          return (
+                            <button
+                              key={exp.id}
+                              type="button"
+                              onClick={() => requestInsertExperiment(exp.id)}
+                              className={cn(
+                                'flex min-h-[60px] flex-col rounded-xl border p-2.5 text-left transition-colors active:bg-sky-100',
+                                isActive
+                                  ? 'border-sky-600 bg-sky-50 ring-1 ring-sky-300'
+                                  : 'border-slate-200 bg-white hover:border-sky-300 hover:bg-sky-50/50',
+                              )}
+                            >
+                              <div className="flex items-start justify-between gap-1">
+                                <span className="text-[11.5px] font-bold leading-snug text-slate-900">{say(tr, exp.label)}</span>
+                                <span className="flex shrink-0 items-center gap-1">
+                                  {badge ? (
+                                    <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold text-slate-600">
+                                      {say(tr, badge)}
+                                    </span>
+                                  ) : null}
+                                  {exp.animated ? (
+                                    <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">
+                                      3D Live
+                                    </span>
+                                  ) : null}
                                 </span>
-                              ) : null}
-                            </div>
-                            <p className="mt-0.5 text-[10.5px] leading-snug text-slate-600">{say(tr, exp.summary)}</p>
+                              </div>
+                              <p className="mt-0.5 text-[10.5px] leading-snug text-slate-600">{say(tr, exp.summary)}</p>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    ) : (
+                      <div className="flex flex-col items-center gap-2 px-3 py-6 text-center">
+                        <p className="text-[12px] text-slate-500">
+                          {normExpQuery
+                            ? tr('Không tìm thấy thí nghiệm 3D phù hợp.', 'No matching 3D experiments.', '未找到匹配的3D实验。', '一致する3D実験が見つかりません。', '일치하는 3D 실험이 없습니다.')
+                            : tr('Lớp này chưa có mô hình 3D ở mục đang chọn.', 'No 3D models for this grade in this tab.', '本年级该分类暂无3D模型。', 'この学年の該当タブにはまだありません。', '이 학년의 해당 탭에는 모델이 없습니다.')}
+                        </p>
+                        {(allScopeExpMatches > 0 || allScopeSubjectTotal > 0) && onScope ? (
+                          <button
+                            type="button"
+                            onClick={() => onScope('all')}
+                            className="rounded-lg bg-sky-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-sky-500"
+                          >
+                            {normExpQuery
+                              ? tr(
+                                  `Xem Tất cả các cấp (${allScopeExpMatches} mô hình 3D)`,
+                                  `Search all grades (${allScopeExpMatches})`,
+                                  `搜索全部学段 (${allScopeExpMatches})`,
+                                  `全学年で検索 (${allScopeExpMatches})`,
+                                  `전체 학년에서 검색 (${allScopeExpMatches})`,
+                                )
+                              : tr(
+                                  `Xem Tất cả mô hình 3D mục này (${allScopeSubjectTotal})`,
+                                  `View all in tab (${allScopeSubjectTotal})`,
+                                  `查看全部 (${allScopeSubjectTotal})`,
+                                  `すべて表示 (${allScopeSubjectTotal})`,
+                                  `전체 보기 (${allScopeSubjectTotal})`,
+                                )}
                           </button>
-                        )
-                      })}
-                    </div>
+                        ) : null}
+                      </div>
+                    )}
                   </div>,
                 )
               : null}
@@ -4699,6 +5196,22 @@ export function TeacherWhiteboard3DCanvas({
                 >
                   {glyph(<Minus className="h-4 w-4 -rotate-45" />)}
                   {cap(tr('Đoạn', 'Line', '线段', '線分', '선분'))}
+                </button>
+                <button
+                  type="button"
+                  className={iconBtn(tool === 'extend')}
+                  title={tr('Kéo dài đường thẳng / cạnh có sẵn đúng phương 3D (tự bắt giao điểm với cạnh và mặt phẳng)', 'Extend an existing 3D line/edge along its exact 3D direction (auto-snaps intersections)', '沿原方向延长三维直线/边（自动吸附交点）', '既存の3D直線/辺を延長（交点自動スナップ）', '기존 3D 직선/모서리 연장 (교점 자동 스냅)')}
+                  onClick={() => { setOpenMenu(null); clearDim(); setTool('extend') }}
+                >
+                  {glyph(
+                    <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                      <line x1="3" y1="17" x2="10.5" y2="9.5" />
+                      <line x1="12.5" y1="7.5" x2="17" y2="3" strokeDasharray="2.2 2.2" />
+                      <circle cx="10.5" cy="9.5" r="1.4" fill="currentColor" stroke="none" />
+                      <circle cx="17" cy="3" r="1.4" fill="currentColor" stroke="none" />
+                    </svg>,
+                  )}
+                  {cap(tr('Kéo dài', 'Extend', '延长', '延長', '연장'))}
                 </button>
                 <button
                   type="button"
@@ -4933,7 +5446,10 @@ export function TeacherWhiteboard3DCanvas({
       {/* 3D Overview Minimap ("Bản đồ con") — bottom-right, matching 2D whiteboard */}
       {!readOnly ? (
         <div
-          className="pointer-events-auto absolute bottom-[3.1rem] right-2 z-20 flex flex-col overflow-hidden rounded-xl border border-slate-300/95 bg-white/95 text-slate-800 shadow-md backdrop-blur-sm max-md:bottom-[max(4.75rem,calc(env(safe-area-inset-bottom)+4.25rem))] max-md:right-1"
+          className={cn(
+            'pointer-events-auto absolute bottom-[3.1rem] right-2 z-20 flex flex-col overflow-hidden rounded-xl border border-slate-300/95 bg-white/95 text-slate-800 shadow-md backdrop-blur-sm max-md:bottom-[max(4.75rem,calc(env(safe-area-inset-bottom)+4.25rem))] max-md:right-1',
+            activeExperiment && !expPanelCollapsed ? 'max-md:hidden' : '',
+          )}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
         >

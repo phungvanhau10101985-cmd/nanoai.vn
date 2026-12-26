@@ -7,6 +7,8 @@ import {
 } from '@/lib/db/curriculum-mobile-leads-pg'
 import { isLikelyBotUserAgent } from '@/lib/errors/customer-error-filter'
 import { sendSmtpMail } from '@/lib/email/smtp'
+import { getPublicAppUrlForServer } from '@/lib/auth/public-app-url'
+import { buildCurriculumMobileLeadTeacherMail } from '@/lib/curriculum/curriculum-entry-ux'
 
 export const dynamic = 'force-dynamic'
 
@@ -67,6 +69,25 @@ export async function POST(req: Request) {
       console.error('[curriculum-mobile-lead] mail', result.error)
     }
   })
+
+  if (lead.contactKind === 'email') {
+    const teacherMail = buildCurriculumMobileLeadTeacherMail({
+      name: lead.name,
+      subject: lead.subject,
+      appOrigin: getPublicAppUrlForServer(req),
+    })
+    void sendSmtpMail({
+      to: lead.contact,
+      subject: teacherMail.subject,
+      text: teacherMail.text,
+      html: teacherMail.html,
+      fromName: 'NanoAI Giáo Trình',
+    }).then((result) => {
+      if (!result.ok && result.error !== 'smtp_not_configured') {
+        console.error('[curriculum-mobile-lead] teacher-mail', result.error)
+      }
+    })
+  }
 
   return NextResponse.json({ ok: true })
 }

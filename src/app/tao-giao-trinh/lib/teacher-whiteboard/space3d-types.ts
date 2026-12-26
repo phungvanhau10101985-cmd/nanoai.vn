@@ -35,7 +35,7 @@ export type Space3DSolidKind =
   | 'sphere'
   | 'octa'
 
-export type Space3DExperimentId =
+export type CoreSpace3DExperimentId =
   | 'cross-section-3d'
   | 'net-unfold-3d'
   | 'revolution-solid-3d'
@@ -52,6 +52,38 @@ export type Space3DExperimentId =
   | 'atom-orbital-3d'
   | 'solar-orbit-3d'
   | 'dna-helix-3d'
+
+export const SPACE3D_K12_EXPERIMENT_IDS = [
+  'unit-cubes-volume-3d',
+  'primary-box-cylinder-net-3d',
+  'day-night-zones-3d',
+  'gnomon-compass-3d',
+  'thcs-prism-pyramid-slant-3d',
+  'dc-motor-coil-3d',
+  'bohr-elements-1-20-3d',
+  'moon-phases-eclipse-3d',
+  'earth-cutaway-coords-3d',
+  'cell-cutaway-3d',
+  'conic-double-cone-3d',
+  'skew-lines-perp-3d',
+  'oxyz-analytic-lab-3d',
+  'integral-disc-washer-3d',
+  'ac-generator-flux-3d',
+  'rutherford-gold-foil-3d',
+  'piston-kinetic-gas-3d',
+  'hybridization-isomer-complex-3d',
+  'protein-bacteriophage-3d',
+  'plate-tectonics-3d',
+  'seasons-earth-orbit-3d',
+  'coriolis-wind-cells-3d',
+  'sound-standing-tube-3d',
+  'carbon-allotropes-3d',
+  'pn-junction-3d',
+  'heart-double-circulation-3d',
+] as const
+
+export type K12Space3DExperimentId = (typeof SPACE3D_K12_EXPERIMENT_IDS)[number]
+export type Space3DExperimentId = CoreSpace3DExperimentId | K12Space3DExperimentId
 
 export const SPACE3D_DEFAULT_FRAME_ID = 'oxyz-main'
 export const SPACE3D_MAX_FRAMES = 12
@@ -320,7 +352,7 @@ export const SPACE3D_SOLID_KINDS: readonly Space3DSolidKind[] = [
   'octa',
 ] as const
 
-export const SPACE3D_EXPERIMENT_IDS: readonly Space3DExperimentId[] = [
+export const SPACE3D_EXPERIMENT_IDS: readonly CoreSpace3DExperimentId[] = [
   'cross-section-3d',
   'net-unfold-3d',
   'revolution-solid-3d',
@@ -337,6 +369,11 @@ export const SPACE3D_EXPERIMENT_IDS: readonly Space3DExperimentId[] = [
   'atom-orbital-3d',
   'solar-orbit-3d',
   'dna-helix-3d',
+] as const
+
+export const ALL_SPACE3D_EXPERIMENT_IDS: readonly Space3DExperimentId[] = [
+  ...SPACE3D_EXPERIMENT_IDS,
+  ...SPACE3D_K12_EXPERIMENT_IDS,
 ] as const
 
 export const SPACE3D_MAX_OBJECTS = 180
@@ -819,7 +856,7 @@ export function sanitizeSpace3DObject(raw: unknown): Space3DObject | null {
     }
   }
   if (o.kind === 'experiment3d') {
-    const experimentId = typeof o.experimentId === 'string' && (SPACE3D_EXPERIMENT_IDS as readonly string[]).includes(o.experimentId)
+    const experimentId = typeof o.experimentId === 'string' && (ALL_SPACE3D_EXPERIMENT_IDS as readonly string[]).includes(o.experimentId)
       ? (o.experimentId as Space3DExperimentId)
       : null
     if (!experimentId) return null

@@ -51,8 +51,9 @@ export function CurriculumMobileLeadLanding(props: {
   locale: string
   freeBodies: number
   creditVnd: string
+  loginHref?: string
 }) {
-  const { copy } = props
+  const { copy, loginHref = '/auth/login?next=%2Fgiao-trinh' } = props
   const values = { freeBodies: String(props.freeBodies), creditVnd: props.creditVnd, percent: '90%' }
   const text = (template: string) => fill(template, values)
   const [titleBefore, titleAfter] = copy.title.split('{percent}')
@@ -73,6 +74,18 @@ export function CurriculumMobileLeadLanding(props: {
 
   const [status, setStatus] = useState<'form' | 'sending' | 'done'>('form')
   const [error, setError] = useState('')
+  const [copiedPcLink, setCopiedPcLink] = useState(false)
+
+  async function handleCopyPcLink() {
+    const url = 'https://nanoai.vn/giao-trinh'
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopiedPcLink(true)
+      window.setTimeout(() => setCopiedPcLink(false), 3000)
+    } catch {
+      /* ignore clipboard denial */
+    }
+  }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -150,15 +163,43 @@ export function CurriculumMobileLeadLanding(props: {
           <strong className="font-bold">{copy.noteStrong}</strong> {copy.noteRest}
         </p>
 
-        <section id="dang-ky" className="mt-6 rounded-[20px] border border-[#e5e7eb] bg-white p-4 shadow-[0_8px_24px_rgba(17,24,39,0.04)]">
+        <div className="mt-4 flex items-center justify-between gap-2 rounded-2xl border border-[#ddd6fe] bg-white px-3.5 py-2.5 shadow-[0_4px_12px_rgba(91,60,196,0.06)]">
+          <div className="min-w-0">
+            <p className="text-[13px] font-bold text-[#111827]">Đã có tài khoản / muốn mở ngay?</p>
+            <p className="text-[11.5px] text-[#4b5563]">Xem lại kho giáo trình hoặc điều khiển slide</p>
+          </div>
+          <a
+            href={loginHref}
+            className="inline-flex h-9 shrink-0 items-center justify-center rounded-full bg-[#5b3cc4] px-3.5 text-xs font-bold text-white shadow-sm"
+          >
+            Đăng nhập ngay →
+          </a>
+        </div>
+
+        <section id="dang-ky" className="mt-4 rounded-[20px] border border-[#e5e7eb] bg-white p-4 shadow-[0_8px_24px_rgba(17,24,39,0.04)]">
           <h2 className="text-[1.28rem] font-extrabold leading-snug tracking-tight">{copy.formTitle}</h2>
           <p className="mb-3.5 mt-1 text-[15.5px] text-[#4b5563]">{copy.formLead}</p>
           <div
             id="lead-success"
             role="status"
-            className={status === 'done' ? 'rounded-2xl border border-[#a7f3d0] bg-[#ecfdf5] p-3.5 text-[15px] font-semibold text-[#047857]' : 'hidden'}
+            className={status === 'done' ? 'space-y-3 rounded-2xl border border-[#a7f3d0] bg-[#ecfdf5] p-3.5 text-[15px] font-semibold text-[#047857]' : 'hidden'}
           >
-            {copy.success}
+            <p>{copy.success}</p>
+            <button
+              type="button"
+              onClick={() => void handleCopyPcLink()}
+              className="inline-flex h-11 w-full items-center justify-center rounded-xl bg-[#047857] px-3 text-xs font-bold text-white shadow-sm"
+            >
+              {copiedPcLink
+                ? 'Đã chép link! Dán vào Zalo Cloud để mở trên máy tính'
+                : 'Sao chép link mở trên máy tính (nanoai.vn/giao-trinh)'}
+            </button>
+            <a
+              href={loginHref}
+              className="inline-flex h-10 w-full items-center justify-center rounded-xl border border-[#047857]/30 bg-white px-3 text-xs font-bold text-[#047857]"
+            >
+              Hoặc tạo tài khoản trước ngay trên điện thoại
+            </a>
           </div>
           {status !== 'done' ? (
             <form onSubmit={onSubmit} noValidate>

@@ -104,6 +104,21 @@ export function resolveStepAfterPickingCurriculum(curr: Pick<StudioCurriculumOpt
   return { shouldOpenLessonStep: false, defaultLessonNo: 1 }
 }
 
+/**
+ * Quyết định bước mở đầu tiên của bảng chọn ngữ cảnh Studio:
+ * - Nếu giáo viên chưa tạo lớp nhưng đã có giáo trình -> mở thẳng danh sách giáo trình để không gặp màn trống.
+ * - Ngược lại -> mở bước chọn lớp.
+ */
+export function resolveInitialStudioPickerStep(params: {
+  classCount: number
+  curriculumCount: number
+}): StudioPickerStep {
+  if (params.classCount === 0 && params.curriculumCount > 0) {
+    return 'curriculum'
+  }
+  return 'class'
+}
+
 export type ToolbarScrollHintState = {
   dismissed: boolean
   views: number

@@ -3614,6 +3614,9 @@ export function TeacherWhiteboardCanvas({
               followedSimRef={followedSimRef}
               onSim={onSim}
               onClaimSim={onClaimSim}
+              band={figureBand}
+              scope={figureScope}
+              onScope={setFigureScope}
               tr={tr}
             />
           </div>

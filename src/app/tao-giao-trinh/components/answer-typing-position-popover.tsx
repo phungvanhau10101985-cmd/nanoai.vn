@@ -18,6 +18,11 @@ export type AnswerTypingPositionPopoverProps = {
   tr: (vi: string, en: string, zh: string, ja: string, ko: string) => string
 }
 
+export function chooseTypingPositionPopoverSide(anchorTop: number): 'top' | 'bottom' {
+  if (!Number.isFinite(anchorTop)) return 'bottom'
+  return anchorTop < 280 ? 'bottom' : 'top'
+}
+
 export function AnswerTypingPositionPopover({
   open,
   onOpenChange,
@@ -67,6 +72,8 @@ export function AnswerTypingPositionPopover({
 
   if (max <= 0) return null
 
+  const preferSide = anchorBox ? chooseTypingPositionPopoverSide(anchorBox.top) : 'bottom'
+
   return (
     <Popover open={open} onOpenChange={onOpenChange} modal={false}>
       {anchorBox ? (
@@ -84,12 +91,14 @@ export function AnswerTypingPositionPopover({
           />
         </PopoverAnchor>
       ) : null}
-      {/* Luôn phía trên nút: avoidCollisions=false tắt flip của Radix (không lật xuống đè slide). */}
+      {/* Khi nút ở sát mép trên màn hình (< 280px) tự mở xuống dưới để không bị cắt khỏi viewport. */}
       <PopoverContent
         align="start"
-        side="top"
-        sideOffset={10}
-        avoidCollisions={false}
+        side={preferSide}
+        sideOffset={8}
+        avoidCollisions={preferSide === 'bottom'}
+        collisionPadding={12}
+        data-teacher-chrome
         className="z-[500] w-[min(100vw-1.5rem,20rem)] border-slate-600 bg-slate-900 p-0 text-slate-200 shadow-xl"
         onOpenAutoFocus={(e) => e.preventDefault()}
         onCloseAutoFocus={(e) => e.preventDefault()}

@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { CircleHelp, MonitorPlay, MousePointer2, Presentation, X } from 'lucide-react'
+import { CircleHelp, MonitorPlay, MousePointer2, Presentation, Tv, X } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
 type Tr = (vi: string, en: string, zh: string, ja: string, ko: string) => string
@@ -40,10 +40,14 @@ export type StudentTvNotice = 'pending' | 'shared' | 'no-display' | 'no-link' | 
 export function StudentDisplayShareDialog({
   result,
   onClose,
+  onProjectHere,
+  onOpenStudentWindow,
   tr,
 }: {
   result: StudentTvNotice | null
   onClose: () => void
+  onProjectHere?: () => void
+  onOpenStudentWindow?: () => void
   tr: Tr
 }) {
   const title = result === 'pending'
@@ -126,13 +130,51 @@ export function StudentDisplayShareDialog({
             </DialogDescription>
           ) : null}
         </DialogHeader>
-        <button
-          type="button"
-          onClick={onClose}
-          className="inline-flex h-10 items-center rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-500"
-        >
-          {tr('OK', 'OK', '确定', 'OK', '확인')}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          {(result === 'no-display' || result === 'failed') && onProjectHere ? (
+            <button
+              type="button"
+              onClick={() => {
+                onClose()
+                onProjectHere()
+              }}
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-violet-600 px-3.5 text-sm font-semibold text-white hover:bg-violet-500"
+            >
+              <MonitorPlay className="h-4 w-4 shrink-0" />
+              {tr(
+                'Chiếu trên màn này',
+                'Present on this screen',
+                '在本屏全屏放映',
+                'この画面で全画面表示',
+                '이 화면에서 전체 화면'
+              )}
+            </button>
+          ) : null}
+          {(result === 'no-display' || result === 'failed') && onOpenStudentWindow ? (
+            <button
+              type="button"
+              onClick={() => {
+                onClose()
+                onOpenStudentWindow()
+              }}
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-3.5 text-sm font-medium text-emerald-200 hover:bg-emerald-500/30"
+            >
+              <Presentation className="h-4 w-4 shrink-0" />
+              {tr('Mở cửa sổ HS', 'Open student window', '打开学生窗口', '生徒ウィンドウを開く', '학생 창 열기')}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={onClose}
+            className={
+              (result === 'no-display' || result === 'failed') && (onProjectHere || onOpenStudentWindow)
+                ? 'inline-flex h-10 items-center rounded-lg border border-slate-600 bg-slate-800 px-4 text-sm font-medium text-slate-200 hover:bg-slate-700'
+                : 'inline-flex h-10 items-center rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-500'
+            }
+          >
+            {tr('OK', 'OK', '确定', 'OK', '확인')}
+          </button>
+        </div>
       </DialogContent>
     </Dialog>
   )
@@ -145,11 +187,13 @@ export function TeacherWorkspaceNotice({
   ready,
   onOpenStudent,
   onProjectStudent,
+  onCastToTv,
   tr,
 }: {
   ready: boolean
   onOpenStudent: () => void
   onProjectStudent: () => void
+  onCastToTv?: () => void
   tr: Tr
 }) {
   const [open, setOpen] = useState(false)
@@ -208,41 +252,82 @@ export function TeacherWorkspaceNotice({
             )}
           </DialogTitle>
           <DialogDescription className="text-sm leading-relaxed text-slate-300">
-            {tr(
-              'Học sinh không xem cửa sổ này. Mở cửa sổ trình chiếu cho học sinh, hoặc bấm Trình chiếu HS để chiếu toàn màn hình lên máy chiếu.',
-              'Students do not watch this window. Open the student presentation window, or press Project to student for fullscreen on the projector.',
-              '学生不看这个窗口。请打开学生放映窗口，或按投影至学生以全屏投到投影仪。',
-              '生徒はこのウィンドウを見ません。生徒の投影ウィンドウを開くか、「生徒画面投影」でプロジェクターに全画面表示します。',
-              '학생은 이 창을 보지 않습니다. 학생 화면을 열거나, 학생 화면 투영으로 프로젝터에 전체 화면을 띄우세요.'
-            )}
+            {onCastToTv
+              ? tr(
+                  'Học sinh không xem cửa sổ này. Bấm Lên tivi để đưa cửa sổ học sinh lên tivi/máy chiếu toàn màn hình, hoặc mở cửa sổ học sinh nếu chỉ dùng một màn hình.',
+                  'Students do not watch this window. Press Cast to TV for fullscreen on a TV/projector, or open the student window on a single screen.',
+                  '学生不看这个窗口。点击投到电视将学生画面全屏投到电视/投影仪，或仅使用单屏时打开学生窗口。',
+                  '生徒はこのウィンドウを見ません。「テレビへ」でテレビ/プロジェクターに全画面表示するか、単一画面の場合は生徒ウィンドウを開いてください。',
+                  '학생은 이 창을 보지 않습니다. TV로 보내기로 TV/프로젝터에 전체 화면을 띄우거나, 단일 화면이면 학생 창을 여세요.'
+                )
+              : tr(
+                  'Học sinh không xem cửa sổ này. Mở cửa sổ trình chiếu cho học sinh, hoặc bấm Trình chiếu HS để chiếu toàn màn hình lên máy chiếu.',
+                  'Students do not watch this window. Open the student presentation window, or press Project to student for fullscreen on the projector.',
+                  '学生不看这个窗口。请打开学生放映窗口，或按投影至学生以全屏投到投影仪。',
+                  '生徒はこのウィンドウを見ません。生徒の投影ウィンドウを開くか、「生徒画面投影」でプロジェクターに全画面表示します。',
+                  '학생은 이 창을 보지 않습니다. 학생 화면을 열거나, 학생 화면 투영으로 프로젝터에 전체 화면을 띄우세요.'
+                )}
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap items-center gap-3 pt-1">
-          <button
-            type="button"
-            data-control="xem-học-sinh"
-            onClick={() => run(onOpenStudent)}
-            className="flex h-9 shrink-0 items-center gap-1 rounded-lg border border-slate-600/70 bg-emerald-500/25 px-2.5 text-[11px] font-medium text-emerald-300 hover:bg-emerald-500/35"
-            title={tr('Mở giao diện học sinh', 'Open student interface', '打开学生界面', '生徒画面を開く', '학생 인터페이스 열기')}
-          >
-            <Presentation className="h-3.5 w-3.5 shrink-0" />
-            {tr('Học sinh', 'Students', '学生', '生徒', '학생')}
-          </button>
-          <button
-            type="button"
-            onClick={() => run(onProjectStudent)}
-            className="inline-flex items-center gap-2 rounded-lg border border-white/20 bg-violet-700/90 px-3 py-2 text-xs font-semibold text-white shadow-xl hover:bg-violet-600 focus:outline-none focus:ring-2 focus:ring-violet-300"
-            title={tr(
-              'Bật trình chiếu cho cửa sổ học sinh (toàn màn hình cho máy chiếu)',
-              'Enable projector mode on student window (fullscreen for projector)',
-              '在学生窗口开启投影（全屏适配投影仪）',
-              '生徒画面で投影モード（フルスクリーン）',
-              '학생 화면 투영 모드 (전체 화면)'
-            )}
-          >
-            <MonitorPlay className="h-4 w-4" />
-            {tr('Trình chiếu HS', 'Project to student', '投影至学生', '生徒画面投影', '학생 화면 투영')}
-          </button>
+          {onCastToTv ? (
+            <>
+              <button
+                type="button"
+                data-control="len-tivi"
+                onClick={() => run(onCastToTv)}
+                className="inline-flex h-9 items-center gap-2 rounded-lg border border-violet-300/60 bg-violet-600 px-3.5 text-xs font-semibold text-white shadow-xl hover:bg-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-300"
+                title={tr(
+                  'Đưa cửa sổ học sinh lên tivi hoặc máy chiếu và bật toàn màn hình',
+                  'Put student window on TV/projector in fullscreen',
+                  '将学生窗口全屏投送到电视或投影仪',
+                  '生徒ウィンドウをテレビ/プロジェクターに全画面表示',
+                  '학생 창을 TV나 프로젝터에 전체 화면으로 표시'
+                )}
+              >
+                <Tv className="h-4 w-4 shrink-0" />
+                {tr('Lên tivi (Trình chiếu)', 'Cast to TV (Present)', '投到电视（放映）', 'テレビへ（投影）', 'TV로 보내기 (발표)')}
+              </button>
+              <button
+                type="button"
+                data-control="xem-học-sinh"
+                onClick={() => run(onOpenStudent)}
+                className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-slate-600/70 bg-emerald-500/20 px-3 text-xs font-medium text-emerald-200 hover:bg-emerald-500/30"
+                title={tr('Mở cửa sổ học sinh (không toàn màn hình)', 'Open student window', '打开学生窗口', '生徒ウィンドウを開く', '학생 창 열기')}
+              >
+                <Presentation className="h-3.5 w-3.5 shrink-0" />
+                {tr('Mở cửa sổ HS', 'Open student window', '打开学生窗口', '生徒ウィンドウ', '학생 창 열기')}
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                data-control="xem-học-sinh"
+                onClick={() => run(onOpenStudent)}
+                className="flex h-9 shrink-0 items-center gap-1 rounded-lg border border-slate-600/70 bg-emerald-500/25 px-2.5 text-[11px] font-medium text-emerald-300 hover:bg-emerald-500/35"
+                title={tr('Mở giao diện học sinh', 'Open student interface', '打开学生界面', '生徒画面を開く', '학생 인터페이스 열기')}
+              >
+                <Presentation className="h-3.5 w-3.5 shrink-0" />
+                {tr('Học sinh', 'Students', '学生', '生徒', '학생')}
+              </button>
+              <button
+                type="button"
+                onClick={() => run(onProjectStudent)}
+                className="inline-flex items-center gap-2 rounded-lg border border-white/20 bg-violet-700/90 px-3 py-2 text-xs font-semibold text-white shadow-xl hover:bg-violet-600 focus:outline-none focus:ring-2 focus:ring-violet-300"
+                title={tr(
+                  'Bật trình chiếu cho cửa sổ học sinh (toàn màn hình cho máy chiếu)',
+                  'Enable projector mode on student window (fullscreen for projector)',
+                  '在学生窗口开启投影（全屏适配投影仪）',
+                  '生徒画面で投影モード（フルスクリーン）',
+                  '학생 화면 투영 모드 (전체 화면)'
+                )}
+              >
+                <MonitorPlay className="h-4 w-4" />
+                {tr('Trình chiếu HS', 'Project to student', '投影至学生', '生徒画面投影', '학생 화면 투영')}
+              </button>
+            </>
+          )}
         </div>
         <div className="border-t border-white/10 pt-3">
           <button

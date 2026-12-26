@@ -5,7 +5,7 @@ import { markExamTeacher } from '@/lib/exam-teacher-mark'
 
 import React, { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { Sparkles, Edit3, Plus, FileText, Maximize2, Minimize2, MonitorPlay, X, ClipboardList, ClipboardCheck, Flag, Presentation, MoreVertical, Trash2, Eye, EyeOff, Keyboard, KeyboardOff, Pause, Play, Target, ChevronLeft, ChevronRight, ChevronDown, Tv, FolderOpen, Loader2, Check, Languages } from 'lucide-react'
+import { Sparkles, Edit3, Plus, FileText, Maximize2, Minimize2, X, ClipboardList, ClipboardCheck, Flag, Presentation, MoreVertical, Trash2, Eye, EyeOff, Keyboard, KeyboardOff, Pause, Play, Target, ChevronLeft, ChevronRight, ChevronDown, Tv, FolderOpen, Loader2, Check, Languages } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { splitContentWithEmbeds, parseQuizData, parseContentEmbeds, ContentEmbed, type EmbedType } from '../components/content-embed'
 import { parseContentToBlocks } from '../lib/curriculum-to-slides'
@@ -73,6 +73,7 @@ import {
 import { slideProjectionStyle } from '../lib/slide-projection-type'
 import { clientPointForPointerTextHit, readPointerTextHit } from '../components/slide-pointer-text-hit'
 import { revealClientPointInScroller, scrollerContaining } from '../lib/reveal-pointer-in-view'
+import { resolvePointerSyncElement } from '../lib/pointer-sync-anchor'
 import { pickChainImageSlideIndex } from '../components/student-chain-image-index'
 import { bindLatestPointerFrame, VirtualMouseOverlay, type VirtualMouseController } from '../components/virtual-mouse-overlay'
 import { AnswerTypingPositionPopover } from '../components/answer-typing-position-popover'
@@ -1524,8 +1525,13 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
   const answerRevealJumpSlideSegmentTotal = useMemo(() => {
     const si = answerRevealJumpPopoverSlideIndex
     if (si == null) return 0
-    const blks = slides[si]?.blocks ?? []
     const slideRow = slides[si]
+    const blks =
+      Array.isArray(slideRow?.blocks) && slideRow.blocks.length > 0
+        ? slideRow.blocks
+        : slideRow?.content
+          ? parseContentToBlocks(slideRow.content)
+          : []
     const numberedTitle = !worksheetId && studentCurriculumRemoteMode === 'markdown-all'
     return slideSolutionSegmentsGlobalTotal(
       blks,
@@ -1536,9 +1542,14 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
 
   const answerRevealJumpPreviewByBlock = useMemo(() => {
     if (answerRevealJumpPopoverSlideIndex == null) return null
-    const blks = slides[answerRevealJumpPopoverSlideIndex]?.blocks ?? []
-    if (!blks.length) return null
     const slideRow = slides[answerRevealJumpPopoverSlideIndex]
+    const blks =
+      Array.isArray(slideRow?.blocks) && slideRow.blocks.length > 0
+        ? slideRow.blocks
+        : slideRow?.content
+          ? parseContentToBlocks(slideRow.content)
+          : []
+    if (!blks.length) return null
     const numberedTitle = !worksheetId && studentCurriculumRemoteMode === 'markdown-all'
     return distributeGlobalRevealAcrossSlide(
       answerRevealJumpDraft,
@@ -1570,7 +1581,12 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     (slideIdx: number, anchorEl: HTMLElement | null) => {
       answerRevealJumpAnchorRef.current = anchorEl
       const slide = slides[slideIdx]
-      const blks = slide?.blocks ?? []
+      const blks =
+        Array.isArray(slide?.blocks) && slide.blocks.length > 0
+          ? slide.blocks
+          : slide?.content
+            ? parseContentToBlocks(slide.content)
+            : []
       const keys: string[] = []
       const numberedTitle = !worksheetId && studentCurriculumRemoteMode === 'markdown-all'
       const titleText = curriculumSlideTitleTypingText(slideIdx, slide?.title ?? '', numberedTitle)
@@ -1629,121 +1645,109 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     const progressDisabled = allAnswersHidden
 
     const compact = density === 'compact'
-    const btn = compact
-      ? 'text-[10px] px-1.5 py-0.5 rounded bg-slate-600/50 hover:bg-slate-600/70 text-slate-300 flex items-center gap-0.5 disabled:opacity-40 disabled:pointer-events-none'
-      : 'text-[11px] px-2 py-1 rounded-md bg-slate-600/50 hover:bg-slate-600/70 text-slate-300 hover:text-white transition-colors flex items-center gap-1 disabled:opacity-40 disabled:pointer-events-none'
     const iconSz = compact ? 'h-3 w-3' : 'h-3.5 w-3.5'
-    const wrapCls = compact
-      ? 'mb-1 flex flex-wrap items-center gap-1 rounded-md border border-amber-500/25 bg-slate-900/40 px-1.5 py-1'
-      : 'flex flex-wrap items-center gap-1.5 rounded-lg border border-amber-500/30 bg-slate-900/80 px-2 py-1.5'
 
     return (
-      <div className={wrapCls}>
-        <span
-          className={
-            compact
-              ? 'w-full text-[9px] font-medium uppercase tracking-wide text-amber-200/80'
-              : 'w-full text-[10px] font-medium text-amber-200/85 sm:w-auto'
+      <div
+        data-teacher-chrome
+        className="inline-flex min-h-8 flex-wrap items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900/80 px-1.5 py-1 normal-case tracking-normal"
+      >
+        <button
+          type="button"
+          onClick={() => {
+            const nextOn = !answerTypingSegmentsGloballyEnabled
+            setAnswerTypingSegmentsGloballyEnabled(nextOn)
+            setAnswerTypingPaused({})
+            publishTypingState(true, { typingOn: nextOn, paused: {} })
+          }}
+          className={cn(
+            'inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs font-medium whitespace-nowrap transition-colors',
+            typingOn
+              ? 'border-amber-400/45 bg-amber-500/20 text-amber-100 hover:bg-amber-500/30'
+              : 'border-slate-600/70 bg-slate-800/80 text-slate-300 hover:bg-slate-700/80 hover:text-white'
+          )}
+          title={
+            typingOn
+              ? tr('Đang bật chế độ gõ — bấm để tắt', 'Typing effect ON — click to turn off', '已开启打字效果 — 点击关闭', 'タイピングON — クリックでOFF', '타이핑 켜짐 — 클릭하여 끄기')
+              : tr('Đang tắt chế độ gõ — bấm để bật', 'Typing effect OFF — click to turn on', '已关闭打字效果 — 点击开启', 'タイピングOFF — クリックでON', '타이핑 꺼짐 — 클릭하여 켜기')
           }
         >
-          {tr(
-            'Điều chỉnh gõ (tiêu đề + nội dung)',
-            'Typing: title + slide body',
-            '打字：标题与正文',
-            '入力：タイトル＋本文',
-            '타이핑: 제목+본문'
-          )}
-        </span>
-        <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              const nextOn = !answerTypingSegmentsGloballyEnabled
-              setAnswerTypingSegmentsGloballyEnabled(nextOn)
-              setAnswerTypingPaused({})
-              publishTypingState(true, { typingOn: nextOn, paused: {} })
-            }}
-            className={btn}
-            title={
-              typingOn
-                ? tr('Tắt chế độ gõ lời giải', 'Turn off typing effect', '关闭打字效果', 'タイピング効果をオフ', '타이핑 효과 끄기')
-                : tr('Bật chế độ gõ lời giải', 'Turn on typing effect', '开启打字效果', 'タイピング効果をオン', '타이핑 효과 켜기')
-            }
-          >
-            {typingOn ? <KeyboardOff className={iconSz} /> : <Keyboard className={iconSz} />}
+          {typingOn ? <Keyboard className={iconSz} /> : <KeyboardOff className={iconSz} />}
+          <span>
             {typingOn
-              ? compact
-                ? tr('Tắt gõ', 'Typing off', '关打字', 'OFF', '끔')
-                : tr('Tắt chế độ gõ', 'Typing off', '关闭打字', 'タイピングOFF', '타이핑 끔')
-              : compact
-                ? tr('Bật gõ', 'Typing on', '开打字', 'ON', '켬')
-                : tr('Bật chế độ gõ', 'Typing on', '开启打字', 'タイピングON', '타이핑 켬')}
-          </button>
-          <button
-            type="button"
-            disabled={!typingOn || allAnswersHidden}
-            onClick={() => {
-              const nextPaused = !slidePaused
-              const n: Record<string, boolean> = { ...answerTypingPaused }
-              for (const k of typableKeys) {
-                if (nextPaused) n[k] = true
-                else delete n[k]
-              }
-              setAnswerTypingPaused(n)
-              publishTypingState(true, { paused: n })
-            }}
-            className={btn}
-            title={
-              slidePaused
-                ? tr('Gõ tiếp (đồng bộ học sinh)', 'Resume typing (sync to students)', '继续打字（同步学生）', '入力再開（生徒に同期）', '입력 재개 (학생 동기화)')
-                : tr('Tạm dừng gõ (đồng bộ học sinh)', 'Pause typing (sync to students)', '暂停打字（同步学生）', '一時停止（生徒に同期）', '입력 일시정지 (학생 동기화)')
+              ? tr('Gõ: Bật', 'Typing: On', '打字: 开', '入力: ON', '입력: 켬')
+              : tr('Gõ: Tắt', 'Typing: Off', '打字: 关', '入力: OFF', '입력: 끔')}
+          </span>
+        </button>
+        <button
+          type="button"
+          disabled={!typingOn || allAnswersHidden}
+          onClick={() => {
+            const nextPaused = !slidePaused
+            const n: Record<string, boolean> = { ...answerTypingPaused }
+            for (const k of typableKeys) {
+              if (nextPaused) n[k] = true
+              else delete n[k]
             }
-          >
-            {slidePaused ? <Play className={iconSz} /> : <Pause className={iconSz} />}
+            setAnswerTypingPaused(n)
+            publishTypingState(true, { paused: n })
+          }}
+          className={cn(
+            'inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-40',
+            slidePaused
+              ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30'
+              : 'border-slate-600/70 bg-slate-800/80 text-slate-200 hover:bg-slate-700/80 hover:text-white'
+          )}
+          title={
+            slidePaused
+              ? tr('Gõ tiếp (đồng bộ học sinh)', 'Resume typing (sync to students)', '继续打字（同步学生）', '入力再開（生徒に同期）', '입력 재개 (학생 동기화)')
+              : tr('Tạm dừng gõ (đồng bộ học sinh)', 'Pause typing (sync to students)', '暂停打字（同步学生）', '一時停止（生徒に同期）', '입력 일시정지 (학생 동기화)')
+          }
+        >
+          {slidePaused ? <Play className={iconSz} /> : <Pause className={iconSz} />}
+          <span>
             {slidePaused
-              ? compact
-                ? tr('Tiếp', 'Resume', '继续', '再開', '재개')
-                : tr('Gõ tiếp', 'Resume', '继续', '再開', '재개')
-              : compact
-                ? tr('Dừng', 'Pause', '暂停', '停止', '정지')
-                : tr('Tạm dừng', 'Pause', '暂停', '停止', '일시정지')}
-          </button>
-          <button
-            type="button"
-            disabled={progressDisabled}
-            onClick={(e) => openAnswerRevealJumpForSlide(slideIndex, e.currentTarget)}
-            className={btn}
-            title={tr(
-              'Tạm dừng gõ và chỉnh tiến độ cả slide (segment); kéo thanh xem màu trên lời giải; Áp dụng để đồng bộ học sinh',
-              'Pause typing and adjust progress for the whole slide; drag slider to preview; Apply syncs to students',
-              '暂停打字并调整整页进度；拖动滑块预览；应用后同步学生',
-              '入力を止めてスライド全体の進捗を調整。スライダーでプレビュー。適用で生徒に同期',
-              '입력을 멈추고 슬라이드 전체 진행 조정. 슬라이더로 미리보기. 적용 시 학생 동기화'
-            )}
-          >
-            <Target className={iconSz} />
-            {compact ? tr('Tiến độ', 'Pos.', '进度', '位置', '진행') : tr('Tiến độ gõ', 'Position', '打字位置', '位置', '위치')}
-          </button>
-          <label
-            className={['flex cursor-pointer items-center gap-1 text-slate-400', compact ? 'text-[9px]' : 'text-[10px]'].join(' ')}
-            title={tr('Tốc độ gõ lời giải (ms mỗi ký tự)', 'Typing speed (ms per character)', '打字速度（毫秒/字符）', '入力速度（文字あたりms）', '타이핑 속도(ms/글자)')}
-          >
-            <span className="shrink-0">{tr('Tốc độ', 'Speed', '速度', '速度', '속도')}</span>
-            <input
-              type="range"
-              min={15}
-              max={180}
-              step={5}
-              value={Math.min(180, Math.max(15, answerTypingSpeedMs))}
-              onChange={(e) => setAnswerTypingSpeedMs(Number(e.target.value))}
-              className={compact ? 'h-1 w-14 accent-amber-400 cursor-pointer' : 'h-1.5 w-[72px] accent-amber-400 cursor-pointer'}
-            />
-            <span className={['tabular-nums text-slate-300 shrink-0', compact ? 'w-7 text-[9px]' : 'w-8'].join(' ')}>{answerTypingSpeedMs}ms</span>
-          </label>
-        </div>
+              ? tr('Gõ tiếp', 'Resume', '继续', '再開', '재개')
+              : tr('Tạm dừng', 'Pause', '暂停', '一時停止', '일시정지')}
+          </span>
+        </button>
+        <button
+          type="button"
+          disabled={progressDisabled}
+          onClick={(e) => openAnswerRevealJumpForSlide(slideIndex, e.currentTarget)}
+          className="inline-flex h-7 items-center gap-1.5 rounded-md border border-slate-600/70 bg-slate-800/80 px-2 text-xs font-medium text-amber-200 whitespace-nowrap transition-colors hover:border-amber-400/50 hover:bg-amber-500/15 hover:text-amber-100 disabled:pointer-events-none disabled:opacity-40"
+          title={tr(
+            'Tạm dừng gõ và chỉnh tiến độ cả slide (segment); kéo thanh xem màu trên lời giải; Áp dụng để đồng bộ học sinh',
+            'Pause typing and adjust progress for the whole slide; drag slider to preview; Apply syncs to students',
+            '暂停打字并调整整页进度；拖动滑块预览；应用后同步学生',
+            '入力を止めてスライド全体の進捗を調整。スライダーでプレビュー。適用で生徒に同期',
+            '입력을 멈추고 슬라이드 전체 진행 조정. 슬라이더로 미리보기. 적용 시 학생 동기화'
+          )}
+        >
+          <Target className={iconSz} />
+          <span>{tr('Tiến độ gõ', 'Position', '打字位置', '位置', '위치')}</span>
+        </button>
+        <label
+          className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-slate-700/70 bg-slate-800/50 px-2 text-xs text-slate-300"
+          title={tr('Tốc độ gõ lời giải (ms mỗi ký tự)', 'Typing speed (ms per character)', '打字速度（毫秒/字符）', '入力速度（文字あたりms）', '타이핑 속도(ms/글자)')}
+        >
+          <span className="shrink-0 text-[11px] text-slate-400">{tr('Tốc độ', 'Speed', '速度', '速度', '속도')}</span>
+          <input
+            type="range"
+            min={15}
+            max={180}
+            step={5}
+            value={Math.min(180, Math.max(15, answerTypingSpeedMs))}
+            onChange={(e) => setAnswerTypingSpeedMs(Number(e.target.value))}
+            className="h-1.5 w-20 accent-amber-400 cursor-pointer"
+          />
+          <span className="w-9 shrink-0 text-right font-mono text-[11px] tabular-nums text-slate-200">{answerTypingSpeedMs}ms</span>
+        </label>
       </div>
     )
   }
+
+  const [studentCastOnTv, setStudentCastOnTv] = useState(false)
 
   const prevSlideModeRef = useRef<string | null>(null)
   const studentViewWindowRef = useRef<Window | null>(null)
@@ -1769,6 +1773,9 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
   const projectorBusyRef = useRef(false)
   const flushPendingProjectorRef = useRef<(w: Window | null) => void>(() => {})
   const [studentViewOpened, setStudentViewOpened] = useState(false)
+  useEffect(() => {
+    if (!studentViewOpened) setStudentCastOnTv(false)
+  }, [studentViewOpened])
   const studentViewOpenedRef = useRef(false)
   studentViewOpenedRef.current = studentViewOpened
   /** Nút QR điện thoại chỉ bật sau khi giao diện học sinh tải xong. Mở cửa sổ giáo viên không bật. */
@@ -2276,6 +2283,8 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       (c) => c.imageUrl && visualImageIsCurriculumInfographic(c.imageUrl, activeVisualInfographic)
     )
   }, [currentVisualPresentation, activeVisualInfographic])
+  const currentVisualShowsInfographicRef = useRef(false)
+  currentVisualShowsInfographicRef.current = currentVisualShowsInfographic
 
   useEffect(() => {
     if (keepInfographicPinRef.current) keepInfographicPinRef.current = false
@@ -5589,7 +5598,9 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       studentMouseRef.current?.hide()
       if (infographicDrawingRef.current) return
       const hit = e.target as HTMLElement | null
-      if (hit?.closest?.('[data-teacher-infographic-draw-pane-stage], [data-teacher-infographic-draw-fullscreen-stage], [data-teacher-whiteboard], [data-curriculum-fs-overlay]')) return
+      // Chỉ chặn bảng trắng và overlay giáo trình toàn màn hình (2 vùng này tự phát tọa độ riêng).
+      // Không chặn stage vẽ trên ảnh slide/tiết/cả bài khi chỉ rê chuột (đang vẽ đã được chặn ở infographicDrawingRef phía trên).
+      if (hit?.closest?.('[data-teacher-whiteboard], [data-curriculum-fs-overlay]')) return
       // Neo chrome (ctrl-*) chỉ khi chuột thật đang nằm trên đúng ô đó.
       // Trong chuỗi slide, chỗ trống của slide mới nhất không được kéo chuột ảo lên head.
       const pointInClientRect = (x: number, y: number, r: DOMRect) =>
@@ -5708,7 +5719,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                 type: 'mouse-pos',
                 visualFrame: true,
                 imageCenter: true,
-                cellIndex: !worksheetId && currentVisualShowsInfographic ? -1 : i,
+                cellIndex: !worksheetId && currentVisualShowsInfographicRef.current ? -1 : i,
                 dxFromCenter: dx,
                 dyFromCenter: dy,
                 visW: vis.width,
@@ -5721,7 +5732,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                 type: 'mouse-pos',
                 visualFrame: true,
                 imageCenter: true,
-                cellIndex: !worksheetId && currentVisualShowsInfographic ? -1 : i,
+                cellIndex: !worksheetId && currentVisualShowsInfographicRef.current ? -1 : i,
                 dxFromCenter: e.clientX - cx,
                 dyFromCenter: e.clientY - cy,
                 visW: rect.width,
@@ -5786,7 +5797,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                   type: 'mouse-pos',
                   visualFrame: true,
                   imageCenter: true,
-                  cellIndex: !worksheetId && currentVisualShowsInfographic ? -1 : i,
+                  cellIndex: !worksheetId && currentVisualShowsInfographicRef.current ? -1 : i,
                   dxFromCenter: e.clientX - cx,
                   dyFromCenter: e.clientY - cy,
                   visW: vis.width,
@@ -5799,7 +5810,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                   type: 'mouse-pos',
                   visualFrame: true,
                   imageCenter: true,
-                  cellIndex: !worksheetId && currentVisualShowsInfographic ? -1 : i,
+                  cellIndex: !worksheetId && currentVisualShowsInfographicRef.current ? -1 : i,
                   dxFromCenter: e.clientX - cx,
                   dyFromCenter: e.clientY - cy,
                   visW: rect.width,
@@ -5975,6 +5986,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       return
     }
     const sendPointerClick = (e: MouseEvent) => {
+      if (infographicDrawingRef.current) return
       if ((e.target as HTMLElement | null)?.closest?.('[data-teacher-whiteboard], [data-curriculum-fs-overlay]')) return
       const clickTarget = e.target as HTMLElement | null
       const syncEl = clickTarget?.closest('[data-pointer-sync-id]') as HTMLElement | null
@@ -6072,7 +6084,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                 type: 'mouse-click',
                 visualFrame: true,
                 imageCenter: true,
-                cellIndex: !worksheetId && currentVisualShowsInfographic ? -1 : i,
+                cellIndex: !worksheetId && currentVisualShowsInfographicRef.current ? -1 : i,
                 dxFromCenter: e.clientX - cx,
                 dyFromCenter: e.clientY - cy,
                 visW: vis.width,
@@ -6085,7 +6097,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                 type: 'mouse-click',
                 visualFrame: true,
                 imageCenter: true,
-                cellIndex: !worksheetId && currentVisualShowsInfographic ? -1 : i,
+                cellIndex: !worksheetId && currentVisualShowsInfographicRef.current ? -1 : i,
                 dxFromCenter: e.clientX - cx,
                 dyFromCenter: e.clientY - cy,
                 visW: rect.width,
@@ -6150,7 +6162,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                   type: 'mouse-click',
                   visualFrame: true,
                   imageCenter: true,
-                  cellIndex: !worksheetId && currentVisualShowsInfographic ? -1 : i,
+                  cellIndex: !worksheetId && currentVisualShowsInfographicRef.current ? -1 : i,
                   dxFromCenter: e.clientX - cx,
                   dyFromCenter: e.clientY - cy,
                   visW: vis.width,
@@ -6163,7 +6175,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                   type: 'mouse-click',
                   visualFrame: true,
                   imageCenter: true,
-                  cellIndex: !worksheetId && currentVisualShowsInfographic ? -1 : i,
+                  cellIndex: !worksheetId && currentVisualShowsInfographicRef.current ? -1 : i,
                   dxFromCenter: e.clientX - cx,
                   dyFromCenter: e.clientY - cy,
                   visW: rect.width,
@@ -6821,6 +6833,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
     }
     const placed = await shareStudentWindowOnExternalDisplay(target)
     if (placed === 'shared') {
+      setStudentCastOnTv(true)
       try { target.focus() } catch { /* ignore */ }
       try { target.postMessage({ type: 'request-projector-mode', action: 'enter' }, window.location.origin) } catch { /* ignore */ }
     }
@@ -8636,7 +8649,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
         point = { x: rx, y: ry }
       }
     } else if (typeof msg.syncAnchor === 'string' && typeof msg.relX === 'number' && typeof msg.relY === 'number') {
-      const el = document.querySelector(`[data-pointer-sync-id="${CSS.escape(msg.syncAnchor)}"]`) as HTMLElement | null
+      const el = resolvePointerSyncElement(document, msg.syncAnchor)
       const rect = el?.getBoundingClientRect()
       if (rect && rect.width > 0 && rect.height > 0) {
         point = { x: rect.left + msg.relX * rect.width, y: rect.top + msg.relY * rect.height }
@@ -10703,8 +10716,18 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
           onNext={() => sendSlideControl('slide-next')}
           prevDisabled={beatAtStart}
           nextDisabled={beatAtEnd}
-          onOpenStudentView={!phoneFollowerId && slides.length > 0 ? openStudentView : undefined}
-          onPhoneControl={!phoneFollowerId && studentViewerReady ? () => setPhoneRemoteOpen(true) : undefined}
+          onOpenStudentView={
+            !phoneFollowerId && slides.length > 0
+              ? () => {
+                  if (studentSlideWindowIsLive(studentViewWindowRef.current)) viewOpenedStudentView()
+                  else openStudentView()
+                }
+              : undefined
+          }
+          onProjectStudent={!phoneFollowerId && slides.length > 0 ? startStudentProjector : undefined}
+          isStudentWindowOpen={studentViewOpened}
+          isStudentCastActive={studentViewOpened && studentCastOnTv}
+          onPhoneControl={!phoneFollowerId && slides.length > 0 ? () => setPhoneRemoteOpen(true) : undefined}
           onOpenClassroomGame={
             studioProps?.onOpenGame
               ? studioProps.onOpenGame
@@ -10745,6 +10768,15 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
             if (isHandheldLessonScreen()) requestStudentWindowOnTv()
             else void shareStudentWindowToDisplay()
           }}
+          compactTeacherBar={!narrowTeacherLayout}
+          showInlineSlideIndex={!narrowTeacherLayout}
+          extraToolsSlot={
+            !narrowTeacherLayout && !curriculumId && !worksheetId && slides.length > 0 ? (
+              <span className="text-[11px] px-2 py-0.5 rounded bg-slate-700/60 text-amber-200/90 whitespace-nowrap" title={tr('Lưu giáo trình vào kho để sửa và đề xuất', 'Save curriculum to edit and propose', '保存课程以编辑和建议', '保存して編集・提案', '저장 후 편집·제안')}>
+                {tr('Chưa lưu kho', 'Unsaved', '未保存', '未保存', '미저장')}
+              </span>
+            ) : undefined
+          }
           hideIndex
           hideInsert
           hideTeacherLeftButtons
@@ -10753,6 +10785,7 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
         />
         </ScrollableToolbarRail>
       </div>
+      {narrowTeacherLayout ? (
       <header className="shrink-0 border-b border-slate-700/80 bg-slate-900/80 backdrop-blur-sm flex flex-col">
         {/* Hàng thông tin – mobile & desktop cuộn ngang mượt kèm mũi tên ‹ › khi tràn */}
         <ScrollableToolbarRail
@@ -10955,8 +10988,9 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
         </div>
         </ScrollableToolbarRail>
       </header>
+      ) : null}
       <ToolbarScrollCoachmark
-        active={topBarOverflow || infoBarOverflow || phoneDockOverflow}
+        active={topBarOverflow || (narrowTeacherLayout && infoBarOverflow) || phoneDockOverflow}
         narrowLayout={narrowTeacherLayout}
         tr={tr}
         onEligibilityChange={setScrollHintShouldNudge}
@@ -11024,8 +11058,8 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
               !narrowTeacherLayout && (fullSlide && !whiteboardFullscreenOpen ? 'hidden' : 'w-1/2')
             )}
           >
-            {/* Cùng chiều cao với header cột phải (md:h-14). w-full + min-w-0: nội dung markdown không làm giãn cột và đẩy cụm tab. */}
-            <div className={narrowTeacherLayout ? 'hidden' : 'flex h-12 w-full min-w-0 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-slate-700/60 bg-slate-900/30 px-3 text-xs font-medium uppercase tracking-wider text-slate-400 md:h-14 md:px-4'}>
+            {/* Cùng chiều cao với header cột phải (h-11 md:h-12). w-full + min-w-0: nội dung markdown không làm giãn cột và đẩy cụm tab. */}
+            <div className={narrowTeacherLayout ? 'hidden' : 'flex h-11 w-full min-w-0 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-slate-700/60 bg-slate-900/30 px-3 text-xs font-medium uppercase tracking-wider text-slate-400 md:h-12 md:px-4'}>
               <span className="shrink-0 truncate">{worksheetId ? tr('Phiếu bài tập', 'Worksheet', '练习', 'ワークシート', '워크시트') : tr('Giáo trình', 'Curriculum', '课程', 'カリキュラム', '교육과정')}</span>
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 <div className="ml-auto flex shrink-0 rounded-lg border border-slate-600/80 overflow-hidden bg-slate-800/50">
@@ -11905,21 +11939,104 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                   : 'w-1/2 shrink-0'
             )}
           >
-            <div className={narrowTeacherLayout ? 'hidden' : 'flex h-12 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-slate-700/60 bg-slate-900/30 px-3 text-xs font-medium uppercase tracking-wider text-slate-400 md:h-14 md:px-4'}>
-              <div className={cn('flex min-w-0 flex-1 items-center gap-2 md:gap-3', narrowTeacherLayout && 'w-auto flex-none')}>
+            <div className={narrowTeacherLayout ? 'hidden' : 'flex h-11 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-slate-700/60 bg-slate-900/30 px-3 text-xs font-medium uppercase tracking-wider text-slate-400 md:h-12 md:px-4'}>
+              <div className={cn('flex min-w-0 flex-1 items-center gap-2', narrowTeacherLayout && 'w-auto flex-none')}>
                 <FullSlideToggleButton
                   full={fullSlide}
                   onClick={toggleFullSlide}
                   tr={tr}
                   className={cn(
-                    'flex h-8 shrink-0 items-center rounded-lg border px-2.5 text-xs font-medium normal-case tracking-normal md:h-9 md:px-3',
+                    'flex h-8 shrink-0 items-center rounded-lg border px-2.5 text-xs font-medium normal-case tracking-normal md:px-3',
                     fullSlide
                       ? 'border-sky-400/80 bg-sky-500/25 text-sky-100'
                       : 'border-slate-500/80 bg-slate-800/70 text-slate-100'
                   )}
                 />
+                {!worksheetId && slides.length > 0 ? (() => {
+                  const bilingualSwitchOn = bilingualMode || hasNativeBilingual
+                  return (
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={bilingualSwitchOn}
+                      data-teacher-chrome
+                      disabled={bilingualLoading}
+                      onClick={() => void handleToggleBilingualMode()}
+                      title={
+                        isEnglishLessonSubject
+                          ? bilingualSwitchOn
+                            ? tr('Gạt tắt để chỉ hiện Tiếng Anh', 'Turn off to show English only', '关闭仅显示英语', 'オフにして英語のみ表示', '꺼서 영어만 표시')
+                            : tr('Gạt bật Song ngữ Anh Việt để hiển thị thêm phụ đề Tiếng Việt', 'Turn on Bilingual EN–VI to show Vietnamese subtitles', '开启英越双语以显示越南语字幕', 'バイリンガルをオンにしてベトナム語字幕を表示', '이중 언어를 켜서 베트남어 자막 표시')
+                          : bilingualSwitchOn
+                            ? tr('Gạt tắt để chỉ hiện Tiếng Việt', 'Turn off to show Vietnamese only', '关闭仅显示越南语', 'オフにしてベトナム語のみ表示', '꺼서 베트남어만 표시')
+                            : tr('Gạt bật Song ngữ Việt Anh (tự động dùng kho chung + nghe Anh-Anh & tra từ)', 'Turn on Bilingual Vietnamese–English (shared cache + British English audio & lookup)', '开启越英双语（共享库+英式朗读与查词）', 'バイリンガルをオン（共有キャッシュ＋英式音声・辞書）', '이중 언어 켜기(공유 캐시 + 영국식 발음/사전)')
+                      }
+                      className={cn(
+                        'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold normal-case tracking-normal whitespace-nowrap transition-colors disabled:opacity-60',
+                        bilingualSwitchOn
+                          ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30'
+                          : 'border-slate-600/80 bg-slate-800/75 text-slate-300 hover:bg-slate-700/80'
+                      )}
+                    >
+                      {bilingualLoading ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                      ) : (
+                        <Languages className="h-3.5 w-3.5 shrink-0" />
+                      )}
+                      <span>
+                        {bilingualLoading
+                          ? '...'
+                          : isEnglishLessonSubject
+                            ? tr('Song ngữ EN·VI', 'Bilingual EN·VI', '英越双语', '英越バイリンガル', '이중 언어 EN·VI')
+                            : tr('Song ngữ VI·EN', 'Bilingual VI·EN', '越英双语', 'バイリンガル', '이중 언어 VI·EN')}
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          'relative inline-flex h-3.5 w-6 shrink-0 items-center rounded-full transition-colors',
+                          bilingualSwitchOn ? 'bg-emerald-400' : 'bg-slate-600'
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            'inline-block h-2.5 w-2.5 transform rounded-full bg-white shadow transition-transform',
+                            bilingualSwitchOn ? 'translate-x-3' : 'translate-x-0.5'
+                          )}
+                        />
+                      </span>
+                    </button>
+                  )
+                })() : null}
               </div>
-              <div data-control="slide-mode-xem-hoc-sinh" className="flex shrink-0 overflow-hidden rounded-lg border border-slate-600/80 bg-slate-800/50">
+              <div data-control="slide-mode-xem-hoc-sinh" className="flex shrink-0 items-center gap-2">
+                {phoneFollowerId ? null : (
+                  <button
+                    data-control="xem-học-sinh"
+                    data-teacher-chrome
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      if (slides.length <= 0) return
+                      if (studentSlideWindowIsLive(studentViewWindowRef.current)) viewOpenedStudentView()
+                      else openStudentView()
+                    }}
+                    disabled={slides.length === 0}
+                    className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-emerald-400/45 bg-emerald-500/20 px-2.5 text-[11px] font-medium normal-case tracking-normal text-emerald-200 transition-colors hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-50"
+                    title={studentViewOpened
+                      ? tr('Xem lại cửa sổ học sinh đã mở', 'View opened student window', '查看已打开的学生窗口', '開いている生徒ウィンドウを表示', '열려 있는 학생 창 보기')
+                      : tr('Mở cửa sổ giao diện học sinh', 'Open student interface window', '打开学生界面窗口', '生徒画面ウィンドウを開く', '학생 인터페이스 창 열기')}
+                  >
+                    <Presentation className="h-3.5 w-3.5 shrink-0" />
+                    {studentViewOpened ? (
+                      <span
+                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-300 shadow-[0_0_5px_rgba(110,231,183,0.9)]"
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                    <span>{tr('Học sinh', 'Students', '学生', '生徒', '학생')}</span>
+                  </button>
+                )}
                 {!worksheetId ? (
                   <button
                     type="button"
@@ -11927,52 +12044,16 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                     onMouseDown={(e) => e.stopPropagation()}
                     onClick={openLessonReview}
                     disabled={slides.length === 0}
-                    className="flex h-9 shrink-0 items-center gap-1 border-l border-slate-600/70 px-1.5 text-[11px] font-medium normal-case tracking-normal text-amber-200 hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="flex h-8 shrink-0 items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 text-[11px] font-medium normal-case tracking-normal text-amber-200 transition-colors hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-50"
                     title={tr('Duyệt giáo trình', 'Review the lesson', '核对课程', '授業を確認', '교육과정 검토')}
                   >
                     <ClipboardCheck className="h-3.5 w-3.5 shrink-0" />
                     {tr('Duyệt', 'Review', '核对', '確認', '검토')}
                   </button>
                 ) : null}
-                {phoneFollowerId ? null : <button
-                  data-control="xem-học-sinh"
-                  type="button"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    if (slides.length <= 0) return
-                    if (studentSlideWindowIsLive(studentViewWindowRef.current)) viewOpenedStudentView()
-                    else openStudentView()
-                  }}
-                  disabled={slides.length === 0}
-                  className="flex h-9 shrink-0 items-center gap-1 border-l border-slate-600/70 bg-emerald-500/25 px-1.5 text-[11px] font-medium normal-case tracking-normal text-emerald-300 hover:bg-emerald-500/35 disabled:cursor-not-allowed disabled:opacity-50"
-                  title={studentViewOpened
-                    ? tr('Xem lại cửa sổ học sinh đã mở', 'View opened student window', '查看已打开的学生窗口', '開いている生徒ウィンドウを表示', '열려 있는 학생 창 보기')
-                    : tr('Mở giao diện học sinh', 'Open student interface', '打开学生界面', '生徒画面を開く', '학생 인터페이스 열기')}
-                >
-                  <Presentation className="h-3.5 w-3.5 shrink-0" />
-                  {tr('Học sinh', 'Students', '学生', '生徒', '학생')}
-                </button>}
               </div>
             </div>
               <>
-              {(() => {
-                const slide = slides[currentIndex]
-                const slideBlocks = !slide
-                  ? []
-                  : Array.isArray(slide.blocks) && slide.blocks.length
-                    ? slide.blocks
-                    : slide.content
-                      ? parseContentToBlocks(slide.content ?? '')
-                      : []
-                const typingBar = !narrowTeacherLayout && slideBlocks.length > 0 ? renderSlideLevelTypingToolbar(currentIndex, slideBlocks, 'comfortable') : null
-                if (!typingBar) return null
-                return (
-                  <div data-teacher-chrome className="shrink-0 border-b border-slate-700/60 bg-slate-950 px-3 py-2">
-                    {typingBar}
-                  </div>
-                )
-              })()}
               <div ref={teacherSlideContentPaneRef} data-teacher-phone-slide={narrowTeacherLayout ? '' : undefined} data-slide-projection="" style={slideProjectionStyle(lessonGradeLevelId)} className={cn('flex min-h-0 flex-1 items-start justify-start overflow-y-auto overflow-x-hidden overscroll-y-contain [overflow-anchor:none]', narrowTeacherLayout ? 'px-2 py-1' : 'px-4 py-3')}>
                 {(() => {
                   const s = slides[currentIndex]
@@ -11989,10 +12070,15 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                             <button type="button" onClick={() => setEditingTitle(null)} className="text-xs text-slate-400 hover:text-slate-300 px-2 py-1.5">{tr('Hủy', 'Cancel', '取消', 'キャンセル', '취소')}</button>
                           </div>
                         ) : (
-                          <div className={cn('flex shrink-0 flex-wrap items-center gap-2', narrowTeacherLayout && 'hidden')}>
-                                {showDirectEdit && (
-                                  <button type="button" onClick={() => { setEditingTitle(currentIndex); setEditingTitleValue(s?.title ?? '') }} className="text-xs text-slate-400 hover:text-amber-400 px-2 py-1 rounded-md hover:bg-slate-700/50 transition-colors">{tr('Sửa tiêu đề', 'Edit title', '编辑标题', 'タイトル編集', '제목 편집')}</button>
-                                )}
+                          <div className={cn('flex shrink-0 flex-wrap items-center justify-between gap-2', narrowTeacherLayout && 'hidden')}>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {!mirrorChain && blks.length > 0
+                                    ? renderSlideLevelTypingToolbar(currentIndex, blks, 'comfortable')
+                                    : null}
+                                  {showDirectEdit && (
+                                    <button type="button" onClick={() => { setEditingTitle(currentIndex); setEditingTitleValue(s?.title ?? '') }} className="text-xs text-slate-400 hover:text-amber-400 px-2 py-1 rounded-md hover:bg-slate-700/50 transition-colors">{tr('Sửa tiêu đề', 'Edit title', '编辑标题', 'タイトル編集', '제목 편집')}</button>
+                                  )}
+                                </div>
                                 {!mirrorChain && editingTitle !== currentIndex && getQuizCount(blks) < 1
                                   ? renderSlideQuizAction(currentIndex, blks)
                                   : null}
@@ -12081,8 +12167,13 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
                         </div>
                       ) : null}
                       {mirrorChain && editingTitle !== currentIndex && !(narrowTeacherLayout && !!curriculumId && !worksheetId && (slideMode === 'shared' || slideMode === 'original' || slideMode === null)) ? (
-                        <div className={cn('mb-1.5 flex flex-wrap items-center justify-end', currentIndex > 0 && 'mt-6')}>
-                          {renderSlideQuizAction(currentIndex, blks)}
+                        <div className={cn('mb-1.5 flex flex-wrap items-center justify-between gap-2', currentIndex > 0 && 'mt-6')}>
+                          {!narrowTeacherLayout && blks.length > 0
+                            ? renderSlideLevelTypingToolbar(currentIndex, blks, 'comfortable')
+                            : <span />}
+                          <div className="ml-auto flex items-center gap-2">
+                            {renderSlideQuizAction(currentIndex, blks)}
+                          </div>
                         </div>
                       ) : null}
                       <div
@@ -13057,8 +13148,13 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
         onApply={(n) => {
           const si = answerRevealJumpPopoverSlideIndex
           if (si == null) return
-          const blks = slides[si]?.blocks ?? []
           const slideRow = slides[si]
+          const blks =
+            Array.isArray(slideRow?.blocks) && slideRow.blocks.length > 0
+              ? slideRow.blocks
+              : slideRow?.content
+                ? parseContentToBlocks(slideRow.content)
+                : []
           const numberedTitle = !worksheetId && studentCurriculumRemoteMode === 'markdown-all'
           const distributed = distributeGlobalRevealAcrossSlide(
             n,
@@ -13077,6 +13173,15 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
       <StudentDisplayShareDialog
         result={studentDisplayShare}
         onClose={() => setStudentDisplayShare(null)}
+        onProjectHere={!phoneFollowerId && slides.length > 0 ? () => startStudentProjector() : undefined}
+        onOpenStudentWindow={
+          !phoneFollowerId && slides.length > 0
+            ? () => {
+                if (studentSlideWindowIsLive(studentViewWindowRef.current)) viewOpenedStudentView()
+                else openStudentView()
+              }
+            : undefined
+        }
         tr={tr}
       />
       <ComputerLessonLinkDialog
@@ -13089,33 +13194,19 @@ export default function CurriculumViewPage({ studioProps }: { studioProps?: Teac
         tr={tr}
       />
       <TeacherWorkspaceNotice
-        ready={!phoneFollowerId && !narrowTeacherLayout && !!content && slides.length > 0}
+        ready={!phoneFollowerId && !narrowTeacherLayout && !studioSampleMode && !studioProps?.keyboardPaused && !!content && slides.length > 0}
         onOpenStudent={() => {
           if (slides.length <= 0) return
           if (studentSlideWindowIsLive(studentViewWindowRef.current)) viewOpenedStudentView()
           else openStudentView()
         }}
         onProjectStudent={() => startStudentProjector()}
+        onCastToTv={() => {
+          if (isHandheldLessonScreen()) requestStudentWindowOnTv()
+          else void shareStudentWindowToDisplay()
+        }}
         tr={tr}
       />
-
-      {narrowTeacherLayout ? null : (
-      <button
-        type="button"
-        onClick={() => startStudentProjector()}
-        title={tr(
-          'Bật trình chiếu cho cửa sổ học sinh (toàn màn hình cho máy chiếu)',
-          'Enable projector mode on student window (fullscreen for projector)',
-          '在学生窗口开启投影（全屏适配投影仪）',
-          '生徒画面で投影モード（フルスクリーン）',
-          '학생 화면 투영 모드 (전체 화면)'
-        )}
-        className="fixed bottom-3 right-3 z-[120] inline-flex items-center gap-2 rounded-lg border border-white/20 bg-violet-700/90 px-3 py-2 text-xs font-semibold text-white shadow-xl hover:bg-violet-600 focus:outline-none focus:ring-2 focus:ring-violet-300 print:hidden"
-      >
-        <MonitorPlay className="h-4 w-4" />
-        <span className="hidden sm:inline">{tr('Trình chiếu HS', 'Project to student', '投影至学生', '生徒画面投影', '학생 화면 투영')}</span>
-      </button>
-      )}
     </div>
     </SlideEnglishAssistProvider>
   )

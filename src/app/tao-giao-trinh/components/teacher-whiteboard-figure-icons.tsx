@@ -464,6 +464,328 @@ export function FigureMenuIcon({ id }: { id: string }) {
           <path d="M7 15 V10 H10 M13 15 C15 15 16 13.5 16 12 C16 10.5 15 9 13 9" {...S} />
         </Glyph>
       )
+    case 'abacus-place-value':
+      return (
+        <Glyph tint="#0284c7">
+          <rect x="3.5" y="5" width="17" height="14" rx="2" {...S} fill="#e0f2fe" />
+          <path d="M8 5 V19 M12 5 V19 M16 5 V19" {...S} />
+          {dot(8, 9, 1.5, '#dc2626')}
+          {dot(12, 13, 1.5, '#0284c7')}
+          {dot(16, 15, 1.5, '#059669')}
+        </Glyph>
+      )
+    case 'ten-frame-grid100':
+      return (
+        <Glyph tint="#0369a1">
+          <rect x="3" y="7" width="18" height="10" rx="1.5" {...S} fill="#f0f9ff" />
+          <path d="M3 12 H21 M6.6 7 V17 M10.2 7 V17 M13.8 7 V17 M17.4 7 V17" {...S} />
+          {dot(4.8, 9.5, 1.1, '#0284c7')}
+          {dot(8.4, 9.5, 1.1, '#0284c7')}
+          {dot(12, 9.5, 1.1, '#f59e0b')}
+        </Glyph>
+      )
+    case 'balance-mass-money':
+      return (
+        <Glyph tint="#b45309">
+          <path d="M12 5 V19 M8 19 H16 M5 9 L19 7" {...S} />
+          <path d="M5 9 L3 14 H7 Z M19 7 L17 12 H21 Z" {...S} fill="#fef3c7" />
+        </Glyph>
+      )
+    case 'tangram-area-grid':
+      return (
+        <Glyph tint="#7c3aed">
+          <rect x="4" y="4" width="16" height="16" rx="1.5" {...S} fill="#ede9fe" />
+          <path d="M4 4 L20 20 M20 4 L12 12 M12 12 V20" {...S} />
+        </Glyph>
+      )
+    case 'motion-word-lab':
+      return (
+        <Glyph tint="#0284c7">
+          <path d="M3 17 H21 M5 12 H10 M19 12 H14" {...S} />
+          <path d="M8 10 L10 12 L8 14 M16 10 L14 12 L16 14" {...S} />
+          {dot(5, 12, 1.4, '#0284c7')}
+          {dot(19, 12, 1.4, '#dc2626')}
+        </Glyph>
+      )
+    case 'pie-pictogram-primary':
+      return (
+        <Glyph tint="#0284c7">
+          <circle cx="12" cy="12" r="8" {...S} fill="#e0f2fe" />
+          <path d="M12 12 V4 M12 12 L19 15.5" {...S} />
+        </Glyph>
+      )
+    case 'compass-sun-shadow':
+      return (
+        <Glyph tint="#d97706">
+          <circle cx="12" cy="12" r="8" {...S} fill="#fef3c7" />
+          <path d="M12 6 L14 12 L12 18 L10 12 Z" {...S} fill="#dc2626" />
+        </Glyph>
+      )
+    case 'heat-sound-primary':
+      return (
+        <Glyph tint="#dc2626">
+          <path d="M10 14 V6 A2 2 0 0 1 14 6 V14" {...S} />
+          <circle cx="12" cy="16.5" r="3" {...S} fill="#fecaca" />
+        </Glyph>
+      )
+    case 'conductor-insulator-primary':
+      return (
+        <Glyph tint="#d97706">
+          <path d="M4 12 H9 M15 12 H20 M12 7 V4 M12 17 V20" {...S} />
+          <circle cx="12" cy="12" r="3.2" {...S} fill="#fef08a" />
+        </Glyph>
+      )
+    case 'water-cycle-2d':
+      return (
+        <Glyph tint="#0284c7">
+          <path d="M6 12 A4 3.5 0 0 1 14 10 A3.5 3 0 0 1 19 13 H6 Z" {...S} fill="#dbeafe" />
+          <path d="M8 16 L7 19 M12 16 L11 19 M16 16 L15 19" {...S} />
+        </Glyph>
+      )
+    case 'soil-erosion-green-energy':
+      return (
+        <Glyph tint="#059669">
+          <path d="M3 19 L10 11 L15 15 L21 19 Z" {...S} fill="#dcfce7" />
+          <path d="M17 12 V6 M17 6 L20 8 M17 6 L14 8" {...S} />
+        </Glyph>
+      )
+    case 'lifecycle-plant-animal':
+      return (
+        <Glyph tint="#16a34a">
+          <path d="M12 4 A8 8 0 1 1 5.5 16.5" {...S} />
+          <path d="M4.5 13.5 L5.5 16.5 L8.5 16" {...S} />
+          {dot(12, 4, 1.5, '#16a34a')}
+        </Glyph>
+      )
+    case 'plant-metabolism-chain':
+      return (
+        <Glyph tint="#15803d">
+          <path d="M12 20 V9" {...S} />
+          <path d="M12 14 C7 13 6 9 10 7 C11 9 12 11 12 14 Z M12 12 C16 11 18 8 15 6 C13 8 12 10 12 12 Z" {...S} fill="#bbf7d0" />
+        </Glyph>
+      )
+    case 'nutrition-teeth-organs':
+      return (
+        <Glyph tint="#7c3aed">
+          <path d="M12 4 L20 19 H4 Z" {...S} fill="#f3e8ff" />
+          <path d="M8.8 10 H15.2 M6.5 14.5 H17.5" {...S} />
+        </Glyph>
+      )
+    case 'prime-sieve-gcd':
+    case 'triangle-concurrency-lab':
+    case 'inscribed-quad-tangent':
+      return (
+        <Glyph tint="#0369a1">
+          <polygon points="12,4 20,18 4,18" {...S} fill="#e0f2fe" />
+          <circle cx="12" cy="13.5" r="2.2" {...S} />
+        </Glyph>
+      )
+    case 'conic-sections-lab':
+      return (
+        <Glyph tint="#c2410c">
+          <ellipse cx="12" cy="12" rx="8.5" ry="5" {...S} fill="#ffedd5" />
+          {dot(8, 12, 1.4, '#c2410c')}
+          {dot(16, 12, 1.4, '#c2410c')}
+        </Glyph>
+      )
+    case 'linear-prog-feasible':
+    case 'cubic-oblique-survey':
+    case 'riemann-integral-sum':
+      return (
+        <Glyph tint="#2563eb">
+          <path d="M4 19 H20 M4 19 V5" {...S} />
+          <path d="M6 19 V14 H10 V10 H14 V7 H18 V19" {...S} fill="#dbeafe" />
+        </Glyph>
+      )
+    case 'bayes-tree-prob':
+      return (
+        <Glyph tint="#4f46e5">
+          <path d="M4 12 L11 7 L19 5 M11 7 L19 10 M4 12 L11 17 L19 14 M11 17 L19 19" {...S} />
+          {dot(4, 12, 1.4, '#4f46e5')}
+          {dot(11, 7, 1.4, '#4f46e5')}
+          {dot(11, 17, 1.4, '#4f46e5')}
+        </Glyph>
+      )
+    case 'pascal-hydraulic-pressure':
+      return (
+        <Glyph tint="#0284c7">
+          <path d="M5 7 V18 H19 V10 M5 12 H9 V18 M12 12 H19" {...S} />
+          <path d="M5 10 H9 M12 14 H19" {...S} strokeWidth="2.2" />
+        </Glyph>
+      )
+    case 'gear-belt-drive':
+      return (
+        <Glyph tint="#475569">
+          <circle cx="9.5" cy="12" r="4.5" {...S} fill="#e2e8f0" />
+          <circle cx="17" cy="14" r="3" {...S} fill="#cbd5e1" />
+          {dot(9.5, 12, 1.2, '#475569')}
+        </Glyph>
+      )
+    case 'transition-complex-ligand':
+    case 'orbital-boxes-hund':
+      return (
+        <Glyph tint="#059669">
+          <path d="M12 4 L19 8 V16 L12 20 L5 16 V8 Z" {...S} fill="#d1fae5" />
+          {dot(12, 12, 2, '#0284c7')}
+        </Glyph>
+      )
+    case 'lac-operon-crispr':
+    case 'action-potential-synapse':
+    case 'membrane-pump-cellcycle':
+      return (
+        <Glyph tint="#7c3aed">
+          <path d="M3 15 H7 L9 5 L12 19 L15 13 H21" {...S} />
+        </Glyph>
+      )
+    case 'climatograph-logic-algo':
+      return (
+        <Glyph tint="#0f172a">
+          <path d="M3 9 H7 M3 15 H7 M7 6 H12 A6 6 0 0 1 12 18 H7 Z M18 12 H21" {...S} fill="#f1f5f9" />
+        </Glyph>
+      )
+    case 'vertical-arithmetic-primary':
+      return (
+        <Glyph tint="#0369a1">
+          <rect x="4" y="4" width="16" height="16" rx="2" {...S} fill="#e0f2fe" />
+          <path d="M8 9 H16 M8 13 H16 M7 16 H17" {...S} />
+        </Glyph>
+      )
+    case 'liter-capacity-pour':
+      return (
+        <Glyph tint="#0284c7">
+          <path d="M6 5 H18 L16.5 20 H7.5 Z" {...S} fill="#e0f2fe" />
+          <path d="M7 13 H17 M8 16.5 H12 M8 9.5 H11" {...S} />
+        </Glyph>
+      )
+    case 'roll-slide-solids-primary':
+    case 'cylinder-cone-sphere-ratio':
+      return (
+        <Glyph tint="#2563eb">
+          <path d="M3 19 H21 L18 12 Z" {...S} fill="#f1f5f9" />
+          <circle cx="10.5" cy="11.5" r="3.5" {...S} fill="#dbeafe" />
+          {dot(12, 10, 1.1, '#dc2626')}
+        </Glyph>
+      )
+    case 'candle-oxygen-jar-primary':
+      return (
+        <Glyph tint="#ea580c">
+          <path d="M6 20 V9 A6 6 0 0 1 18 9 V20 Z" {...S} fill="#f8fafc" />
+          <path d="M10.5 18 V14 H13.5 V18" {...S} fill="#fef3c7" />
+          <path d="M12 10 Q13.5 12 12 13.5 Q10.5 12 12 10 Z" {...S} fill="#f97316" />
+          <path d="M6 17.5 H18" {...S} stroke="#0284c7" />
+        </Glyph>
+      )
+    case 'lungs-diaphragm-primary':
+    case 'cardiac-cycle-c3-c4-cam':
+      return (
+        <Glyph tint="#e11d48">
+          <path d="M12 4 V9 M12 9 C9 9 6 11.5 6 15.5 C6 18.5 8 19.5 10 18.5 C11 18 11.5 16.5 11.5 14 M12 9 C15 9 18 11.5 18 15.5 C18 18.5 16 19.5 14 18.5 C13 18 12.5 16.5 12.5 14" {...S} fill="#ffe4e6" />
+        </Glyph>
+      )
+    case 'phototropism-germination':
+      return (
+        <Glyph tint="#16a34a">
+          <path d="M12 20 Q12 13 16 8" {...S} />
+          <path d="M16 8 C19 8 20 10.5 17 11.5 M16 8 C14.5 6 12 6.5 12.5 9" {...S} fill="#bbf7d0" />
+          {dot(5, 6, 2.2, '#facc15')}
+        </Glyph>
+      )
+    case 'irrational-sqrt-spiral':
+    case 'pascal-newton-binomial':
+      return (
+        <Glyph tint="#4f46e5">
+          <polygon points="12,4 20,19 4,19" {...S} fill="#eef2ff" />
+          <path d="M9 13 H15 M6.5 16 H17.5" {...S} />
+        </Glyph>
+      )
+    case 'submarine-archimedes-lab':
+      return (
+        <Glyph tint="#0284c7">
+          <path d="M3 8 H21" {...S} stroke="#7dd3fc" />
+          <ellipse cx="12" cy="14.5" rx="7.5" ry="3.2" {...S} fill="#cbd5e1" />
+          <path d="M10 11.5 V9.5 H14 V11.5" {...S} />
+        </Glyph>
+      )
+    case 'pitch-loudness-oscilloscope':
+      return (
+        <Glyph tint="#0d9488">
+          <rect x="3" y="5" width="18" height="14" rx="2" {...S} fill="#f0fdfa" />
+          <path d="M5 12 Q7.5 6 10 12 T15 12 T19 12" {...S} />
+        </Glyph>
+      )
+    case 'ocean-tides-moon-sun':
+      return (
+        <Glyph tint="#1d4ed8">
+          <ellipse cx="11" cy="12" rx="7" ry="4.5" {...S} fill="#dbeafe" />
+          <circle cx="11" cy="12" r="3.4" {...S} fill="#3b82f6" />
+          {dot(20, 12, 1.8, '#94a3b8')}
+        </Glyph>
+      )
+    case 'breaker-short-circuit-safety':
+    case 'power-grid-three-phase':
+    case 'pn-junction-semiconductor':
+      return (
+        <Glyph tint="#d97706">
+          <path d="M13 3 L6 13 H12 L11 21 L18 11 H12 Z" {...S} fill="#fef3c7" />
+        </Glyph>
+      )
+    case 'ph-indicators-natural':
+    case 'redox-titration-kmno4':
+      return (
+        <Glyph tint="#9333ea">
+          <path d="M7 5 V17 A2.5 2.5 0 0 0 12 17 V5 M12 5 V17 A2.5 2.5 0 0 0 17 17 V5" {...S} fill="#f3e8ff" />
+          <path d="M5 5 H19" {...S} />
+        </Glyph>
+      )
+    case 'horizontal-throw-freefall':
+      return (
+        <Glyph tint="#0284c7">
+          <path d="M5 6 V19 M5 6 Q13 6 19 19" {...S} />
+          {dot(5, 11, 1.4, '#dc2626')}
+          {dot(13.5, 11, 1.4, '#2563eb')}
+        </Glyph>
+      )
+    case 'first-law-thermo-cylinder':
+      return (
+        <Glyph tint="#ea580c">
+          <rect x="6" y="6" width="12" height="14" rx="1.5" {...S} fill="#ffedd5" />
+          <path d="M6 11 H18 M12 3 V11" {...S} />
+        </Glyph>
+      )
+    case 'fuel-cell-hall-heroult':
+    case 'polymer-vulcanization':
+      return (
+        <Glyph tint="#059669">
+          <rect x="4" y="6" width="16" height="12" rx="2" {...S} fill="#d1fae5" />
+          <path d="M9 6 V18 M15 6 V18" {...S} />
+        </Glyph>
+      )
+    case 'oxy-line-normal-director':
+    case 'limit-continuity-epsilon':
+    case 'grouped-stats-quartiles':
+      return (
+        <Glyph tint="#2563eb">
+          <path d="M4 19 V5 M4 19 H20" {...S} />
+          <path d="M6 16 L18 7" {...S} />
+          <path d="M12 11.5 L9.5 8" {...S} stroke="#dc2626" />
+        </Glyph>
+      )
+    case 'stack-queue-bfs-dfs':
+      return (
+        <Glyph tint="#0f172a">
+          <rect x="5" y="5" width="14" height="4" rx="1" {...S} fill="#dbeafe" />
+          <rect x="5" y="10" width="14" height="4" rx="1" {...S} fill="#fef3c7" />
+          <rect x="5" y="15" width="14" height="4" rx="1" {...S} fill="#dcfce7" />
+        </Glyph>
+      )
+    case 'nitrogen-cycle-glucose-homeo':
+    case 'sex-linked-morgan-drift':
+      return (
+        <Glyph tint="#7c3aed">
+          <circle cx="12" cy="12" r="7" {...S} fill="#f5f3ff" />
+          <path d="M8 9 H16 M8 15 H16" {...S} />
+        </Glyph>
+      )
     default: {
       let hash = 0
       for (let i = 0; i < id.length; i += 1) hash = (hash * 33 + id.charCodeAt(i)) >>> 0

@@ -13,7 +13,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/hooks/use-toast'
 import { Toaster } from '@/components/ui/toaster'
-import { Sparkles, Copy, FileDown, RefreshCw, FileSpreadsheet, FolderOpen, BookOpen, FileText, Presentation, Trash2, Upload, Camera, ImageIcon, FileQuestion, ListChecks, ChevronDown, Users, NotebookPen, Link2, CircleHelp, Plus, Gamepad2 } from 'lucide-react'
+import { Sparkles, Copy, FileDown, RefreshCw, FileSpreadsheet, FolderOpen, BookOpen, FileText, Presentation, Trash2, Upload, Camera, ImageIcon, FileQuestion, ListChecks, ChevronDown, Users, NotebookPen, Link2, CircleHelp, Plus, Gamepad2, Search, CheckCircle2 } from 'lucide-react'
 import Link from 'next/link'
 import QRCode from 'qrcode'
 import { phoneOpenableUrl } from '@/app/tao-giao-trinh/lib/phone-remote-client'
@@ -22,7 +22,7 @@ import { type SlideVersionChoice } from './components/slide-version-dialog'
 import { CurriculumExerciseListDialog } from './components/curriculum-exercise-list-dialog'
 import type { AISlideData } from './lib/curriculum-to-slides'
 import type { SlideInfographic } from './lib/slide-infographic'
-import { SUBJECTS, canonicalGradeLevelId, isStoredGradeLevelId, TEXTBOOK_SETS } from './lib/curriculum-subjects'
+import { SUBJECTS, canonicalGradeLevelId, gradeLevelLabel, isStoredGradeLevelId, TEXTBOOK_SETS } from './lib/curriculum-subjects'
 import { GradeLevelOptions } from './lib/grade-level-options'
 import ClassSubjectField from '../lop/class-subject-field'
 import { CURRICULUM_LESSON_MINUTES, parseCurriculumLessonNumber, formatCurriculumLessonNoDisplay } from './lib/curriculum-input-normalize'
@@ -392,7 +392,7 @@ export default function TaoGiaoTrinhClientPage({
   const [lessonNumber, setLessonNumber] = useState<string>('')
   const [lessonTypeId, setLessonTypeId] = useState('hinh-thanh-kien-thuc')
   const [topic, setTopic] = useState('')
-  const [numLessons, setNumLessons] = useState<number | null>(null)
+  const [numLessons, setNumLessons] = useState<number | null>(1)
   const lessonDurationMinutes = CURRICULUM_LESSON_MINUTES
   const [goals, setGoals] = useState('')
   const [curriculumMarkdown, setCurriculumMarkdown] = useState('')
@@ -463,6 +463,12 @@ export default function TaoGiaoTrinhClientPage({
   const [browseLoading, setBrowseLoading] = useState(false)
   const [browseSubjectFilter, setBrowseSubjectFilter] = useState<string>('')
   const [browseGradeFilter, setBrowseGradeFilter] = useState<string>('')
+  const [browseKeyword, setBrowseKeyword] = useState<string>('')
+  const [isEmbeddedOverlay, setIsEmbeddedOverlay] = useState(false)
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    setIsEmbeddedOverlay(new URLSearchParams(window.location.search).get('embed') === '1')
+  }, [])
   const [aiSlides, setAiSlides] = useState<AISlideData[] | null>(null)
   const [curriculumSlides, setCurriculumSlides] = useState<AISlideData[] | null>(null)
   const [slideAnalysisLoading, setSlideAnalysisLoading] = useState(false)
@@ -538,7 +544,7 @@ export default function TaoGiaoTrinhClientPage({
   const isbnImageInputRef = useRef<HTMLInputElement>(null)
   const isbnCameraInputRef = useRef<HTMLInputElement>(null)
   const [isbnScanLoading, setIsbnScanLoading] = useState(false)
-  const [createMode, setCreateMode] = useState<'textbook' | 'topic' | null>(null)
+  const [createMode, setCreateMode] = useState<'textbook' | 'topic' | null>('textbook')
   const [createFieldErrors, setCreateFieldErrors] = useState<CurriculumCreateFieldKey[]>([])
   const [featureSection, setFeatureSection] = useState<'create' | 'library' | 'exam' | 'homework'>('create')
   const [wsStepRows, setWsStepRows] = useState<WsStepRow[]>([
@@ -2733,14 +2739,14 @@ export default function TaoGiaoTrinhClientPage({
     setLastOverwriteAt(null)
     setSimilarTopicCurricula([])
     setBookIsbn('')
-    setCreateMode(null)
+    setCreateMode('textbook')
     setSubjectId('')
     setGradeLevelId('')
     setTextbookSetId('')
     setTextbookVolume('')
     setTopic('')
     setLessonNumber('')
-    setNumLessons(null)
+    setNumLessons(1)
     setGoals('')
     setCreateFieldErrors([])
     setCurriculumExists(null)
@@ -4261,7 +4267,7 @@ export default function TaoGiaoTrinhClientPage({
               onClick={() => setFeatureSection('create')}
             >
               <Sparkles className="h-4 w-4" />
-              {tr('Tạo giáo trình', 'Create curriculum', '创建课程', 'カリキュラム作成', '교육과정 생성')}
+              {tr('Tạo giáo trình mới', 'Create curriculum', '创建课程', 'カリキュラム作成', '교육과정 생성')}
             </Button>
             <Button
               variant={featureSection === 'library' ? 'default' : 'outline'}
@@ -4271,37 +4277,46 @@ export default function TaoGiaoTrinhClientPage({
             >
               <FolderOpen className="h-4 w-4" />
               {tr('Giáo trình của tôi', 'My curricula', '我的课程', 'マイカリキュラム', '내 교육과정')}
+              {curriculaList.length > 0 ? (
+                <span className="ml-0.5 rounded-full bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold leading-none text-violet-700 dark:bg-violet-900/60 dark:text-violet-200">
+                  {curriculaList.length}
+                </span>
+              ) : null}
             </Button>
-            <Button variant="outline" size="sm" className="gap-1.5" asChild>
-              <Link href="/lop">
-                <Users className="h-4 w-4" />
-                {tr('Lớp học', 'Classes', '班级管理', 'クラス', '학급')}
-              </Link>
-            </Button>
-            <Button
-              variant={featureSection === 'exam' ? 'default' : 'outline'}
-              size="sm"
-              className="gap-1.5"
-              onClick={() => setFeatureSection('exam')}
-            >
-              <FileQuestion className="h-4 w-4" />
-              {tr('Tạo bài thi', 'Create exam', '创建测验', 'テスト作成', '시험 생성')}
-            </Button>
-            <Button
-              variant={featureSection === 'homework' ? 'default' : 'outline'}
-              size="sm"
-              className="gap-1.5"
-              onClick={() => setFeatureSection('homework')}
-            >
-              <NotebookPen className="h-4 w-4" />
-              {tr('Tạo bài tập về nhà', 'Create homework', '创建家庭作业', '宿題を作成', '숙제 만들기')}
-            </Button>
-            <Button variant="outline" size="sm" className="gap-1.5 border-rose-300/80 bg-rose-50/70 text-rose-900 hover:bg-rose-100/80 dark:border-rose-700/60 dark:bg-rose-950/35 dark:text-rose-100 dark:hover:bg-rose-950/60" asChild>
-              <Link href="/tro-choi">
-                <Gamepad2 className="h-4 w-4 text-rose-600 dark:text-rose-400" />
-                {tr('Trò chơi trên lớp', 'Classroom games', '课堂游戏', '授業ゲーム', '수업 게임')}
-              </Link>
-            </Button>
+            {!isEmbeddedOverlay ? (
+              <>
+                <Button variant="outline" size="sm" className="gap-1.5" asChild>
+                  <Link href="/lop">
+                    <Users className="h-4 w-4" />
+                    {tr('Lớp học', 'Classes', '班级管理', 'クラス', '학급')}
+                  </Link>
+                </Button>
+                <Button
+                  variant={featureSection === 'exam' ? 'default' : 'outline'}
+                  size="sm"
+                  className="gap-1.5"
+                  onClick={() => setFeatureSection('exam')}
+                >
+                  <FileQuestion className="h-4 w-4" />
+                  {tr('Tạo bài thi', 'Create exam', '创建测验', 'テスト作成', '시험 생성')}
+                </Button>
+                <Button
+                  variant={featureSection === 'homework' ? 'default' : 'outline'}
+                  size="sm"
+                  className="gap-1.5"
+                  onClick={() => setFeatureSection('homework')}
+                >
+                  <NotebookPen className="h-4 w-4" />
+                  {tr('Tạo bài tập về nhà', 'Create homework', '创建家庭作业', '宿題を作成', '숙제 만들기')}
+                </Button>
+                <Button variant="outline" size="sm" className="gap-1.5 border-rose-300/80 bg-rose-50/70 text-rose-900 hover:bg-rose-100/80 dark:border-rose-700/60 dark:bg-rose-950/35 dark:text-rose-100 dark:hover:bg-rose-950/60" asChild>
+                  <Link href="/tro-choi">
+                    <Gamepad2 className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+                    {tr('Trò chơi trên lớp', 'Classroom games', '课堂游戏', '授業ゲーム', '수업 게임')}
+                  </Link>
+                </Button>
+              </>
+            ) : null}
           </div>
         </div>
 
@@ -4329,7 +4344,23 @@ export default function TaoGiaoTrinhClientPage({
                 </div>
               ) : (
                 <div>
-                  <div className="flex flex-wrap gap-3 mb-3">
+                  <div className="flex flex-wrap items-center gap-2.5 mb-3">
+                    <div className="relative min-w-[200px] flex-1">
+                      <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-muted-foreground" />
+                      <Input
+                        type="search"
+                        value={browseKeyword}
+                        onChange={(e) => setBrowseKeyword(e.target.value)}
+                        placeholder={tr(
+                          'Tìm nhanh tên giáo trình, chủ đề, số bài…',
+                          'Search curriculum name, topic, lesson #…',
+                          '搜索课程名称、主题、课号…',
+                          '教材名・主題・課番号で検索…',
+                          '교육과정명, 주제, 차시 검색…'
+                        )}
+                        className="h-8 pl-8 text-xs"
+                      />
+                    </div>
                     <div className="flex items-center gap-2">
                       <label className="text-xs font-medium text-muted-foreground whitespace-nowrap">
                         {tr('Lọc môn', 'Filter subject', '筛选科目', '科目でフィルター', '과목 필터')}:
@@ -4361,93 +4392,132 @@ export default function TaoGiaoTrinhClientPage({
                       </select>
                     </div>
                   </div>
-                  <p className="text-xs font-medium text-muted-foreground mb-2 flex items-center gap-1">
-                    <BookOpen className="h-3.5 w-3.5" />
-                    {tr('Giáo trình', 'Curricula', '课程', 'カリキュラム', '교육과정')} ({curriculaList.length})
-                    {(browseSubjectFilter || browseGradeFilter) && (
-                      <span className="text-muted-foreground/80">
-                        — {tr('đang lọc', 'filtered', '已筛选', 'フィルター中', '필터됨')}
-                      </span>
-                    )}
-                  </p>
-                  <div className="max-h-48 overflow-y-auto space-y-1 rounded border p-2 bg-slate-50/50 dark:bg-slate-900/30">
-                    {curriculaList.length === 0 ? (
-                      <p className="text-xs text-muted-foreground py-2">
-                        {browseSubjectFilter || browseGradeFilter
-                          ? tr('Không có giáo trình phù hợp bộ lọc. Thử bỏ lọc hoặc tạo mới.', 'No curricula match filter. Try removing filter or create new.', '没有符合筛选的课程。尝试移除筛选或新建。', 'フィルターに一致するカリキュラムがありません。', '필터에 맞는 교육과정 없음. 필터 해제 또는 새로 만들기.')
-                          : tr('Chưa có giáo trình nào. Tạo mới bên dưới.', 'No curricula yet. Create new below.', '暂无课程。在下方新建。', 'カリキュラムがありません。下で新規作成。', '교육과정이 없습니다. 아래에서 새로 만들기.')}
-                      </p>
-                    ) : (
-                      curriculaList.map((c) => {
-                        const rowLessonNo = parseCurriculumLessonNumber(c.lesson_number ?? '')
-                        const rowLessonLabel = rowLessonNo != null ? formatCurriculumLessonNoDisplay(rowLessonNo) : null
-                        return (
-                        <div
-                          key={c.id}
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => void handleLoadCurriculum(c.id)}
-                          onKeyDown={(e) => e.key === 'Enter' && void handleLoadCurriculum(c.id)}
-                          className="flex items-center gap-2 group cursor-pointer rounded hover:bg-violet-100 dark:hover:bg-violet-900/30 transition-colors"
-                        >
-                          <div className="flex-1 min-w-0 text-left text-sm px-2 py-1.5">
-                            <span className="font-medium truncate block">{c.topic}</span>
-                            <span className="text-xs text-muted-foreground block">
-                              {c.subject_id} · {c.grade_level_id}
-                              {rowLessonNo != null && rowLessonNo > 0 && rowLessonLabel && (
-                                <span>
-                                  {' '}
-                                  ·{' '}
-                                  {tr(
-                                    `Bài ${rowLessonLabel}`,
-                                    `Lesson ${rowLessonLabel}`,
-                                    `第${rowLessonLabel}课`,
-                                    `第${rowLessonLabel}回`,
-                                    `${rowLessonLabel}차시`
-                                  )}
-                                </span>
-                              )}
-                              {c.created_at && (
-                                <span className="ml-1.5">· {formatCreatedAt(c.created_at)}</span>
-                              )}
+                  {(() => {
+                    const kw = browseKeyword.trim().toLowerCase()
+                    const visibleCurricula = kw
+                      ? curriculaList.filter((c) => {
+                          const subjObj = SUBJECTS.find((s) => s.id === c.subject_id)
+                          const subjText = subjObj ? (uiLocale === 'en' ? subjObj.labelEn : subjObj.labelVi) : c.subject_id
+                          const gradeText = gradeLevelLabel(c.grade_level_id, uiLocale)
+                          const lessonText = c.lesson_number != null ? `bài ${c.lesson_number} ${c.lesson_number}` : ''
+                          return `${c.topic} ${subjText} ${gradeText} ${lessonText}`.toLowerCase().includes(kw)
+                        })
+                      : curriculaList
+                    return (
+                      <>
+                        <p className="text-xs font-medium text-muted-foreground mb-2 flex items-center gap-1">
+                          <BookOpen className="h-3.5 w-3.5" />
+                          {tr('Giáo trình', 'Curricula', '课程', 'カリキュラム', '교육과정')} ({visibleCurricula.length})
+                          {(browseSubjectFilter || browseGradeFilter || kw) && (
+                            <span className="text-muted-foreground/80">
+                              — {tr('đang lọc', 'filtered', '已筛选', 'フィルター中', '필터됨')}
                             </span>
-                          </div>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="h-7 shrink-0 gap-1 border-violet-300 px-2 text-[11px] font-semibold text-violet-700 hover:bg-violet-600 hover:text-white dark:border-violet-700 dark:text-violet-300"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              void launchFirstLessonRef.current(c.id)
-                            }}
-                            title={tr('Mở thẳng Slide Tiết 1', 'Open Lesson 1 slides', '直接打开第 1 课时幻灯片', '第1時のスライドを開く', '1차시 슬라이드 열기')}
-                          >
-                            {tr('Slide', 'Slides', '幻灯片', 'スライド', '슬라이드')}
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 shrink-0 opacity-60 hover:opacity-100 hover:bg-destructive/10 hover:text-destructive"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              void handleDeleteCurriculum(e, c.id)
-                            }}
-                            disabled={deleteLoadingId === c.id}
-                            title={tr('Xóa giáo trình', 'Delete curriculum', '删除课程', 'カリキュラムを削除', '교육과정 삭제')}
-                          >
-                            {deleteLoadingId === c.id ? (
-                              <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Trash2 className="h-3.5 w-3.5" />
-                            )}
-                          </Button>
+                          )}
+                        </p>
+                        <div className="max-h-[62vh] overflow-y-auto space-y-1.5 rounded-lg border p-2 bg-slate-50/50 dark:bg-slate-900/30">
+                          {visibleCurricula.length === 0 ? (
+                            <p className="text-xs text-muted-foreground py-6 text-center">
+                              {browseSubjectFilter || browseGradeFilter || kw
+                                ? tr('Không có giáo trình phù hợp bộ lọc. Thử bỏ lọc hoặc tạo mới.', 'No curricula match filter. Try removing filter or create new.', '没有符合筛选的课程。尝试移除筛选或新建。', 'フィルターに一致するカリキュラムがありません。', '필터에 맞는 교육과정 없음. 필터 해제 또는 새로 만들기.')
+                                : tr('Chưa có giáo trình nào. Bấm "Tạo giáo trình mới" để bắt đầu!', 'No curricula yet. Click "Create curriculum" to start!', '暂无课程。点击“创建课程”开始！', 'カリキュラムがありません。新規作成から始めましょう！', '교육과정이 없습니다. 새로 만들기를 눌러 시작하세요!')}
+                            </p>
+                          ) : (
+                            visibleCurricula.map((c) => {
+                              const rowLessonNo = parseCurriculumLessonNumber(c.lesson_number ?? '')
+                              const rowLessonLabel = rowLessonNo != null ? formatCurriculumLessonNoDisplay(rowLessonNo) : null
+                              const subjObj = SUBJECTS.find((s) => s.id === c.subject_id)
+                              const subjLabel = subjObj ? (uiLocale === 'en' ? subjObj.labelEn : subjObj.labelVi) : c.subject_id
+                              const gradeText = gradeLevelLabel(c.grade_level_id, uiLocale)
+                              return (
+                              <div
+                                key={c.id}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => void handleLoadCurriculum(c.id)}
+                                onKeyDown={(e) => e.key === 'Enter' && void handleLoadCurriculum(c.id)}
+                                className="flex flex-wrap sm:flex-nowrap items-center gap-2 group cursor-pointer rounded-lg border border-transparent bg-background/70 px-2 py-2 hover:border-violet-200 hover:bg-violet-50/70 dark:hover:border-violet-800 dark:hover:bg-violet-900/30 transition-colors"
+                              >
+                                <div className="flex-1 min-w-0 text-left text-sm px-1">
+                                  <span className="font-semibold truncate block text-foreground">{c.topic}</span>
+                                  <span className="text-xs text-muted-foreground block mt-0.5">
+                                    {subjLabel} · {gradeText}
+                                    {rowLessonNo != null && rowLessonNo > 0 && rowLessonLabel && (
+                                      <span>
+                                        {' '}
+                                        ·{' '}
+                                        {tr(
+                                          `Bài ${rowLessonLabel}`,
+                                          `Lesson ${rowLessonLabel}`,
+                                          `第${rowLessonLabel}课`,
+                                          `第${rowLessonLabel}回`,
+                                          `${rowLessonLabel}차시`
+                                        )}
+                                      </span>
+                                    )}
+                                    {c.num_lessons ? (
+                                      <span>
+                                        {' '}
+                                        · {c.num_lessons} {tr('tiết', 'lessons', '课时', '時限', '차시')}
+                                      </span>
+                                    ) : null}
+                                    {c.created_at && (
+                                      <span className="ml-1.5">· {formatCreatedAt(c.created_at)}</span>
+                                    )}
+                                  </span>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    className="h-8 shrink-0 gap-1 bg-violet-600 px-3 text-xs font-semibold text-white hover:bg-violet-700"
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      void launchFirstLessonRef.current(c.id)
+                                    }}
+                                    title={tr('Mở thẳng Slide Tiết 1', 'Open Lesson 1 slides', '直接打开第 1 课时幻灯片', '第1時のスライドを開く', '1차시 슬라이드 열기')}
+                                  >
+                                    <Presentation className="h-3.5 w-3.5" />
+                                    {tr('Mở Slide', 'Open Slides', '打开幻灯片', 'スライドを開く', '슬라이드 열기')}
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-8 shrink-0 px-2.5 text-xs font-medium"
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      void handleLoadCurriculum(c.id)
+                                    }}
+                                  >
+                                    {tr('Bản chữ & Phiếu', 'Text & Sheet', '文字与练习', '本文・シート', '본문·학습지')}
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-8 w-8 shrink-0 opacity-60 hover:opacity-100 hover:bg-destructive/10 hover:text-destructive"
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      void handleDeleteCurriculum(e, c.id)
+                                    }}
+                                    disabled={deleteLoadingId === c.id}
+                                    title={tr('Xóa giáo trình', 'Delete curriculum', '删除课程', 'カリキュラムを削除', '교육과정 삭제')}
+                                  >
+                                    {deleteLoadingId === c.id ? (
+                                      <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    )}
+                                  </Button>
+                                </div>
+                              </div>
+                              )
+                            })
+                          )}
                         </div>
-                        )
-                      })
-                    )}
-                  </div>
+                      </>
+                    )
+                  })()}
                 </div>
               )}
             </CardContent>
@@ -4536,42 +4606,91 @@ export default function TaoGiaoTrinhClientPage({
                     )}
                   />
                 </label>
-                <div className="flex flex-wrap gap-4">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="createMode"
-                      checked={createMode === 'textbook'}
-                      onChange={() => {
-                        setCreateMode('textbook')
-                        setSimilarTopicCurricula([])
-                      }}
-                      className="rounded-full border-input"
-                    />
-                    <span className="text-sm">{tr('Theo SGK (bài số)', 'By textbook (lesson #)', '按教材（课号）', '教科書（課番号）', '교과서(차시)')}</span>
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="createMode"
-                      checked={createMode === 'topic'}
-                      onChange={() => {
-                        setCreateMode('topic')
-                        setSimilarTopicCurricula([])
-                        setLessonImages([])
-                      }}
-                      className="rounded-full border-input"
-                    />
-                    <span className="text-sm">{tr('Theo chủ đề', 'By topic', '按主题', '主題で', '주제로')}</span>
-                  </label>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    aria-pressed={createMode === 'textbook'}
+                    onClick={() => {
+                      setCreateMode('textbook')
+                      setSimilarTopicCurricula([])
+                    }}
+                    className={cn(
+                      'flex flex-col gap-1.5 rounded-xl border-2 p-3 text-left transition',
+                      createMode === 'textbook'
+                        ? 'border-emerald-500 bg-emerald-50/70 shadow-sm dark:border-emerald-600 dark:bg-emerald-950/35'
+                        : 'border-border bg-background hover:border-emerald-300'
+                    )}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="text-sm font-bold text-foreground">
+                        {tr(
+                          'Theo Sách Giáo Khoa (Khuyên dùng)',
+                          'By textbook (Recommended)',
+                          '按教材（推荐）',
+                          '教科書（おすすめ）',
+                          '교과서(추천)'
+                        )}
+                      </span>
+                      <span className="inline-flex items-center rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                        {tr(
+                          'Miễn phí 2 bài mới/ngày · Có sẵn 0đ',
+                          '2 free/day · Cached 0',
+                          '每日2篇免费 · 已有0分',
+                          '毎日2本無料 · 既存0',
+                          '매일 2편 무료 · 기존 0'
+                        )}
+                      </span>
+                    </div>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      {tr(
+                        'Chọn Môn, Lớp, Bộ sách & Bài số. Có sẵn trong kho → mở ngay không cần ảnh; bài mới → chụp/dán trang sách để AI soạn miễn phí.',
+                        'Select subject, grade, textbook & lesson #. Cached lessons open immediately without images; new lessons use book page photos.',
+                        '选择科目、年级、教材与课号。已有课程免图直开；新课上传书页即可免费生成。',
+                        '科目・学年・教科書・課番号を選択。保存済みは画像不要ですぐ開きます。',
+                        '과목, 학년, 교과서, 차시 선택. 저장된 수업은 이미지 없이 바로 열립니다.'
+                      )}
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={createMode === 'topic'}
+                    onClick={() => {
+                      setCreateMode('topic')
+                      setSimilarTopicCurricula([])
+                      setLessonImages([])
+                    }}
+                    className={cn(
+                      'flex flex-col gap-1.5 rounded-xl border-2 p-3 text-left transition',
+                      createMode === 'topic'
+                        ? 'border-amber-500 bg-amber-50/70 shadow-sm dark:border-amber-600 dark:bg-amber-950/35'
+                        : 'border-border bg-background hover:border-amber-300'
+                    )}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="text-sm font-bold text-foreground">
+                        {tr('Theo Chủ đề tự do', 'By custom topic', '按自由主题', '自由テーマで', '자유 주제로')}
+                      </span>
+                      <span className="inline-flex items-center rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-900 dark:text-amber-200">
+                        {tr(
+                          `Khớp kho 0đ · Mới ${formatCurriculumCredits(CURRICULUM_UI_CREDITS.createOrFromImage)} credit`,
+                          `Match 0 · New ${formatCurriculumCredits(CURRICULUM_UI_CREDITS.createOrFromImage)} credit`,
+                          `匹配0 · 新建${formatCurriculumCredits(CURRICULUM_UI_CREDITS.createOrFromImage)}积分`,
+                          `一致0 · 新規${formatCurriculumCredits(CURRICULUM_UI_CREDITS.createOrFromImage)}`,
+                          `일치 0 · 신규 ${formatCurriculumCredits(CURRICULUM_UI_CREDITS.createOrFromImage)}`
+                        )}
+                      </span>
+                    </div>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      {tr(
+                        'Gõ bất kỳ chủ đề chuyên đề / ôn tập nào — không cần số bài hay ảnh trang sách.',
+                        'Enter any topic or review theme — no lesson # or textbook photo required.',
+                        '输入任意专题或复习主题 — 无需课号或教材图片。',
+                        '任意の単元・復習テーマを入力 — 課番号や写真は不要です。',
+                        '원하는 주제나 복습 테마 입력 — 차시·교과서 사진 불필요.'
+                      )}
+                    </p>
+                  </button>
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  {createMode === 'textbook'
-                    ? tr('Chọn bộ sách, nhập bài số. Gửi ảnh trang sách (bắt buộc) – AI lấy sơ đồ, hình minh họa từ ảnh.', 'Select textbook set, enter lesson #. Upload page image (required) – AI extracts diagrams, figures from images.', '选择教材、输入课号。上传教材页面（必填）– AI 从图片提取图表、示意图。', '教科書・課番号を入力。ページ画像をアップロード（必須）– AIが画像から図表を抽出。', '교과서·차시 입력. 페이지 이미지 업로드 (필수) – AI가 이미지에서 도표·그림 추출.')
-                    : createMode === 'topic'
-                      ? tr('Chỉ cần nhập chủ đề. Không cần bài số hay ảnh. Có thể gửi ảnh để AI bám sát hơn.', 'Just enter topic. No lesson # or image required. Optional: upload image for better accuracy.', '只需输入主题。无需课号或图片。可选：上传图片提高准确性。', '主題のみ入力。課番号・画像不要。任意：画像で精度向上。', '주제만 입력. 차시·이미지 불필요. 선택: 이미지로 정확도 향상.')
-                      : tr('Chọn cách tạo. Các mục bên dưới để trống — hãy tự chọn từng mục.', 'Choose how to create. Fields below are empty — select each one.', '请选择创建方式。下方各项为空，请逐项选择。', '作成方法を選択。下の項目は空です。それぞれ選んでください。', '생성 방식을 선택하세요. 아래 항목은 비어 있으니 각각 선택하세요.')}
-                </p>
               </div>
               {createMode === 'topic' && (
                 <div className="space-y-2">
@@ -4772,27 +4891,44 @@ export default function TaoGiaoTrinhClientPage({
               )}
               <div className="space-y-2">
                 <label className="text-xs font-medium text-muted-foreground">{tr('Số tiết (1–10)', 'Lessons (1–10)', '课时 (1–10)', '時限 (1–10)', '차시 (1–10)')} <span className="text-red-500">*</span></label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={10}
-                  placeholder={tr('Chọn', 'Choose', '选择', '選択', '선택')}
-                  value={numLessons ?? ''}
-                  onChange={(e) => {
-                    const raw = e.target.value.trim()
-                    if (!raw) {
-                      setNumLessons(null)
-                      return
-                    }
-                    const parsed = parseInt(raw, 10)
-                    if (!Number.isFinite(parsed)) {
-                      setNumLessons(null)
-                      return
-                    }
-                    setNumLessons(Math.min(10, Math.max(1, parsed)))
-                  }}
-                  className={cn('w-24 bg-white/80', createFieldErrorClass('numLessons'))}
-                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    type="number"
+                    min={1}
+                    max={10}
+                    placeholder={tr('Chọn', 'Choose', '选择', '選択', '선택')}
+                    value={numLessons ?? ''}
+                    onChange={(e) => {
+                      const raw = e.target.value.trim()
+                      if (!raw) {
+                        setNumLessons(null)
+                        return
+                      }
+                      const parsed = parseInt(raw, 10)
+                      if (!Number.isFinite(parsed)) {
+                        setNumLessons(null)
+                        return
+                      }
+                      setNumLessons(Math.min(10, Math.max(1, parsed)))
+                    }}
+                    className={cn('w-24 bg-white/80', createFieldErrorClass('numLessons'))}
+                  />
+                  {[1, 2, 3, 4].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setNumLessons(preset)}
+                      className={cn(
+                        'h-9 rounded-lg border px-3 text-xs font-semibold transition',
+                        numLessons === preset
+                          ? 'border-violet-600 bg-violet-600 text-white shadow-sm'
+                          : 'border-input bg-background text-foreground hover:border-violet-300 hover:bg-violet-50 dark:hover:bg-violet-950/30'
+                      )}
+                    >
+                      {preset} {tr('tiết', 'lesson', '课时', '時限', '차시')}
+                    </button>
+                  ))}
+                </div>
                 <p className="text-xs text-muted-foreground">
                   {tr('Mỗi tiết 45 phút.', 'Each lesson is 45 minutes.', '每课时 45 分钟。', '1時限は45分です。', '한 차시는 45분입니다.')}
                 </p>
@@ -4809,15 +4945,22 @@ export default function TaoGiaoTrinhClientPage({
                 </div>
               )}
               {curriculumExists === true && existingCurriculumTopic && createMode === 'textbook' && (
-                <div className="space-y-2 rounded-lg border border-emerald-300 dark:border-emerald-700 p-4 bg-emerald-50/50 dark:bg-emerald-950/20">
-                  <p className="text-sm font-medium text-emerald-800 dark:text-emerald-200">
-                    {tr('Bài học có sẵn:', 'Lesson available:', '已有课程：', 'レッスンあり：', '수업 있음:')}
+                <div className="space-y-2 rounded-xl border-2 border-emerald-400 dark:border-emerald-700 p-4 bg-emerald-50/80 dark:bg-emerald-950/30">
+                  <p className="flex items-center gap-1.5 text-sm font-bold text-emerald-800 dark:text-emerald-200">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    {tr('Bài học đã có sẵn trong kho!', 'Lesson available in library!', '课程已存在！', '保存済みのレッスンあり！', '저장된 수업이 있습니다!')}
                   </p>
-                  <p className="text-base font-semibold text-emerald-900 dark:text-emerald-100">
+                  <p className="text-base font-semibold text-emerald-950 dark:text-emerald-100">
                     {existingCurriculumTopic}
                   </p>
-                  <p className="text-xs text-muted-foreground">
-                    {tr('Nếu tên bài khớp, mở bản có sẵn. Nếu không khớp, gửi ảnh rồi bấm "Tạo lại giáo trình (ghi đè)".', 'If lesson title matches, open existing. If not, upload image and click "Recreate curriculum (overwrite)".', '若课名匹配，请打开已有课程；若不匹配，请上传图片后点击“重建课程（覆盖）”。', '題名が一致すれば既存を開き、不一致なら画像をアップロードして「再作成（上書き）」を押してください。', '제목이 맞으면 기존을 열고, 맞지 않으면 이미지 업로드 후 "다시 만들기(덮어쓰기)"를 누르세요.')}
+                  <p className="text-xs leading-relaxed text-emerald-900/90 dark:text-emerald-200/90">
+                    {tr(
+                      'Bài học này đã có sẵn trong kho! Bấm «Mở giáo trình có sẵn» bên dưới để mở ngay Slide (0 credit, không cần gửi ảnh sách). Chỉ gửi ảnh khi bạn muốn tạo lại bản mới ghi đè.',
+                      'This lesson is already ready! Click “Open existing curriculum” below to launch slides immediately (0 credits, no book photo needed). Only upload photos if you want to regenerate and overwrite it.',
+                      '本课已就绪！点击下方“打开已有课程”即可直开幻灯片（0积分，无需书页图片）。仅在需要覆盖重建时再上传图片。',
+                      'この授業は準備済みです！下の「既存カリキュラムを開く」で0クレジット・画像不要で開けます。',
+                      '이 수업은 이미 준비되어 있습니다! 아래 «기존 교육과정 열기»로 0크레딧·사진 없이 바로 여세요.'
+                    )}
                   </p>
                 </div>
               )}
@@ -4856,7 +4999,10 @@ export default function TaoGiaoTrinhClientPage({
               <div
                 ref={curriculumLessonImageRef}
                 className={cn(
-                  'space-y-2 rounded-lg border border-dashed border-violet-300 dark:border-violet-700 p-4 bg-violet-50/50 dark:bg-violet-950/20',
+                  'space-y-2 rounded-lg border border-dashed p-4',
+                  curriculumExists === true
+                    ? 'border-border bg-muted/20'
+                    : 'border-violet-300 dark:border-violet-700 bg-violet-50/50 dark:bg-violet-950/20',
                   curriculumHelpTourOpen && currentCurriculumTourStep?.key === 'upload' && 'ring-2 ring-violet-400',
                   createFieldErrorClass('images')
                 )}
@@ -4864,7 +5010,13 @@ export default function TaoGiaoTrinhClientPage({
                 <label className="text-xs font-medium text-muted-foreground flex items-center gap-1">
                   <ImageIcon className="h-4 w-4" />
                   {tr('Gửi ảnh bài học', 'Upload lesson image', '上传课程图片', '授業画像をアップロード', '수업 이미지 업로드')}
-                  <span className="text-red-500 font-medium">*</span>
+                  {curriculumExists === true ? (
+                    <span className="text-muted-foreground font-normal">
+                      ({tr('tùy chọn', 'optional', '可选', '任意', '선택')})
+                    </span>
+                  ) : (
+                    <span className="text-red-500 font-medium">*</span>
+                  )}
                   <HelpHint
                     title={tr('Gửi ảnh bài học', 'Upload lesson image', '上传课程图片', '授業画像をアップロード', '수업 이미지 업로드')}
                     description={tr(
@@ -4877,7 +5029,15 @@ export default function TaoGiaoTrinhClientPage({
                   />
                 </label>
                 <p className="text-xs text-muted-foreground">
-                  {tr('Chụp/gửi ảnh trang sách (tối đa 20 ảnh) – bắt buộc. AI lấy sơ đồ, hình minh họa từ ảnh.', 'Upload photo(s) of the textbook page(s) (max 20) – required. AI extracts diagrams, figures from images.', '上传教材页面照片（最多20张）– 必填。AI 从图片提取图表、示意图。', '教科書のページ写真をアップロード（最大20枚）– 必須。AIが画像から図表を抽出。', '교과서 페이지 사진 업로드 (최대 20개) – 필수. AI가 이미지에서 도표·그림 추출.')}
+                  {curriculumExists === true
+                    ? tr(
+                        'Gửi ảnh trang sách (chỉ cần khi bạn muốn Tạo lại giáo trình ghi đè bản có sẵn)',
+                        'Upload textbook page photos (only needed if you want to regenerate and overwrite the existing lesson)',
+                        '上传教材页面照片（仅在需要覆盖重建已有课程时才需要）',
+                        '教科書のページ写真（既存を上書きして再作成する場合のみ必要）',
+                        '교과서 페이지 사진(기존 수업을 덮어쓰고 다시 만들 때만 필요)'
+                      )
+                    : tr('Chụp/gửi ảnh trang sách (tối đa 20 ảnh) – bắt buộc. AI lấy sơ đồ, hình minh họa từ ảnh.', 'Upload photo(s) of the textbook page(s) (max 20) – required. AI extracts diagrams, figures from images.', '上传教材页面照片（最多20张）– 必填。AI 从图片提取图表、示意图。', '教科書のページ写真をアップロード（最大20枚）– 必須。AIが画像から図表を抽出。', '교과서 페이지 사진 업로드 (최대 20개) – 필수. AI가 이미지에서 도표·그림 추출.')}
                 </p>
                 <input
                   ref={lessonImageInputRef}

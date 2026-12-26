@@ -22,6 +22,8 @@ import {
   Music2,
   Sparkles,
   Globe,
+  BookOpen,
+  GraduationCap,
 } from 'lucide-react'
 import { DepositCreditButton } from '@/components/deposit-credit-button'
 import { DepositCreditMenuItem } from '@/components/deposit-credit-menu-item'
@@ -218,6 +220,18 @@ export function HeaderUserMenu({ user, credits, isAdmin, t }: HeaderUserMenuProp
                 <Link href="/dashboard" className="flex items-center gap-2">
                   <LayoutDashboard className="h-4 w-4" aria-hidden />
                   {t.menu.dashboard}
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link href="/giao-trinh" className="flex items-center gap-2">
+                  <BookOpen className="h-4 w-4 text-violet-600" aria-hidden />
+                  {t.tool.my_curricula}
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link href="/lop" className="flex items-center gap-2">
+                  <GraduationCap className="h-4 w-4 text-emerald-600" aria-hidden />
+                  {t.tool.classes}
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>

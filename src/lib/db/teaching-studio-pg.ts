@@ -28,6 +28,8 @@ export type StudioCurriculumOption = {
   numLessons: number
   lessonNumber: number | null
   updatedAt: string | null
+  /** true = giáo trình của chính giáo viên tạo/đã mở; false = gợi ý từ kho dùng chung. */
+  isOwn?: boolean
 }
 
 export type StudioBootstrapPayload = {
@@ -174,7 +176,7 @@ export async function loadTeacherStudioBootstrapPg(userId: string): Promise<Stud
     }
   })
 
-  const ownCurricula = curriculumRows.map(mapCurriculumRow)
+  const ownCurricula = curriculumRows.map((row) => ({ ...mapCurriculumRow(row), isOwn: true }))
 
   // Nạp thêm giáo trình từ kho cache DB dùng chung đúng môn & khối của các lớp giáo viên đang dạy
   const sharedSubjectIds = new Set<string>()
@@ -217,7 +219,7 @@ export async function loadTeacherStudioBootstrapPg(userId: string): Promise<Stud
       console.error('[teaching-studio] load shared curricula', err)
       return []
     })
-    sharedCurricula = sharedRows.map(mapCurriculumRow)
+    sharedCurricula = sharedRows.map((row) => ({ ...mapCurriculumRow(row), isOwn: false }))
   }
 
   const seenCurrIds = new Set<string>()

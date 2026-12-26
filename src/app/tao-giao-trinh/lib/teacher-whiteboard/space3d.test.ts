@@ -14,14 +14,18 @@ import {
   buildPlaneFromPlanarCurve3D,
   buildPlaneFromThreePoints3D,
   buildPlaneFromTwoEdges3D,
+  buildQuickExtension3D,
   buildSolid3DMesh,
   chainFromDim3D,
   clipPolyhedronByPlane,
+  closestPointRayToInfiniteLine3D,
+  collectExtendedLineSnaps3D,
   collectSnapCandidates3D,
   collectSolid3DVolumes,
   collectSpace3DCircles,
   collectSpace3DEdges,
   composeDim3D,
+  computeExtendedLineIntersections3D,
   computeFrameDragOrigin3D,
   computeSpace3DMinimapTransform,
   createExperiment3DObject,
@@ -60,9 +64,12 @@ import {
   projectPoint3D,
   recognizeStraightStroke3D,
   removeSpace3DFrame,
+  resolveExtensionSegment3D,
+  resolvePointOnExtendedLine3D,
   sanitizeSpace3DState,
   scaleSpace3DFrame,
   screenToMeasurePlaneUV,
+  screenToRay3D,
   screenToWorkplane3D,
   serializeWhiteboardSnapshot,
   snapAngleOnMeasurePlane3D,
@@ -1074,4 +1081,101 @@ test('bấm chọn hệ trục trên bản đồ con nhận đúng ô hệ trụ
   const projCenter = projectPoint3D(v3(40, 0, 2), camStd, 1000, 640)
   assert.ok(Math.abs(projCenter.x - 500) < 1)
   assert.ok(Math.abs(projCenter.y - 640 * 0.54) < 1)
+})
+
+test('kéo dài đường thẳng 3D: chiếu tia lên đường thẳng vô hạn giữ đúng phương 3D ở cả hai đầu', () => {
+  const a = v3(1, -1, 0)
+  const b = v3(-1, 1, 2.5)
+  for (const projection of ['perspective', 'ortho'] as const) {
+    const cam = { ...DEFAULT_SPACE3D_CAMERA, projection }
+    const targetB = v3(a.x + 1.8 * (b.x - a.x), a.y + 1.8 * (b.y - a.y), a.z + 1.8 * (b.z - a.z))
+    const pB = projectPoint3D(targetB, cam, 900, 620)
+    assert.equal(pB.visible, true)
+    const rayB = screenToRay3D(pB.x, pB.y, cam, 900, 620)
+    const hitB = closestPointRayToInfiniteLine3D(rayB, a, b)
+    assert.ok(hitB)
+    assert.ok(v3Dist(hitB.point, targetB) < 1e-3, `Expected exact projection past B in ${projection}`)
+    const extB = resolveExtensionSegment3D(a, b, hitB.point, hitB.t)
+    assert.ok(extB && extB.side === 'b')
+    assert.ok(v3Dist(extB.start, b) < 1e-6)
+    assert.ok(v3Dist(extB.end, targetB) < 1e-3)
+
+    const targetA = v3(a.x - 0.7 * (b.x - a.x), a.y - 0.7 * (b.y - a.y), a.z - 0.7 * (b.z - a.z))
+    const pA = projectPoint3D(targetA, cam, 900, 620)
+    assert.equal(pA.visible, true)
+    const rayA = screenToRay3D(pA.x, pA.y, cam, 900, 620)
+    const hitA = closestPointRayToInfiniteLine3D(rayA, a, b)
+    assert.ok(hitA)
+    const extA = resolveExtensionSegment3D(a, b, hitA.point, hitA.t)
+    assert.ok(extA && extA.side === 'a')
+    assert.ok(v3Dist(extA.start, a) < 1e-6)
+    assert.ok(v3Dist(extA.end, targetA) < 1e-3)
+  }
+
+  // Điểm nằm trong đoạn [a, b] không tạo đoạn kéo dài
+  const mid = v3((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)
+  assert.equal(resolveExtensionSegment3D(a, b, mid, 0.5), null)
+})
+
+test('kéo dài đường thẳng 3D: tự bắt giao điểm với cạnh đồng phẳng, mặt phẳng và bỏ qua đường chéo nhau', () => {
+  // Đoạn MN trên mặt z = 0 đi từ (0, 0, 0) tới (1, 1, 0) -> kéo dài cắt cạnh y = 3 tại (3, 3, 0)
+  const base = { id: 'seg-mn', a: v3(0, 0, 0), b: v3(1, 1, 0), label: 'MN', sourceKind: 'segment3d' as const }
+  const snaps = computeExtendedLineIntersections3D(
+    base,
+    [
+      base,
+      { id: 'edge-bc', a: v3(0, 3, 0), b: v3(5, 3, 0), label: 'BC', sourceKind: 'solid3d' },
+      // Đường chéo nhau ở độ cao z = 2 (không đồng phẳng) -> phải bỏ qua
+      { id: 'edge-skew', a: v3(0, 2, 2), b: v3(5, 2, 2), label: 'HK', sourceKind: 'solid3d' },
+    ],
+    [{ point: v3(0, 4, 0), normal: v3(0, 1, 0), label: '(P)' }],
+  )
+  const hitBC = snaps.find((s) => s.label === 'Giao BC')
+  assert.ok(hitBC, 'Must find intersection with coplanar edge BC')
+  assert.ok(v3Dist(hitBC.pos, v3(3, 3, 0)) < 1e-4)
+  assert.equal(snaps.some((s) => s.label.includes('HK')), false, 'Skew edge must not produce false intersection')
+  const hitP = snaps.find((s) => s.label === 'Giao (P)')
+  assert.ok(hitP, 'Must find intersection with plane (P)')
+  assert.ok(v3Dist(hitP.pos, v3(4, 4, 0)) < 1e-4)
+
+  // Kiểm tra gom giao điểm trực tiếp trên cảnh 3D và hút nam châm khi rê chuột gần giao điểm
+  const st = sanitizeSpace3DState({
+    ...emptySpace3DState(),
+    objects: [
+      {
+        kind: 'segment3d',
+        id: 'seg-mn',
+        a: v3(0, 0, 0),
+        b: v3(1, 1, 0),
+        color: '#ea580c',
+        size: 2.2,
+        lineStyle: 'dashed',
+      },
+      {
+        kind: 'segment3d',
+        id: 'edge-bc',
+        a: v3(0, 3, 0),
+        b: v3(5, 3, 0),
+        color: '#1d4ed8',
+        size: 2,
+        lineStyle: 'solid',
+        labelA: 'B',
+        labelB: 'C',
+      },
+    ],
+  })
+  const sceneSnaps = collectExtendedLineSnaps3D(st, 0, base)
+  assert.ok(sceneSnaps.some((s) => v3Dist(s.pos, v3(3, 3, 0)) < 1e-4))
+  const projI = projectPoint3D(v3(3, 3, 0), st.camera, 900, 620)
+  const resolved = resolvePointOnExtendedLine3D(st, projI.x + 3, projI.y - 2, 900, 620, 0, base, 18)
+  assert.ok(resolved?.snap && resolved.ext)
+  assert.ok(v3Dist(resolved.ext.end, v3(3, 3, 0)) < 1e-4)
+
+  // Kéo dài nhanh 1 đầu / 2 đầu luôn thẳng hàng đúng độ dài
+  const both = buildQuickExtension3D(v3(0, 0, 0), v3(0, 0, 2), 'both', 1.5)
+  assert.equal(both.length, 2)
+  assert.ok(v3Dist(both[0].start, v3(0, 0, 2)) < 1e-6)
+  assert.ok(v3Dist(both[0].end, v3(0, 0, 3.5)) < 1e-6)
+  assert.ok(v3Dist(both[1].start, v3(0, 0, 0)) < 1e-6)
+  assert.ok(v3Dist(both[1].end, v3(0, 0, -1.5)) < 1e-6)
 })

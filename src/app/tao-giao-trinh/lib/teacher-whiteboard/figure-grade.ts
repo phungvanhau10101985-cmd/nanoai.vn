@@ -358,16 +358,43 @@ export function stampFigureGrades<T extends Graded>(items: T[]): T[] {
     if (variants.length) {
       const set = new Set<FigureBand>()
       for (const variant of variants) {
-        const grades = VARIANT_GRADES[item.id]?.[variant.id] ?? ITEM_GRADES[item.id] ?? []
+        const grades = VARIANT_GRADES[item.id]?.[variant.id] ?? variant.grades ?? ITEM_GRADES[item.id] ?? item.grades ?? []
         variant.grades = grades
         for (const grade of grades) set.add(grade)
       }
       item.grades = [...set]
     } else {
-      item.grades = ITEM_GRADES[item.id] ?? []
+      item.grades = ITEM_GRADES[item.id] ?? item.grades ?? []
     }
   }
   return items
+}
+
+export function normalizeWhiteboardSearch(raw: string): string {
+  return String(raw || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/[^a-z0-9\s\-+.,()/]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+export function figureStageBadgeLabel(grades: readonly FigureBand[] | undefined): [string, string, string, string, string] | null {
+  if (!grades?.length) return null
+  const hasC1 = grades.some((g) => g === 'mn' || g === 'p12' || g === 'p3' || g === 'p45')
+  const hasC2 = grades.some((g) => g === 'g6' || g === 'g7' || g === 'g8' || g === 'g9')
+  const hasC3 = grades.some((g) => g === 'g10' || g === 'g11' || g === 'g12')
+  if (hasC1 && hasC3) return ['C1–3', 'K–12', '全学段', '小中高', '초중고']
+  if (hasC1 && hasC2) return ['C1–2', 'P–MS', '小初', '小中', '초중']
+  if (hasC2 && hasC3) return ['C2–3', 'MS–HS', '初高', '中高', '중고']
+  if (hasC1) return ['C1', 'Pri', '小学', '小', '초']
+  if (hasC2) return ['C2', 'Mid', '初中', '中', '중']
+  if (hasC3) return ['C3', 'High', '高中', '高', '고']
+  if (grades.includes('voc')) return ['Nghề', 'Voc', '职教', '職', '직업']
+  if (grades.includes('uni')) return ['ĐH', 'Uni', '大学', '大', '대학']
+  return null
 }
 
 export function missingGradeAssignments(items: readonly Graded[]) {

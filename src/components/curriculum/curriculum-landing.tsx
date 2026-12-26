@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { CURRICULUM_UI_CREDITS, formatCurriculumCredits } from '@/app/tao-giao-trinh/lib/curriculum-credit-costs'
 import { CREDIT_UNIT_PRICE_VND } from '@/lib/credit-unit-price'
 import { HomeworkHelpLandingStickyCta } from '@/components/student-study/homework-help-landing-sticky-cta'
+import { CurriculumInlineAuthCard } from '@/components/curriculum/curriculum-inline-auth-card'
 import type { Dictionary } from '@/lib/i18n/dictionaries'
 import { CURRICULUM_DAILY_FREE_BODIES } from '@/lib/curriculum-ai-charge-policy'
 
@@ -28,8 +29,30 @@ function Cta(props: { href: string; label: string; id?: string; className?: stri
   )
 }
 
-export function CurriculumLanding(props: { copy: Copy; loginHref: string }) {
-  const { copy, loginHref } = props
+export function CurriculumLanding(props: {
+  copy: Copy
+  loginHref: string
+  createLoginHref?: string
+  defaultNextPath?: string
+  createNextPath?: string
+  hasExplicitDeepLink?: boolean
+  locale?: string
+  emailAuthEnabled?: boolean
+  googleAuthEnabled?: boolean
+}) {
+  const {
+    copy,
+    loginHref,
+    createLoginHref,
+    defaultNextPath = '/giao-trinh',
+    createNextPath = '/giao-trinh?tab=create',
+    hasExplicitDeepLink = false,
+    locale = 'vi',
+    emailAuthEnabled = false,
+    googleAuthEnabled = false,
+  } = props
+  const primaryHref = createLoginHref ?? loginHref
+  const showInlineAuth = Boolean(props.emailAuthEnabled)
   const values = {
     freeBodies: String(CURRICULUM_DAILY_FREE_BODIES),
     chargedFrom: String(CURRICULUM_DAILY_FREE_BODIES + 1),
@@ -70,7 +93,7 @@ export function CurriculumLanding(props: { copy: Copy; loginHref: string }) {
 
   return (
     <div className="mx-auto max-w-5xl pb-4">
-      <section className="grid items-center gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:gap-12">
+      <section className="grid items-center gap-8 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] lg:gap-10">
         <div>
           <p className="text-sm font-semibold text-primary">{copy.eyebrow}</p>
           <h1 className="mt-2 text-3xl font-bold tracking-tight text-foreground sm:text-4xl lg:text-5xl lg:leading-tight">
@@ -78,22 +101,65 @@ export function CurriculumLanding(props: { copy: Copy; loginHref: string }) {
           </h1>
           <p className="mt-4 max-w-xl text-base leading-7 text-muted-foreground">{copy.promise}</p>
           <p className="mt-3 max-w-xl text-sm font-medium leading-6 text-foreground">{copy.teacherLine}</p>
-          <Cta id="curriculum-landing-hero-cta" href={props.loginHref} label={copy.cta} className="mt-6 w-full sm:w-auto" />
-          <p className="mt-3 text-sm leading-6 text-muted-foreground">{text(copy.ctaNote)}</p>
-        </div>
-        <ol className="rounded-3xl border border-border bg-card p-5 shadow-lg sm:p-6">
-          {flow.map((label, index) => (
-            <li key={label} className="flex gap-3">
-              <div className="flex flex-col items-center">
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">
+          <ol className="mt-4 flex flex-wrap gap-2" aria-label={copy.eyebrow}>
+            {flow.map((label, index) => (
+              <li
+                key={label}
+                className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground shadow-sm"
+              >
+                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
                   {index + 1}
                 </span>
-                {index < flow.length - 1 ? <span className="w-px flex-1 bg-border" aria-hidden /> : null}
-              </div>
-              <p className="pb-5 pt-1 font-medium text-foreground">{label}</p>
-            </li>
-          ))}
-        </ol>
+                <span>{label}</span>
+              </li>
+            ))}
+          </ol>
+          <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
+            <Cta
+              id="curriculum-landing-hero-cta"
+              href={showInlineAuth ? '#curriculum-quick-auth' : primaryHref}
+              label={
+                showInlineAuth
+                  ? 'Soạn giáo trình mới miễn phí'
+                  : copy.cta
+              }
+              className="w-full sm:w-auto"
+            />
+            <Link
+              href={loginHref}
+              className="inline-flex h-12 w-full items-center justify-center rounded-full border border-border bg-background px-6 text-sm font-semibold text-foreground transition hover:bg-muted sm:w-auto"
+            >
+              Đã có giáo trình? Mở kho bài
+            </Link>
+          </div>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">{text(copy.ctaNote)}</p>
+        </div>
+        {showInlineAuth ? (
+          <CurriculumInlineAuthCard
+            defaultNextPath={defaultNextPath}
+            createNextPath={createNextPath}
+            hasExplicitDeepLink={hasExplicitDeepLink}
+            loginHref={loginHref}
+            emailAuthEnabled={emailAuthEnabled}
+            googleAuthEnabled={googleAuthEnabled}
+            freeBodies={CURRICULUM_DAILY_FREE_BODIES}
+            locale={locale}
+          />
+        ) : (
+          <ol className="rounded-3xl border border-border bg-card p-5 shadow-lg sm:p-6">
+            {flow.map((label, index) => (
+              <li key={label} className="flex gap-3">
+                <div className="flex flex-col items-center">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">
+                    {index + 1}
+                  </span>
+                  {index < flow.length - 1 ? <span className="w-px flex-1 bg-border" aria-hidden /> : null}
+                </div>
+                <p className="pb-5 pt-1 font-medium text-foreground">{label}</p>
+              </li>
+            ))}
+          </ol>
+        )}
       </section>
 
       <section className="mt-14">

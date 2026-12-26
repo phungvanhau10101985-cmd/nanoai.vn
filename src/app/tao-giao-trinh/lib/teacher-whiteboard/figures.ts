@@ -7,6 +7,7 @@ import { type FigureBand, type FigureScope, figureShown, stampFigureGrades } fro
 import { drawExtra, extraHandles, extraRuns, moveExtra, releaseExtra } from './figure-registry'
 import { lessonFigures } from './figures-lesson-data'
 import './figures-lesson-draw'
+import { K12_ALL_FIGURES } from './figures-k12-index'
 import { METAL_SERIES, dihybridGrid } from './figure-models'
 
 export type FigureSubject = 'math' | 'physics' | 'chemistry' | 'biology'
@@ -358,7 +359,11 @@ const CORE_FIGURES: FigureItem[] = [
   { id: 'reflex', subject: 'biology', w: 540, h: 300, fields: [], label: L('Cung phản xạ', 'Reflex arc', '反射弧', '反射弓', '반사궁') },
 ]
 
-export const FIGURE_ITEMS: FigureItem[] = stampFigureGrades([...CORE_FIGURES, ...(lessonFigures as FigureItem[])])
+export const FIGURE_ITEMS: FigureItem[] = stampFigureGrades([
+  ...CORE_FIGURES,
+  ...(lessonFigures as FigureItem[]),
+  ...(K12_ALL_FIGURES as FigureItem[]),
+])
 
 const itemMap = new Map(FIGURE_ITEMS.map((item) => [item.id, item]))
 

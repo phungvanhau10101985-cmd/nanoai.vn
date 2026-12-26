@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { sanitizeLoginNext } from '@/lib/auth/sanitize-login-next'
+import { isTeacherEducationLoginTarget } from '@/lib/curriculum/curriculum-entry-ux'
 import { EmailAuthPanel } from './email-auth-panel'
 import { signInWithGoogle } from '../actions'
 
@@ -26,6 +27,7 @@ export default function LoginClient({
   googleAuthEnabled,
 }: LoginClientProps) {
   const safeNextPath = sanitizeLoginNext(nextPath)
+  const isTeacherTarget = isTeacherEducationLoginTarget(safeNextPath)
   const [uiLocale, setUiLocale] = useState<'vi' | 'en' | 'zh' | 'ja' | 'ko'>('vi')
   const tr = (vi: string, en: string, zh: string, ja: string, ko: string) => {
     if (uiLocale === 'en') return en
@@ -113,23 +115,48 @@ export default function LoginClient({
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-50 via-white to-indigo-50 px-4 py-10">
       <Card className="w-full max-w-md border-muted/60 shadow-lg">
         <CardHeader className="text-center space-y-2">
-          <CardTitle className="text-2xl font-bold">{tr('Đăng nhập', 'Sign in', '登录', 'ログイン', '로그인')}</CardTitle>
-          <CardDescription>
-            {googleAuthEnabled
-              ? tr(
-                  'Đăng nhập bằng Google hoặc email (mã OTP / link trong email).',
-                  'Sign in with Google or email (OTP code or inbox link).',
-                  '使用 Google 或邮箱登录（验证码或邮件链接）。',
-                  'Google またはメール（OTP/リンク）でログイン。',
-                  'Google 또는 이메일(OTP/링크)로 로그인.'
-                )
-              : tr(
-                  'Đăng nhập bằng email (mã OTP hoặc link trong email).',
-                  'Sign in with email (OTP code or link in your inbox).',
-                  '使用邮箱登录（验证码或邮件中的链接）。',
-                  'メール（OTPまたは受信トレイのリンク）でログイン。',
-                  '이메일(OTP 또는 받은편지함 링크)로 로그인.'
+          {isTeacherTarget ? (
+            <div className="flex justify-center">
+              <span className="inline-flex items-center rounded-full border border-violet-200 bg-violet-50 px-3 py-1 text-[11px] font-bold text-violet-700 dark:border-violet-800 dark:bg-violet-950/60 dark:text-violet-300">
+                {tr(
+                  'Phòng Giáo Trình & Giảng Dạy AI',
+                  'AI Curriculum & Teaching Studio',
+                  'AI 课程与教学工作室',
+                  'AI 教材・授業スタジオ',
+                  'AI 교육과정·수업 스튜디오'
                 )}
+              </span>
+            </div>
+          ) : null}
+          <CardTitle className="text-2xl font-bold">
+            {isTeacherTarget
+              ? tr('Vào Phòng Giáo Trình AI', 'Enter AI Teaching Studio', '进入 AI 教学工作室', 'AI 授業スタジオに入る', 'AI 수업 스튜디오 입장')
+              : tr('Đăng nhập', 'Sign in', '登录', 'ログイン', '로그인')}
+          </CardTitle>
+          <CardDescription>
+            {isTeacherTarget
+              ? tr(
+                  'Chưa có tài khoản? Hệ thống tự tạo ngay khi đăng nhập · Không cần tạo mật khẩu · Miễn phí 2 bài giáo trình SGK mới mỗi ngày.',
+                  'No account yet? We create it automatically when you sign in · No password required · 2 free new textbook lessons daily.',
+                  '还没有账号？登录即自动创建 · 无需密码 · 每日免费 2 篇教材课。',
+                  'アカウント不要で自動作成 · パスワード不要 · 毎日2本の新規教材が無料。',
+                  '계정이 없어도 로그인 시 자동 생성 · 비밀번호 불필요 · 매일 교과서 신규 2편 무료.'
+                )
+              : googleAuthEnabled
+                ? tr(
+                    'Đăng nhập bằng Google hoặc email (mã OTP / link trong email).',
+                    'Sign in with Google or email (OTP code or inbox link).',
+                    '使用 Google 或邮箱登录（验证码或邮件链接）。',
+                    'Google またはメール（OTP/リンク）でログイン。',
+                    'Google 또는 이메일(OTP/링크)로 로그인.'
+                  )
+                : tr(
+                    'Đăng nhập bằng email (mã OTP hoặc link trong email).',
+                    'Sign in with email (OTP code or link in your inbox).',
+                    '使用邮箱登录（验证码或邮件中的链接）。',
+                    'メール（OTPまたは受信トレイのリンク）でログイン。',
+                    '이메일(OTP 또는 받은편지함 링크)로 로그인.'
+                  )}
           </CardDescription>
         </CardHeader>
         <CardContent>

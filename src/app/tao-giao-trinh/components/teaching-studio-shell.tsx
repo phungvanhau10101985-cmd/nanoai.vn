@@ -79,6 +79,7 @@ const GiaoVienCurriculumPage = dynamic(
 )
 
 const LAST_OPENED_CURRICULUM_KEY = 'tao-giao-trinh-last-curriculum-id'
+const LEGACY_LAST_OPENED_CURRICULUM_KEY = 'tao_giao_trinh_last_opened_curriculum_id'
 const STUDIO_LAST_CLASS_KEY = 'nanoai-studio-selected-class-key:v1'
 
 type OverlayState = {
@@ -290,7 +291,10 @@ export function TeachingStudioShell({
     }
     if (!initialQuery.openCurriculum && !initialQuery.classId && curricula.length > 0) {
       try {
-        const lastCurr = window.localStorage.getItem(LAST_OPENED_CURRICULUM_KEY)?.trim() || ''
+        const lastCurr =
+          window.localStorage.getItem(LAST_OPENED_CURRICULUM_KEY)?.trim() ||
+          window.localStorage.getItem(LEGACY_LAST_OPENED_CURRICULUM_KEY)?.trim() ||
+          ''
         if (lastCurr && curricula.some((c) => c.id === lastCurr) && lastCurr !== activeCurriculumId) {
           setActiveCurriculumId(lastCurr)
           setActiveLessonNo(1)
@@ -378,6 +382,7 @@ export function TeachingStudioShell({
     window.history.replaceState(null, '', `/giao-trinh?${nextParams.toString()}`)
     try {
       window.localStorage.setItem(LAST_OPENED_CURRICULUM_KEY, activeCurriculumId)
+      window.localStorage.setItem(LEGACY_LAST_OPENED_CURRICULUM_KEY, activeCurriculumId)
     } catch {
       /* ignore */
     }
@@ -799,6 +804,11 @@ export function TeachingStudioShell({
     []
   )
 
+  const ownCurriculaCount = useMemo(
+    () => curricula.filter((c) => c.isOwn !== false).length,
+    [curricula]
+  )
+
   const topChrome = (
     <div className="relative z-[85] shrink-0">
       {/* Thanh Studio trên cùng: vừa khít 100% trên cả Mobile lẫn Desktop */}
@@ -906,13 +916,28 @@ export function TeachingStudioShell({
             <button
               type="button"
               onClick={handleManualDetachWindow}
-              className="hidden h-8 shrink-0 items-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-500/20 px-2.5 text-xs font-semibold text-sky-100 whitespace-nowrap transition hover:bg-sky-500/35 lg:inline-flex"
-              title="Bung Slide giáo trình ra thành 1 cửa sổ độc lập để kéo tự do trên màn hình máy tính"
+              className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-sky-300 transition hover:border-sky-400/60 hover:bg-slate-800 hover:text-sky-200 lg:inline-flex"
+              title="Tách cửa sổ giáo viên thành 1 cửa sổ độc lập để kéo tự do trên màn hình máy tính"
+              aria-label="Tách cửa sổ giáo viên"
             >
-              <ExternalLink className="h-3.5 w-3.5 text-sky-300" />
-              <span>Tách cửa sổ</span>
+              <ExternalLink className="h-3.5 w-3.5" />
             </button>
           ) : null}
+
+          <button
+            type="button"
+            onClick={() => handleStudioHubAction({ kind: 'library' })}
+            className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2 text-xs font-semibold text-slate-100 whitespace-nowrap transition hover:border-violet-400/60 hover:bg-slate-800 hover:text-white sm:px-2.5"
+            title="Mở nhanh kho giáo trình đã tạo để xem lại hoặc mở Slide"
+          >
+            <FolderOpen className="h-3.5 w-3.5 text-violet-300" />
+            <span className="hidden sm:inline">Kho bài</span>
+            {ownCurriculaCount > 0 ? (
+              <span className="rounded-full bg-violet-500/30 px-1.5 py-0.5 text-[10px] font-bold leading-none text-violet-100">
+                {ownCurriculaCount}
+              </span>
+            ) : null}
+          </button>
 
           {/* Nút + Tạo mới đa năng: Tạo giáo trình, Tạo lớp, Tạo bài thi, Tạo bài tập, Thêm học sinh */}
           <DropdownMenu modal={false}>
@@ -1131,7 +1156,7 @@ export function TeachingStudioShell({
             className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1 text-xs font-bold text-slate-950 shadow-sm transition hover:bg-amber-300"
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>Tạo giáo trình ngay</span>
+            <span>Soạn giáo trình đầu tiên (Miễn phí)</span>
           </button>
         </div>
       ) : null}

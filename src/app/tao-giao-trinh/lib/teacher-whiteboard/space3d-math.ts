@@ -2238,3 +2238,188 @@ export function dim3DLabel(
   }
   return ''
 }
+
+export type ExtendedLineSnap3D = {
+  pos: Vec3
+  t: number
+  label: string
+  kind: 'edge-intersection' | 'plane-intersection' | 'line-intersection' | 'workplane'
+  priority: number
+}
+
+export type ExtendedLinePlaneInput3D = {
+  point: Vec3
+  normal: Vec3
+  label: string
+  isWorkplane?: boolean
+}
+
+/**
+ * Chiếu tia nhìn camera lên đường thẳng VÔ HẠN đi qua 2 điểm A, B trong không gian 3D: L(t) = A + t(B - A).
+ * Khác với `closestPointRayToSegment3D`, t KHÔNG bị kẹp về [0, 1] nên luôn bám đúng phương 3D khi kéo dài.
+ */
+export function closestPointRayToInfiniteLine3D(
+  ray: Ray3D,
+  a: Vec3,
+  b: Vec3,
+  maxSpan = 36,
+): { point: Vec3; t: number; rayT: number; dist: number } | null {
+  const u = v3Norm(ray.dir)
+  const v = v3Sub(b, a)
+  const lenSq = v3Dot(v, v)
+  if (lenSq < 1e-10) return null
+  const len = Math.sqrt(lenSq)
+  const w0 = v3Sub(ray.origin, a)
+  const bDot = v3Dot(u, v)
+  const dDot = v3Dot(u, w0)
+  const eDot = v3Dot(v, w0)
+  const denom = lenSq - bDot * bDot
+  if (denom < 1e-5 * lenSq) return null
+  const maxT = Math.max(4, maxSpan / len)
+  const rawT = (eDot - bDot * dDot) / denom
+  const t = Math.max(-maxT, Math.min(1 + maxT, rawT))
+  const pLine = v3Add(a, v3Scale(v, t))
+  const rayT = v3Dot(v3Sub(pLine, ray.origin), u)
+  if (rayT < 0.05) return null
+  const pRay = v3Add(ray.origin, v3Scale(u, rayT))
+  return { point: pLine, t, rayT, dist: v3Dist(pRay, pLine) }
+}
+
+/**
+ * Tìm tất cả giao điểm hình học chuẩn nằm trên phần kéo dài của đường thẳng L(t) = A + t(B - A)
+ * (t < -0.02 hoặc t > 1.02) với các cạnh, đường thẳng đồng phẳng và mặt phẳng trong cảnh 3D.
+ */
+export function computeExtendedLineIntersections3D(
+  base: { id?: string; a: Vec3; b: Vec3 },
+  edges: readonly Space3DEdgeCandidate[],
+  planes: readonly ExtendedLinePlaneInput3D[],
+  opts?: { maxDistance?: number; coplanarTol?: number },
+): ExtendedLineSnap3D[] {
+  const d1 = v3Sub(base.b, base.a)
+  const len1 = v3Len(d1)
+  if (len1 < 1e-4) return []
+  const u1 = v3Scale(d1, 1 / len1)
+  const maxDist = opts?.maxDistance ?? 24
+  const coplanarTol = opts?.coplanarTol ?? 0.08
+  const raw: ExtendedLineSnap3D[] = []
+
+  const inExtensionRange = (t: number): boolean => {
+    if (t >= -0.02 && t <= 1.02) return false
+    const extDist = t > 1 ? (t - 1) * len1 : -t * len1
+    return extDist >= 0.08 && extDist <= maxDist
+  }
+
+  for (const edge of edges) {
+    if (base.id && edge.id === base.id) continue
+    const d2 = v3Sub(edge.b, edge.a)
+    const len2 = v3Len(d2)
+    if (len2 < 1e-4) continue
+    const u2 = v3Scale(d2, 1 / len2)
+    const cross = v3Cross(u1, u2)
+    const sinTheta = v3Len(cross)
+    if (sinTheta < 0.05) continue
+    const normal = v3Scale(cross, 1 / sinTheta)
+    const skewDist = Math.abs(v3Dot(v3Sub(edge.a, base.a), normal))
+    if (skewDist > coplanarTol) continue
+
+    const w0 = v3Sub(base.a, edge.a)
+    const bDot = v3Dot(u1, u2)
+    const dDot = v3Dot(u1, w0)
+    const eDot = v3Dot(u2, w0)
+    const denom = 1 - bDot * bDot
+    if (denom < 1e-6) continue
+    const s1 = (bDot * eDot - dDot) / denom
+    const s2 = (eDot - bDot * dDot) / denom
+    const t = s1 / len1
+    if (!inExtensionRange(t)) continue
+    const segParam = s2 / len2
+    const pos = v3Add(base.a, v3Scale(d1, t))
+    if (segParam >= -0.05 && segParam <= 1.05) {
+      raw.push({
+        pos,
+        t,
+        label: edge.label ? `Giao ${edge.label}` : 'Giao cạnh',
+        kind: 'edge-intersection',
+        priority: edge.sourceKind === 'axis' ? 1.5 : 0,
+      })
+    } else if (edge.sourceKind !== 'axis' && Math.abs(segParam - 0.5) <= 5.5) {
+      raw.push({
+        pos,
+        t,
+        label: edge.label ? `Giao đt ${edge.label}` : 'Giao đường thẳng',
+        kind: 'line-intersection',
+        priority: 2,
+      })
+    }
+  }
+
+  for (const plane of planes) {
+    const nLen = v3Len(plane.normal)
+    if (nLen < 1e-6) continue
+    const n = v3Scale(plane.normal, 1 / nLen)
+    const denom = v3Dot(d1, n)
+    if (Math.abs(denom) < 1e-4 * len1) continue
+    const t = v3Dot(v3Sub(plane.point, base.a), n) / denom
+    if (!inExtensionRange(t)) continue
+    const pos = v3Add(base.a, v3Scale(d1, t))
+    raw.push({
+      pos,
+      t,
+      label: `Giao ${plane.label}`,
+      kind: plane.isWorkplane ? 'workplane' : 'plane-intersection',
+      priority: plane.isWorkplane ? 3 : 1,
+    })
+  }
+
+  raw.sort((a, b) => (a.priority !== b.priority ? a.priority - b.priority : Math.abs(a.t) - Math.abs(b.t)))
+  const deduped: ExtendedLineSnap3D[] = []
+  for (const cand of raw) {
+    if (deduped.some((kept) => v3Dist(kept.pos, cand.pos) < 0.08)) continue
+    deduped.push(cand)
+  }
+  return deduped
+}
+
+/** Từ điểm đích P = A + t(B - A) trên đường thẳng kéo dài, tách đúng đoạn kéo dài nối tiếp đầu A hoặc đầu B. */
+export function resolveExtensionSegment3D(
+  a: Vec3,
+  b: Vec3,
+  target: Vec3,
+  t: number,
+): { start: Vec3; end: Vec3; side: 'a' | 'b'; length: number } | null {
+  if (t > 1.005) {
+    const length = v3Dist(b, target)
+    if (length < 0.08) return null
+    return { start: b, end: target, side: 'b', length }
+  }
+  if (t < -0.005) {
+    const length = v3Dist(a, target)
+    if (length < 0.08) return null
+    return { start: a, end: target, side: 'a', length }
+  }
+  return null
+}
+
+/** Tạo nhanh 1 hoặc 2 đoạn kéo dài thẳng hàng từ đoạn thẳng [a, b] theo phía đầu A, đầu B hoặc cả hai đầu. */
+export function buildQuickExtension3D(
+  a: Vec3,
+  b: Vec3,
+  side: 'a' | 'b' | 'both',
+  extendDist?: number,
+): Array<{ start: Vec3; end: Vec3; side: 'a' | 'b' }> {
+  const dir = v3Sub(b, a)
+  const len = v3Len(dir)
+  if (len < 1e-4) return []
+  const unit = v3Scale(dir, 1 / len)
+  const dist = extendDist != null && Number.isFinite(extendDist) && extendDist > 0.08
+    ? extendDist
+    : Math.max(1.5, Math.min(3.5, len * 0.65))
+  const out: Array<{ start: Vec3; end: Vec3; side: 'a' | 'b' }> = []
+  if (side === 'b' || side === 'both') {
+    out.push({ start: b, end: v3Add(b, v3Scale(unit, dist)), side: 'b' })
+  }
+  if (side === 'a' || side === 'both') {
+    out.push({ start: a, end: v3Add(a, v3Scale(unit, -dist)), side: 'a' })
+  }
+  return out
+}

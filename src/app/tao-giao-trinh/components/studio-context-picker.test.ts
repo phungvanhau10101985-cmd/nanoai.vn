@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   groupStudioClasses,
+  resolveInitialStudioPickerStep,
   resolveStepAfterPickingClass,
   resolveStepAfterPickingCurriculum,
   shouldShowToolbarScrollHint,
@@ -90,4 +91,10 @@ test('shouldShowToolbarScrollHint reminds up to 4 times and hides forever after 
   assert.equal(shouldShowToolbarScrollHint({ dismissed: false, views: 4 }), true)
   assert.equal(shouldShowToolbarScrollHint({ dismissed: false, views: 5 }), false)
   assert.equal(shouldShowToolbarScrollHint({ dismissed: true, views: 1 }), false)
+})
+
+test('resolveInitialStudioPickerStep opens curriculum list when teacher has curricula and no classes', () => {
+  assert.equal(resolveInitialStudioPickerStep({ classCount: 0, curriculumCount: 3 }), 'curriculum')
+  assert.equal(resolveInitialStudioPickerStep({ classCount: 2, curriculumCount: 3 }), 'class')
+  assert.equal(resolveInitialStudioPickerStep({ classCount: 0, curriculumCount: 0 }), 'class')
 })

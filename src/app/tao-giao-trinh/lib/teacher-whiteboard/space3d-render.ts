@@ -22,7 +22,9 @@ import {
 import {
   buildPlaneFromPlanarCurve3D,
   cameraBasis,
+  closestPointRayToInfiniteLine3D,
   closestPointRayToSegment3D,
+  computeExtendedLineIntersections3D,
   computeSpace3DMinimapTransform,
   dim3DLabel,
   dim3DSignedOffset,
@@ -36,6 +38,7 @@ import {
   pointInPolygon2D,
   pointToSegment2D,
   projectPoint3D,
+  resolveExtensionSegment3D,
   screenToRay3D,
   space3DMinimapBounds,
   splitSegmentBySolids3D,
@@ -52,6 +55,8 @@ import {
   world3DToPlane2D,
   worldToMinimap3D,
   type CameraBasis,
+  type ExtendedLinePlaneInput3D,
+  type ExtendedLineSnap3D,
   type SnapCandidate3D,
   type Solid3DVolume,
   type Space3DCircleCandidate,
@@ -444,6 +449,124 @@ export function findNearestEdgePoint3D(
     label: hit.label ? `Trên cạnh ${hit.label}` : 'Trên cạnh',
     edge: hit,
     distPx: hit.distPx,
+  }
+}
+
+/** Gom tất cả giao điểm hình học trên phần kéo dài của `baseEdge` với cạnh, mặt khối, mặt phẳng và mặt làm việc. */
+export function collectExtendedLineSnaps3D(
+  state: Space3DState,
+  liveTime: number,
+  baseEdge: Space3DEdgeCandidate,
+): ExtendedLineSnap3D[] {
+  const edges = collectSpace3DEdges(state, liveTime)
+  const planes: ExtendedLinePlaneInput3D[] = []
+
+  for (const obj of state.objects) {
+    if (obj.kind === 'polygon3d' && obj.points.length >= 3) {
+      const n = v3Cross(v3Sub(obj.points[1], obj.points[0]), v3Sub(obj.points[2], obj.points[0]))
+      if (v3Dist(n, v3(0, 0, 0)) > 1e-5) {
+        planes.push({
+          point: obj.points[0],
+          normal: v3Norm(n),
+          label: obj.label?.trim() || 'mặt phẳng',
+        })
+      }
+    } else if (obj.kind === 'planeEq3d') {
+      const n = v3(obj.a, obj.b, obj.c)
+      const nSq = v3Dot(n, n)
+      if (nSq > 1e-6) {
+        const pt = v3Scale(n, -obj.d / nSq)
+        planes.push({
+          point: pt,
+          normal: v3Norm(n),
+          label: obj.label?.trim() || 'mp (P)',
+        })
+      }
+    } else if (obj.kind === 'solid3d') {
+      const mesh = buildSolid3DMesh(obj.solid, obj.center, obj.a, obj.b, obj.h)
+      if (!mesh.curved) {
+        for (const face of mesh.faces) {
+          if (face.length < 3) continue
+          const p0 = mesh.vertices[face[0]]
+          const p1 = mesh.vertices[face[1]]
+          const p2 = mesh.vertices[face[2]]
+          if (!p0 || !p1 || !p2) continue
+          const n = v3Cross(v3Sub(p1, p0), v3Sub(p2, p0))
+          if (v3Dist(n, v3(0, 0, 0)) < 1e-5) continue
+          const faceLabels = face.map((idx) => mesh.vertexLabels[idx] || '').filter(Boolean)
+          const label = faceLabels.length >= 3 ? `(${faceLabels.slice(0, 4).join('')})` : 'mặt khối'
+          planes.push({ point: p0, normal: v3Norm(n), label })
+        }
+      }
+    }
+  }
+
+  const activeFrame = getActiveSpace3DFrame(state)
+  const wp = workplanePlane(state.workplane, state.workplaneOffset, state.camera, undefined, activeFrame.origin)
+  const wpLabel =
+    state.workplane === 'xy'
+      ? '(Oxy)'
+      : state.workplane === 'xz'
+        ? '(Oxz)'
+        : state.workplane === 'yz'
+          ? '(Oyz)'
+          : 'mp làm việc'
+  planes.push({ point: wp.point, normal: wp.normal, label: wpLabel, isWorkplane: true })
+
+  return computeExtendedLineIntersections3D(baseEdge, edges, planes)
+}
+
+/**
+ * Xác định điểm 3D chính xác trên đường thẳng kéo dài của `baseEdge` theo con trỏ màn hình,
+ * tự hút nam châm vào giao điểm với cạnh/đường/mặt phẳng gần con trỏ nhất.
+ */
+export function resolvePointOnExtendedLine3D(
+  state: Space3DState,
+  sx: number,
+  sy: number,
+  width: number,
+  height: number,
+  liveTime: number,
+  baseEdge: Space3DEdgeCandidate,
+  snapThreshPx = 18,
+): {
+  pos: Vec3
+  t: number
+  ext: { start: Vec3; end: Vec3; side: 'a' | 'b'; length: number } | null
+  snap: ExtendedLineSnap3D | null
+} | null {
+  const b = cameraBasis(state.camera)
+  const snaps = collectExtendedLineSnaps3D(state, liveTime, baseEdge)
+  let bestSnap: { snap: ExtendedLineSnap3D; distPx: number } | null = null
+  for (const cand of snaps) {
+    const p = projectPoint3D(cand.pos, state.camera, width, height, b)
+    if (!p.visible) continue
+    const distPx = Math.hypot(p.x - sx, p.y - sy)
+    if (distPx > snapThreshPx) continue
+    const score = distPx + cand.priority * 2.5
+    const bestScore = bestSnap ? bestSnap.distPx + bestSnap.snap.priority * 2.5 : Infinity
+    if (!bestSnap || score < bestScore) {
+      bestSnap = { snap: cand, distPx }
+    }
+  }
+  if (bestSnap) {
+    const ext = resolveExtensionSegment3D(baseEdge.a, baseEdge.b, bestSnap.snap.pos, bestSnap.snap.t)
+    return {
+      pos: bestSnap.snap.pos,
+      t: bestSnap.snap.t,
+      ext,
+      snap: bestSnap.snap,
+    }
+  }
+  const ray = screenToRay3D(sx, sy, state.camera, width, height, b)
+  const proj = closestPointRayToInfiniteLine3D(ray, baseEdge.a, baseEdge.b)
+  if (!proj) return null
+  const ext = resolveExtensionSegment3D(baseEdge.a, baseEdge.b, proj.point, proj.t)
+  return {
+    pos: proj.point,
+    t: proj.t,
+    ext,
+    snap: null,
   }
 }
 

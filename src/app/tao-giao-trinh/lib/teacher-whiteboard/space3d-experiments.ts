@@ -1,4 +1,4 @@
-import type { Space3DExperimentId, Space3DExperimentObject, Vec3 } from './space3d-types'
+import type { CoreSpace3DExperimentId, Space3DExperimentId, Space3DExperimentObject, Vec3 } from './space3d-types'
 import {
   clipPolyhedronByPlane,
   polygonArea3D,
@@ -16,86 +16,33 @@ import {
   v3Sub,
 } from './space3d-math'
 import { buildSolid3DMesh } from './space3d-solids'
+import {
+  CORE_SPACE3D_GRADES,
+  buildRegisteredSpace3DScene,
+  getRegisteredSpace3DExperiment,
+  listRegisteredSpace3DExperiments,
+  type Experiment3DDefinition,
+  type Experiment3DScene,
+  type Experiment3DSubject,
+  type I18nLabel,
+} from './space3d-registry'
+import './space3d-k12-c1-c2'
+import './space3d-k12-c3'
+import './space3d-k12-extra'
 
-export type Experiment3DSubject = 'geometry' | 'physics' | 'chemistry' | 'astronomy-bio'
-
-export type I18nLabel = [string, string, string, string, string]
-
-export type Experiment3DSlider = {
-  label: I18nLabel
-  min: number
-  max: number
-  step: number
-  unit?: string
-}
-
-export type Experiment3DVariant = {
-  id: string
-  label: I18nLabel
-}
-
-export type Experiment3DDefinition = {
-  id: Space3DExperimentId
-  subject: Experiment3DSubject
-  label: I18nLabel
-  summary: I18nLabel
-  defaultVariant: string
-  variants?: Experiment3DVariant[]
-  defaultParams: number[]
-  sliders: Experiment3DSlider[]
-  animated: boolean
-  defaultRunning: boolean
-}
-
-export type Scene3DFace = {
-  points: Vec3[]
-  fill: string
-  stroke?: string
-  opacity: number
-  lineWidth?: number
-}
-
-export type Scene3DLine = {
-  a: Vec3
-  b: Vec3
-  color: string
-  width?: number
-  dashed?: boolean
-}
-
-export type Scene3DArrow = {
-  from: Vec3
-  to: Vec3
-  color: string
-  width?: number
-  label?: string
-}
-
-export type Scene3DSphere = {
-  pos: Vec3
-  radius: number
-  color: string
-  highlight?: string
-  label?: string
-  ring?: { normal: Vec3; radius: number; color: string }
-}
-
-export type Scene3DLabel = {
-  pos: Vec3
-  text: string
-  color: string
-  bold?: boolean
-}
-
-export type Experiment3DScene = {
-  faces: Scene3DFace[]
-  lines: Scene3DLine[]
-  arrows: Scene3DArrow[]
-  spheres: Scene3DSphere[]
-  labels: Scene3DLabel[]
-  snapPoints: { pos: Vec3; label?: string }[]
-  metrics: string[]
-}
+export type {
+  Experiment3DDefinition,
+  Experiment3DScene,
+  Experiment3DSlider,
+  Experiment3DSubject,
+  Experiment3DVariant,
+  I18nLabel,
+  Scene3DArrow,
+  Scene3DFace,
+  Scene3DLabel,
+  Scene3DLine,
+  Scene3DSphere,
+} from './space3d-registry'
 
 export const SPACE3D_EXPERIMENT_SUBJECTS: {
   id: Experiment3DSubject
@@ -422,8 +369,18 @@ export const SPACE3D_EXPERIMENTS: readonly Experiment3DDefinition[] = [
   },
 ]
 
+export const ALL_SPACE3D_EXPERIMENTS: readonly Experiment3DDefinition[] = [
+  ...SPACE3D_EXPERIMENTS.map((item) => ({
+    ...item,
+    grades: CORE_SPACE3D_GRADES[item.id as CoreSpace3DExperimentId],
+  })),
+  ...listRegisteredSpace3DExperiments(),
+]
+
 export function experiment3DDef(id: Space3DExperimentId): Experiment3DDefinition {
-  return SPACE3D_EXPERIMENTS.find((item) => item.id === id) ?? SPACE3D_EXPERIMENTS[0]
+  const registered = getRegisteredSpace3DExperiment(id)
+  if (registered) return registered.def
+  return ALL_SPACE3D_EXPERIMENTS.find((item) => item.id === id) ?? SPACE3D_EXPERIMENTS[0]
 }
 
 export function createExperiment3DObject(
@@ -451,6 +408,8 @@ function emptyScene(): Experiment3DScene {
 const SEC_LABELS = ['M', 'N', 'P', 'Q', 'E', 'F', 'K', 'L']
 
 export function buildExperiment3DScene(obj: Space3DExperimentObject, liveTime: number): Experiment3DScene {
+  const registeredScene = buildRegisteredSpace3DScene(obj, liveTime)
+  if (registeredScene) return registeredScene
   const def = experiment3DDef(obj.experimentId)
   const p0 = obj.params[0] ?? def.defaultParams[0] ?? 0
   const p1 = obj.params[1] ?? def.defaultParams[1] ?? 0
