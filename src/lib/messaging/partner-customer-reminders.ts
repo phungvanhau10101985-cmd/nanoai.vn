@@ -65,7 +65,8 @@ import { resolvePartnerSaleDiscountBreakdown } from '@/lib/partner-website/promo
 import { parseSiteCartLines, parseVndFromPriceHint } from '@/lib/partner-website/shop/cart-line-utils'
 
 const RUN_MS = 60_000
-const MAX_PER_SHOP_RUN = 40
+/** Cron 15 phút/lượt: gửi dồn hàng chục mail làm nhà cung cấp SMTP chặn cả mail đơn hàng. */
+const MAX_PER_SHOP_RUN = 8
 
 type CartPlan = ReminderStepPlan & { flow: 'cart'; candidate: CartReminderCandidate }
 type DepositPlan = ReminderStepPlan & { flow: 'deposit'; email: string; orders: DepositReminderOrder[] }
