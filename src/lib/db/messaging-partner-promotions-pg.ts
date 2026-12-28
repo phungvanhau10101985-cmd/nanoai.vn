@@ -677,6 +677,19 @@ export async function recordPromotionUsageFromPg(input: {
 }
 
 /** Cấp voucher vào ví khách — auto-grant theo trigger hoặc admin tặng tay. */
+export async function fetchPartnerPromotionByCodeFromPg(
+  partnerId: string,
+  code: string
+): Promise<PartnerPromotionRow | null> {
+  if (!isPgConfigured()) return null
+  const row = await pgQueryOne<PromotionDbRow>(
+    `select ${PROMOTION_SELECT} from public.messaging_partner_promotions
+     where partner_id = $1::uuid and code = $2`,
+    [partnerId, normalizePromotionCode(code)]
+  )
+  return row ? mapPromotionRow(row) : null
+}
+
 export async function grantPromotionToCustomerFromPg(input: {
   partnerId: string
   promotionId: string

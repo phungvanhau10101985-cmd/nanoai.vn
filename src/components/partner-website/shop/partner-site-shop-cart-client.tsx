@@ -134,7 +134,7 @@ type CartQuote = {
     capAdjustmentAmount: number
     totalDiscountAmount: number
     amountAfterDiscount: number
-    primaryDiscount: 'voucher' | 'birthday' | null
+    primaryDiscount: 'voucher' | 'birthday' | 'loyalty' | null
     maxDiscountAmount: number
   }
   promo: { code: string; name: string; discountAmount: number } | null
@@ -211,6 +211,7 @@ const CART_SALE_COPY: Record<WebLocale, {
   googleDiscount: string
   birthdayDiscount: string
   birthdayPaused: string
+  betterOfferKept: string
   loyaltyDiscount: string
   clearanceSubtotal: string
   merchandise: string
@@ -244,7 +245,8 @@ const CART_SALE_COPY: Record<WebLocale, {
     inventoryDiscount: 'Giảm giá sản phẩm',
     googleDiscount: 'Google Shopping',
     birthdayDiscount: 'CMSN {pct}%',
-    birthdayPaused: 'Đang dùng mã — CMSN tạm tắt (chọn một trong hai).',
+    birthdayPaused: 'Mỗi đơn áp dụng một ưu đãi lợi nhất — CMSN không cộng thêm.',
+    betterOfferKept: 'Ưu đãi tự động của bạn đã tốt bằng hoặc hơn mã này nên đơn không dùng mã. Mã vẫn được giữ lại.',
     loyaltyDiscount: 'Giảm giá hạng',
     clearanceSubtotal: 'Sale thanh lý kho',
     merchandise: 'Tiền hàng',
@@ -278,7 +280,8 @@ const CART_SALE_COPY: Record<WebLocale, {
     inventoryDiscount: 'Product sale',
     googleDiscount: 'Google Shopping',
     birthdayDiscount: 'CMSN {pct}%',
-    birthdayPaused: 'A voucher is applied — CMSN is paused (choose one).',
+    birthdayPaused: 'Each order uses its single best offer — CMSN is not added on top.',
+    betterOfferKept: 'Your automatic offer is as good as or better than this voucher, so the voucher was not used. You keep it.',
     loyaltyDiscount: 'Tier discount',
     clearanceSubtotal: 'Warehouse sale',
     merchandise: 'Merchandise',
@@ -312,7 +315,8 @@ const CART_SALE_COPY: Record<WebLocale, {
     inventoryDiscount: '商品促销',
     googleDiscount: 'Google Shopping',
     birthdayDiscount: 'CMSN {pct}%',
-    birthdayPaused: '已使用优惠券，CMSN 暂停（二者选一）。',
+    birthdayPaused: '每笔订单仅使用一项最优惠的优惠，CMSN 不叠加。',
+    betterOfferKept: '您的自动优惠不低于此优惠券，因此本单未使用该券，优惠券仍为您保留。',
     loyaltyDiscount: '会员等级减免',
     clearanceSubtotal: '仓库清仓',
     merchandise: '商品金额',
@@ -346,7 +350,8 @@ const CART_SALE_COPY: Record<WebLocale, {
     inventoryDiscount: '商品セール',
     googleDiscount: 'Google Shopping',
     birthdayDiscount: 'CMSN {pct}%',
-    birthdayPaused: 'クーポン利用中のため CMSN は停止（いずれか一方）。',
+    birthdayPaused: 'ご注文ごとに最もお得な特典を1つだけ適用します。CMSN は併用されません。',
+    betterOfferKept: '自動特典がこのクーポンと同等以上のため、クーポンは使用していません。クーポンはそのまま残ります。',
     loyaltyDiscount: 'ランク割引',
     clearanceSubtotal: '倉庫セール',
     merchandise: '商品代金',
@@ -380,7 +385,8 @@ const CART_SALE_COPY: Record<WebLocale, {
     inventoryDiscount: '상품 세일',
     googleDiscount: 'Google Shopping',
     birthdayDiscount: 'CMSN {pct}%',
-    birthdayPaused: '쿠폰 사용 중이라 CMSN이 일시 중지됨 (둘 중 하나).',
+    birthdayPaused: '주문마다 가장 유리한 혜택 하나만 적용됩니다. CMSN은 중복되지 않습니다.',
+    betterOfferKept: '자동 혜택이 이 쿠폰과 같거나 더 유리하여 쿠폰을 사용하지 않았습니다. 쿠폰은 그대로 보관됩니다.',
     loyaltyDiscount: '등급 할인',
     clearanceSubtotal: '창고 세일',
     merchandise: '상품 금액',
@@ -426,6 +432,14 @@ function cartLineProgramName(
   if (line?.priceKind === 'calendar') return calendar?.eventLabel || copy.activeFallback
   if (line?.priceKind === 'inventory') return inventoryLabel
   return calendar?.eventLabel || copy.program
+}
+
+function voucherBeatenByAutomaticOffer(quote: CartQuote): boolean {
+  return Boolean(
+    quote.promo &&
+    quote.breakdown.voucherDiscountAmount <= 0 &&
+    (quote.breakdown.birthdayDiscountAmount > 0 || quote.breakdown.loyaltyDiscountAmount > 0)
+  )
 }
 
 function voucherBlockedByDiscountCap(quote: CartQuote): boolean {
@@ -790,6 +804,13 @@ export function PartnerSiteShopCartClient({ siteSlug, partnerSlug, locale, chatP
       unapplyPromo(promoErrorText(next.promoError))
       return
     }
+    if (voucherBeatenByAutomaticOffer(next) && next.promo) {
+      setAppliedPromo(next.promo)
+      setSelectedWalletCode(next.promo.code)
+      setPromoMessage(saleT.betterOfferKept)
+      setPromoMessageKind('warn')
+      return
+    }
     if (voucherBlockedByDiscountCap(next) && next.promo) {
       setAppliedPromo(next.promo)
       setSelectedWalletCode(next.promo.code)
@@ -814,7 +835,7 @@ export function PartnerSiteShopCartClient({ siteSlug, partnerSlug, locale, chatP
       return
     }
     unapplyPromo(t.promoErrorGeneric)
-  }, [promoErrorText, saleT.capNotice, saleT.capReachedVoucher, t.promoErrorGeneric, t.promoErrorNoEligibleItems, unapplyPromo])
+  }, [promoErrorText, saleT.betterOfferKept, saleT.capNotice, saleT.capReachedVoucher, t.promoErrorGeneric, t.promoErrorNoEligibleItems, unapplyPromo])
 
   const activePromoCode = appliedPromo?.code ?? ''
 
@@ -1066,7 +1087,10 @@ export function PartnerSiteShopCartClient({ siteSlug, partnerSlug, locale, chatP
     (sum, item) => sum + cartBirthdayLineSave(item, quotedLineById.get(item.id), birthdayPercent),
     0
   )
-  const birthdayPaused = birthdayPercent > 0 && (quote?.breakdown.voucherDiscountAmount ?? 0) > 0
+  const birthdayPaused =
+    birthdayPercent > 0 &&
+    birthdayAmount <= 0 &&
+    ((quote?.breakdown.voucherDiscountAmount ?? 0) > 0 || (quote?.breakdown.loyaltyDiscountAmount ?? 0) > 0)
   const calendarProgramName = calendarSaleProgramName(saleT.saleDiscount, quote?.saleCalendar)
   const flashCountdownTo =
     quote?.lines.find((line) => line.priceKind === 'flash' && line.countdownTo)?.countdownTo ?? null

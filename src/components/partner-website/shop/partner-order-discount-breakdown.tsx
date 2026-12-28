@@ -14,6 +14,9 @@ export type PartnerOrderDiscountFields = {
   discount_cap_adjustment_amount?: number | null
   clearance_subtotal_amount?: number | null
   amount_after_discount?: number | null
+  deposit_offer_amount?: number | null
+  deposit_offer_expires_at?: string | null
+  deposit_offer_applied_at?: string | null
   discount_breakdown_json?: Record<string, unknown> | null
 }
 
@@ -29,12 +32,13 @@ const COPY: Record<WebLocale, {
   clearance: string
   afterDiscount: string
   capped: string
+  depositOffer: string
 }> = {
-  vi: { list: 'Giá gốc', flash: 'Flash sale', siteSale: 'Sale cùng ngày tháng', inventorySale: 'Giảm giá sản phẩm', google: 'Google Shopping', voucher: 'Voucher', birthday: 'CMSN', loyalty: 'Giảm giá hạng', clearance: 'Sale thanh lý kho', afterDiscount: 'Tạm tính hàng thường', capped: 'Ưu đãi đã áp dụng trần 15% giá gốc.' },
-  en: { list: 'List price', flash: 'Flash sale', siteSale: 'Same-day sale', inventorySale: 'Product sale', google: 'Google Shopping', voucher: 'Voucher', birthday: 'CMSN', loyalty: 'Tier discount', clearance: 'Warehouse sale', afterDiscount: 'Regular subtotal', capped: 'Discounts were capped at 15% of list price.' },
-  zh: { list: '原价', flash: 'Flash sale', siteSale: '同日促销', inventorySale: '商品促销', google: 'Google Shopping', voucher: '优惠券', birthday: 'CMSN', loyalty: '会员等级减免', clearance: '仓库清仓', afterDiscount: '普通商品小计', capped: '优惠已按原价的 15% 封顶。' },
-  ja: { list: '定価', flash: 'Flash sale', siteSale: '同日セール', inventorySale: '商品セール', google: 'Google Shopping', voucher: 'クーポン', birthday: 'CMSN', loyalty: 'ランク割引', clearance: '倉庫セール', afterDiscount: '通常小計', capped: '割引は定価の15%を上限として適用されました。' },
-  ko: { list: '정가', flash: 'Flash sale', siteSale: '동일 날짜 세일', inventorySale: '상품 세일', google: 'Google Shopping', voucher: '쿠폰', birthday: 'CMSN', loyalty: '등급 할인', clearance: '창고 세일', afterDiscount: '일반 소계', capped: '할인은 정가의 15% 한도로 적용되었습니다.' },
+  vi: { list: 'Giá gốc', flash: 'Flash sale', siteSale: 'Sale cùng ngày tháng', inventorySale: 'Giảm giá sản phẩm', google: 'Google Shopping', voucher: 'Voucher', birthday: 'CMSN', loyalty: 'Giảm giá hạng', clearance: 'Sale thanh lý kho', afterDiscount: 'Tạm tính hàng thường', capped: 'Ưu đãi đã áp dụng trần 15% giá gốc.', depositOffer: 'Ưu đãi cọc sớm' },
+  en: { list: 'List price', flash: 'Flash sale', siteSale: 'Same-day sale', inventorySale: 'Product sale', google: 'Google Shopping', voucher: 'Voucher', birthday: 'CMSN', loyalty: 'Tier discount', clearance: 'Warehouse sale', afterDiscount: 'Regular subtotal', capped: 'Discounts were capped at 15% of list price.', depositOffer: 'Early deposit offer' },
+  zh: { list: '原价', flash: 'Flash sale', siteSale: '同日促销', inventorySale: '商品促销', google: 'Google Shopping', voucher: '优惠券', birthday: 'CMSN', loyalty: '会员等级减免', clearance: '仓库清仓', afterDiscount: '普通商品小计', capped: '优惠已按原价的 15% 封顶。', depositOffer: '提前付定金优惠' },
+  ja: { list: '定価', flash: 'Flash sale', siteSale: '同日セール', inventorySale: '商品セール', google: 'Google Shopping', voucher: 'クーポン', birthday: 'CMSN', loyalty: 'ランク割引', clearance: '倉庫セール', afterDiscount: '通常小計', capped: '割引は定価の15%を上限として適用されました。', depositOffer: '手付金早期特典' },
+  ko: { list: '정가', flash: 'Flash sale', siteSale: '동일 날짜 세일', inventorySale: '상품 세일', google: 'Google Shopping', voucher: '쿠폰', birthday: 'CMSN', loyalty: '등급 할인', clearance: '창고 세일', afterDiscount: '일반 소계', capped: '할인은 정가의 15% 한도로 적용되었습니다.', depositOffer: '계약금 조기 결제 혜택' },
 }
 
 function amount(value: number | null | undefined): number {
@@ -87,6 +91,10 @@ export function PartnerOrderDiscountBreakdown(props: {
         ? `${t.loyalty} ${props.order.loyalty_tier_name}`
         : t.loyalty,
       value: amount(props.order.loyalty_discount_amount),
+    },
+    {
+      label: t.depositOffer,
+      value: props.order.deposit_offer_applied_at ? amount(props.order.deposit_offer_amount) : 0,
     },
   ].filter((row) => row.value > 0)
   const listSubtotal = amount(props.order.list_subtotal_amount)

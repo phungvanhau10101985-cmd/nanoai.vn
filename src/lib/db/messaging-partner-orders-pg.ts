@@ -1,3 +1,8 @@
+import {
+  DEPOSIT_OFFER_BANK_GRACE_MINUTES,
+  DEPOSIT_OFFER_OWNER_GRACE_MINUTES,
+  applyPartnerDepositOfferFromPg,
+} from '@/lib/db/messaging-partner-customer-reminders-pg'
 import { getPgPool, isPgConfigured } from '@/lib/db/pool'
 import {
   clampPartnerMinDepositAmount,
@@ -129,6 +134,10 @@ export type PartnerOrderRow = {
   google_discount_amount?: number
   discount_cap_adjustment_amount?: number
   clearance_subtotal_amount?: number
+  /** Ưu đãi cọc sớm — trừ vào tiền khi nhận hàng, không đổi tiền cọc. */
+  deposit_offer_amount?: number
+  deposit_offer_expires_at?: string | null
+  deposit_offer_applied_at?: string | null
   /** W1.7 — phương thức khách chọn để trả cọc/trả trước (chỉ có ý nghĩa khi required_amount > 0). */
   payment_method: 'cod' | 'bank_transfer' | 'ewallet'
   /** W1.7 — snapshot phí ship lúc đặt hàng. KHÔNG cộng vào amount_after_discount (xem migration). */
@@ -300,6 +309,13 @@ function mapOrderRow(r: Record<string, unknown>): PartnerOrderRow {
     google_discount_amount: num(r.google_discount_amount, 0),
     discount_cap_adjustment_amount: num(r.discount_cap_adjustment_amount, 0),
     clearance_subtotal_amount: num(r.clearance_subtotal_amount, 0),
+    deposit_offer_amount: num(r.deposit_offer_amount, 0),
+    deposit_offer_expires_at: r.deposit_offer_expires_at
+      ? new Date(r.deposit_offer_expires_at as string).toISOString()
+      : null,
+    deposit_offer_applied_at: r.deposit_offer_applied_at
+      ? new Date(r.deposit_offer_applied_at as string).toISOString()
+      : null,
     payment_method: (() => {
       const v = String(r.payment_method ?? 'cod')
       return v === 'bank_transfer' || v === 'ewallet' ? v : 'cod'
@@ -1263,7 +1279,8 @@ const ORDER_ROW_SELECT_WITH_SALE = ORDER_ROW_SELECT.replace(
   'coalesce(refund_note, \'\') as refund_note, refunded_at',
   `coalesce(refund_note, '') as refund_note, refunded_at,
    discount_breakdown_json, list_subtotal_amount, site_sale_discount_amount,
-   google_discount_amount, discount_cap_adjustment_amount, clearance_subtotal_amount`
+   google_discount_amount, discount_cap_adjustment_amount, clearance_subtotal_amount,
+   deposit_offer_amount, deposit_offer_expires_at, deposit_offer_applied_at`
 )
 
 /** Đọc đơn theo id + shop — dùng khi khách đổi phiên (guest ↔ đăng nhập) vẫn phải khớp đơn nháp. */
@@ -1807,6 +1824,9 @@ export async function updatePartnerOrderPaymentVerificationFromPg(input: {
        returning o.id::text as id`,
       [input.orderId, input.status, Math.max(0, input.paidAmount || 0), input.verifiedNote]
     )
+    if (row?.id && input.status === 'paid_verified') {
+      await applyPartnerDepositOfferFromPg(row.id, DEPOSIT_OFFER_BANK_GRACE_MINUTES)
+    }
     return Boolean(row?.id)
   } catch (e) {
     console.warn('[updatePartnerOrderPaymentVerificationFromPg]', e)
@@ -2035,6 +2055,7 @@ function adminOrderSearchNeedle(q: string): string {
 export type PartnerOrderAdminTabCounts = {
   totalOrders: number
   waitingDepositOrders: number
+  depositOverdueOrders: number
   waitingShipOrders: number
   shippingOrders: number
   deliveredOrders: number
@@ -2089,6 +2110,7 @@ export async function fetchPartnerOrderAdminTabCountsFromPg(input: {
       `select
           count(*)::int as total_orders,
           count(*) filter (where ${partnerAdminLifecycleSql('waiting_deposit')})::int as waiting_deposit,
+          count(*) filter (where ${partnerAdminLifecycleSql('deposit_overdue')})::int as deposit_overdue,
           count(*) filter (where ${partnerAdminLifecycleSql('waiting_ship')})::int as waiting_ship,
           count(*) filter (where ${partnerAdminLifecycleSql('shipping')})::int as shipping,
           count(*) filter (where ${partnerAdminLifecycleSql('delivered')})::int as delivered,
@@ -2107,6 +2129,7 @@ export async function fetchPartnerOrderAdminTabCountsFromPg(input: {
     return {
       totalOrders: n('total_orders'),
       waitingDepositOrders: n('waiting_deposit'),
+      depositOverdueOrders: n('deposit_overdue'),
       waitingShipOrders: n('waiting_ship'),
       shippingOrders: n('shipping'),
       deliveredOrders: n('delivered'),
@@ -2487,6 +2510,9 @@ export async function updatePartnerOrderStatusForOwnerFromPg(input: {
        returning o.id::text as id`,
       [input.orderId, input.ownerUserId, input.status, input.verifiedNote]
     )
+    if (row?.id && input.status === 'paid_verified') {
+      await applyPartnerDepositOfferFromPg(row.id, DEPOSIT_OFFER_OWNER_GRACE_MINUTES)
+    }
     return Boolean(row?.id)
   } catch (e) {
     console.warn('[updatePartnerOrderStatusForOwnerFromPg]', e)
@@ -2525,6 +2551,7 @@ export async function confirmPartnerOrderDepositForOwnerFromPg(input: {
        returning o.id::text as id`,
       [input.orderId, input.ownerUserId, note, paidAmount]
     )
+    if (row) await applyPartnerDepositOfferFromPg(row.id, DEPOSIT_OFFER_OWNER_GRACE_MINUTES)
     return row !== null
   } catch (e) {
     console.warn('[confirmPartnerOrderDepositForOwnerFromPg]', e)

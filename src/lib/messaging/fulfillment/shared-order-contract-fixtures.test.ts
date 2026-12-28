@@ -3,6 +3,10 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import { partnerWarehouseStockMutationForTerminal } from '@/lib/db/messaging-partner-order-shipment-pg'
+import {
+  CUSTOMER_REMINDER_DEPOSIT_HOURS,
+  CUSTOMER_REMINDER_VN_HOLD_HOURS,
+} from '@/lib/messaging/partner-customer-reminder-rules'
 
 type Scenario = {
   id: string
@@ -73,8 +77,8 @@ describe('shared order fulfillment contract fixture', () => {
     assert.equal(checkout.deposit_base_excludes_shipping, true)
 
     const deposit = scenario('deposit_sla').expected
-    assert.deepEqual(deposit.reminder_hours, [2, 20])
-    assert.equal(deposit.vietnam_stock_release_hour, 24)
+    assert.deepEqual(deposit.reminder_hours, [...CUSTOMER_REMINDER_DEPOSIT_HOURS])
+    assert.equal(deposit.vietnam_stock_release_hour, CUSTOMER_REMINDER_VN_HOLD_HOURS)
     assert.equal(deposit.china_stock_release, false)
     assert.equal(deposit.auto_cancel_china, false)
   })

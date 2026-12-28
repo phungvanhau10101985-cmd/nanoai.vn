@@ -1,3 +1,4 @@
+import { partnerAdminOrderMerchandiseTotal } from '@/lib/messaging/partner-admin-orders-lifecycle'
 import { NextRequest, NextResponse } from 'next/server'
 import { isVaultError } from '@/lib/security/secret-vault'
 import { createHash } from 'node:crypto'
@@ -536,7 +537,8 @@ export async function POST(request: NextRequest) {
           refreshed = await fetchPartnerOrderByIdForPartnerFromPg(partnerId, order.id)
         }
       }
-      const subtotal = Math.round(refreshed?.subtotal_amount ?? 0)
+      // Tổng sau mọi ưu đãi (gồm ưu đãi cọc sớm) — đúng số khách còn phải trả khi nhận hàng.
+      const subtotal = refreshed ? partnerAdminOrderMerchandiseTotal(refreshed) : 0
       const paidRounded = Math.round(refreshed?.paid_amount ?? amountIn)
       const remainingOnDelivery = Math.max(0, subtotal - paidRounded)
       const refMemo = (refreshed?.payment_reference ?? order.payment_reference).trim()

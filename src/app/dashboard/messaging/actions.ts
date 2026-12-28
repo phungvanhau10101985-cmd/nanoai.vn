@@ -1318,6 +1318,7 @@ export type { PartnerOrderOwnerStats, PartnerOrderAdminTabCounts, PartnerOrderAd
 const ADMIN_LIFECYCLE_TABS: PartnerAdminLifecycleTab[] = [
   'all',
   'waiting_deposit',
+  'deposit_overdue',
   'waiting_ship',
   'shipping',
   'delivered',

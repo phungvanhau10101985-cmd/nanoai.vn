@@ -26,6 +26,7 @@ import {
   notifyPartnerCustomerWebApp,
 } from '@/lib/messaging/partner-customer-webapp-notify'
 import { fetchConversationUiLocaleFromPg } from '@/lib/db/customer-care-pg'
+import { notifyPartnerCustomerOrderUpdateFromPg } from '@/lib/db/messaging-partner-customer-notifications-pg'
 import {
   partnerAdminAmountDueOnDelivery,
   partnerAdminOrderMerchandiseTotal,
@@ -641,7 +642,17 @@ export async function emailCustomerOrderReviewReminder(input: {
   return result.ok
 }
 
-/** Nhắc cọc 2h / 20h — link mở đơn nhanh + QR. Không gửi cho chủ shop. */
+/** Nội dung do chương trình nhắc khách soạn sẵn (thay cho mẫu 2h / 20h). */
+export type DepositReminderProgrammeMail = {
+  subjectRest: string
+  text: string
+  occurrenceKey: string
+  includeQr: boolean
+  openUrl: string | null
+  unsubscribe: { text: string; html: string; listUnsubscribe?: string } | null
+}
+
+/** Nhắc cọc — link mở đơn nhanh + QR. Không gửi cho chủ shop. Trả `true` khi mail đã gửi. */
 export async function emailCustomerDepositReminder(input: {
   partnerId: string
   orderId: string
@@ -651,12 +662,15 @@ export async function emailCustomerDepositReminder(input: {
   paymentQrUrl: string
   requiredAmount: number
   paidAmount?: number
-  hours: DepositRemindHour
   customerLocale?: string | null
   conversationId?: string | null
-}): Promise<void> {
+} & (
+  | { hours: DepositRemindHour; programme?: undefined }
+  | { hours?: undefined; programme: DepositReminderProgrammeMail }
+)): Promise<boolean> {
   const to = trim(input.customerEmail, 180).toLowerCase()
-  if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/i.test(to)) return
+  if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/i.test(to)) return false
+  const programme = input.programme
   const meta = await fetchPartnerEmailMeta(input.partnerId)
   const shopLabel = meta.displayName || input.shopName.trim() || 'Shop'
   const ref = trim(input.paymentReference, 64)
@@ -673,23 +687,27 @@ export async function emailCustomerDepositReminder(input: {
     requiredAmount: input.requiredAmount,
     paidAmount: input.paidAmount,
   })
-  const openUrl = await resolveCustomerOrderOpenUrl({
-    partnerId: input.partnerId,
-    orderId: input.orderId,
-    needsDeposit: true,
-    chatFallback: guestChatOrderUrlFromSlug(meta.slug, input.orderId),
-  })
-  const copy = formatDepositReminderEmailContentForCustomer({
-    locale,
-    shopLabel,
-    orderCode: ref || input.orderId.slice(0, 8),
-    hours: input.hours,
-  })
+  const openUrl =
+    programme?.openUrl ||
+    (await resolveCustomerOrderOpenUrl({
+      partnerId: input.partnerId,
+      orderId: input.orderId,
+      needsDeposit: true,
+      chatFallback: guestChatOrderUrlFromSlug(meta.slug, input.orderId),
+    }))
+  const copy = input.programme
+    ? input.programme
+    : formatDepositReminderEmailContentForCustomer({
+        locale,
+        shopLabel,
+        orderCode: ref || input.orderId.slice(0, 8),
+        hours: input.hours,
+      })
   const cta = depositReminderMailCta(locale)
   let qrText = ''
   let qrHtml = ''
   let attachments: SmtpInlineAttachment[] | undefined
-  if (needsDeposit) {
+  if (needsDeposit && programme?.includeQr !== false) {
     const qr = await resolveDepositQrForEmail({
       qrUrl: input.paymentQrUrl,
       orderCode: ref,
@@ -705,7 +723,10 @@ export async function emailCustomerDepositReminder(input: {
       if (qr.attachment) attachments = [qr.attachment]
     }
   }
-  const text = [copy.text, qrText, `${cta.closing},\n${shopLabel}`].filter(Boolean).join('\n\n') + '\n'
+  const text =
+    [copy.text, qrText, programme && openUrl ? `${cta.button}: ${openUrl}` : '', `${cta.closing},\n${shopLabel}`, programme?.unsubscribe?.text.trim()]
+      .filter(Boolean)
+      .join('\n\n') + '\n'
   const extraHtml =
     qrHtml +
     (openUrl
@@ -715,15 +736,31 @@ export async function emailCustomerDepositReminder(input: {
           button: cta.button,
         })
       : '') +
-    `<p style="margin:20px 0 0;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;line-height:1.55;color:#111827;">${escapeHtml(cta.closing)},<br/>${escapeHtml(shopLabel)}</p>`
-  await sendSmtpMail({
+    `<p style="margin:20px 0 0;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;line-height:1.55;color:#111827;">${escapeHtml(cta.closing)},<br/>${escapeHtml(shopLabel)}</p>` +
+    (programme?.unsubscribe?.html ?? '')
+  const sent = await sendSmtpMail({
     to,
     subject: shopEmailSubject(shopLabel, copy.subjectRest),
     text,
     html: wrapCustomerMailHtml(copy.text, extraHtml),
     fromName: shopLabel,
     attachments,
+    listUnsubscribe: programme?.unsubscribe?.listUnsubscribe,
   })
+  if (input.programme) {
+    if (!sent.ok) return false
+    await notifyPartnerCustomerOrderUpdateFromPg({
+      partnerId: input.partnerId,
+      conversationId: input.conversationId,
+      customerEmail: to,
+      orderId: input.orderId,
+      title: copy.subjectRest,
+      body: copy.text.slice(0, 400),
+      type: 'order',
+      dedupeKey: `deposit_${input.programme.occurrenceKey}:${input.orderId}`,
+    }).catch((e) => console.warn('[emailCustomerDepositReminder] in-app', e))
+    return true
+  }
   await notifyPartnerCustomerWebApp({
     partnerId: input.partnerId,
     conversationId: input.conversationId,
@@ -733,4 +770,5 @@ export async function emailCustomerDepositReminder(input: {
     event: { kind: 'deposit_reminder', orderCode: ref || input.orderId.slice(0, 8), hours: input.hours },
     eventKey: input.hours === 20 ? 'deposit_reminder_20h' : 'deposit_reminder_2h',
   }).catch((e) => console.warn('[emailCustomerDepositReminder] in-app', e))
+  return sent.ok
 }

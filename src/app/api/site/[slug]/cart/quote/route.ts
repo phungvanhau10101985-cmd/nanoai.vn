@@ -190,7 +190,7 @@ async function postCartQuote(request: NextRequest, ctx: { params: Promise<{ slug
   const breakdown = resolvePartnerSaleDiscountBreakdown({
     lines: billedPriceLines,
     voucherDiscountAmount: promo?.requestedDiscountAmount ?? 0,
-    birthdayDiscountPercent: promo ? 0 : (birthdayDiscountPercent ?? 0),
+    birthdayDiscountPercent: birthdayDiscountPercent ?? 0,
     loyaltyDiscountPercent,
   })
   const shippingQuote = resolvePartnerShippingFeeQuote({

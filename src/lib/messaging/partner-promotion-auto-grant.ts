@@ -4,6 +4,7 @@ import {
   grantPromotionToCustomerFromPg,
   type UpsertPromotionInput,
 } from '@/lib/db/messaging-partner-promotions-pg'
+import { listPartnerCustomerReminderEnabledIdsFromPg } from '@/lib/db/messaging-partner-customer-reminders-pg'
 import { insertPartnerCustomerNotificationFromPg } from '@/lib/db/messaging-partner-customer-notifications-pg'
 import { writePartnerSaleAuditFromPg } from '@/lib/db/messaging-partner-sale-audit-pg'
 import { ensurePartnerEmailSendSettingsFromPg } from '@/lib/db/messaging-partner-email-management-pg'
@@ -477,7 +478,10 @@ async function runPartnerPromotionMaintenanceUnlocked(): Promise<PartnerPromotio
   )
   let granted = 0
   let skipped = 0
+  // Shop bật chương trình nhắc khách: giỏ bỏ quên do chương trình đó lo.
+  const reminderPartnerIds = new Set(await listPartnerCustomerReminderEnabledIdsFromPg())
   for (const promotion of promotions) {
+    if (promotion.auto_grant_trigger === 'cart_abandon' && reminderPartnerIds.has(promotion.partner_id)) continue
     const candidates =
       promotion.auto_grant_trigger === 'cart_abandon'
         ? await listCartAbandonCandidates(promotion)

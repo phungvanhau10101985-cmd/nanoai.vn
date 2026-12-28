@@ -1,5 +1,7 @@
 /** Admin orders lifecycle — cùng tab/cột 188, map sang status + shipping NanoAI. */
 
+import { CUSTOMER_REMINDER_DEPOSIT_OVERDUE_HOURS } from '@/lib/messaging/partner-customer-reminder-rules'
+
 export type PartnerAdminOrderStatus =
   | 'awaiting_payment'
   | 'payment_checking'
@@ -19,6 +21,7 @@ export type PartnerAdminShippingStatus =
 export type PartnerAdminLifecycleTab =
   | 'all'
   | 'waiting_deposit'
+  | 'deposit_overdue'
   | 'waiting_ship'
   | 'shipping'
   | 'delivered'
@@ -52,11 +55,13 @@ export type PartnerAdminOrderLifecycleInput = {
   amount_after_discount?: number
   latest_proof_status?: 'pending' | 'verified' | 'failed' | 'manual_review' | null
   has_customer_review?: boolean
+  created_at?: string
 }
 
 export const PARTNER_ADMIN_LIFECYCLE_TABS: { key: PartnerAdminLifecycleTab }[] = [
   { key: 'all' },
   { key: 'waiting_deposit' },
+  { key: 'deposit_overdue' },
   { key: 'waiting_ship' },
   { key: 'shipping' },
   { key: 'delivered' },
@@ -164,6 +169,18 @@ export function partnerAdminMatchesLifecycleTab(
   if (tab === 'waiting_deposit') {
     if (r.shipping_status === 'shipping' || r.shipping_status === 'delivered') return false
     return partnerAdminNeedsDepositStage(r)
+  }
+  if (tab === 'deposit_overdue') {
+    const createdAt = Date.parse(r.created_at ?? '')
+    return (
+      r.status === 'awaiting_payment' &&
+      r.shipping_status !== 'shipping' &&
+      r.shipping_status !== 'delivered' &&
+      Math.round(r.required_amount || 0) > 0 &&
+      Math.round(r.paid_amount || 0) <= 0 &&
+      Number.isFinite(createdAt) &&
+      Date.now() - createdAt > CUSTOMER_REMINDER_DEPOSIT_OVERDUE_HOURS * 3600_000
+    )
   }
   return true
 }
@@ -274,6 +291,14 @@ export function partnerAdminLifecycleSql(tab: PartnerAdminLifecycleTab): string 
     return `(not ${cancelled} and not ${returned} and coalesce(o.shipping_status, 'pending') = 'shipping')`
   }
   if (tab === 'waiting_deposit') return needsDeposit
+  if (tab === 'deposit_overdue') {
+    return `(
+      o.status = 'awaiting_payment'
+      and coalesce(o.shipping_status, 'pending') not in ('cancelled', 'returned', 'shipping', 'delivered')
+      and coalesce(o.required_amount, 0) > 0 and coalesce(o.paid_amount, 0) <= 0
+      and o.created_at < now() - interval '${CUSTOMER_REMINDER_DEPOSIT_OVERDUE_HOURS} hours'
+    )`
+  }
   if (tab === 'waiting_ship') {
     return `(not ${cancelled} and not ${returned} and coalesce(o.shipping_status, 'pending') not in ('shipping', 'delivered') and not ${needsDeposit})`
   }

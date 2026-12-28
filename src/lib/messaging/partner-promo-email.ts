@@ -7,6 +7,8 @@ import {
   partnerPromoEmailCopy,
   type PartnerPromoEmailKind,
 } from '@/lib/messaging/partner-promo-email-i18n'
+import { formatCartReminderCopy, type CartReminderOffer } from '@/lib/messaging/partner-customer-reminder-copy'
+import { shopEmailSubject } from '@/lib/messaging/partner-shop-email-brand'
 import { notifyPartnerCustomerOrderUpdateFromPg } from '@/lib/db/messaging-partner-customer-notifications-pg'
 import {
   escapePromoHtml,
@@ -72,6 +74,8 @@ function unsubscribeBits(input: {
     listUnsubscribe: optOutUrl,
   }
 }
+
+export { unsubscribeBits as partnerPromoUnsubscribeBits }
 
 async function deliverPromoMail(input: {
   ctx: PartnerShopEmailContext
@@ -379,6 +383,80 @@ ${itemsHtml}
     listUnsubscribe: unsub.listUnsubscribe,
     skipWarmup: input.skipWarmup,
     skipOptOut: input.skipOptOut,
+  })
+}
+
+/** Nhắc giỏ theo chương trình 3 bước. Hạn mức gửi và hủy nhận tin đã kiểm tra ở bộ chạy. */
+export async function sendPartnerCartReminderEmail(input: {
+  ctx: PartnerShopEmailContext
+  toEmail: string
+  recipientKey: string
+  customerName?: string | null
+  step: number
+  offer: CartReminderOffer | null
+  cartItems?: unknown
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const copy = partnerPromoEmailCopy(input.ctx.locale)
+  const reminder = formatCartReminderCopy({ locale: input.ctx.locale, step: input.step, offer: input.offer })
+  const shop = input.ctx.shopDisplayName
+  const hello = fillPromoTemplate(copy.hello, { name: displayName(input.customerName) })
+  const itemLines = cartItemSummaryLines(input.cartItems, (n) => fillPromoTemplate(copy.cart.extraItems, { n }))
+  const footerNote = fillPromoTemplate(copy.autoFooter, { shop })
+  const unsub = unsubscribeBits({
+    ctx: input.ctx,
+    toEmail: input.toEmail,
+    recipientKey: input.recipientKey,
+    include: true,
+  })
+  const text = [
+    hello,
+    '',
+    reminder.intro,
+    '',
+    ...itemLines.map((line) => `  • ${line}`),
+    ...(reminder.offerLine ? ['', reminder.offerLine] : []),
+    '',
+    `${copy.cart.cta}: ${input.ctx.cartUrl}`,
+    ...(reminder.offerLine ? [`${copy.cart.wallet}: ${input.ctx.walletUrl}`] : []),
+    '',
+    copy.regards,
+    shop,
+    `--`,
+    footerNote,
+    unsub.text,
+  ].join('\n')
+  const itemsHtml = itemLines.length
+    ? `<ul style="margin:12px 0;padding-left:20px;color:#374151;">${itemLines.map((line) => `<li style="margin:4px 0;">${escapePromoHtml(line)}</li>`).join('')}</ul>`
+    : ''
+  const offerHtml = reminder.offerLine
+    ? `<p>${escapePromoHtml(reminder.offerLine)} <a href="${escapePromoHtml(input.ctx.walletUrl)}">${escapePromoHtml(copy.cart.wallet)}</a></p>`
+    : ''
+  const html = shellHtml({
+    inner: `<p>${escapePromoHtml(hello)}</p>
+<p>${escapePromoHtml(reminder.intro)}</p>
+${itemsHtml}
+${offerHtml}`,
+    shop,
+    ctaLabel: copy.cart.cta,
+    ctaUrl: input.ctx.cartUrl,
+    buyColor: input.ctx.buyButtonColor,
+    footerNote,
+    unsubscribeHtml: unsub.html,
+    orCopy: copy.orCopyLink,
+  })
+  return deliverPromoMail({
+    ctx: input.ctx,
+    toEmail: input.toEmail,
+    recipientKey: input.recipientKey,
+    channel: 'cart_abandon',
+    kind: 'cart_abandon',
+    subject: shopEmailSubject(shop, reminder.subjectRest),
+    text,
+    html,
+    listUnsubscribe: unsub.listUnsubscribe,
+    skipOptOut: true,
+    skipWarmup: true,
+    campaignKey: `cart_reminder_${input.step}`,
   })
 }
 

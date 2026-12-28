@@ -34,6 +34,10 @@ import {
   type ShipmentStepKey,
 } from '@/lib/messaging/fulfillment/order-shipment-timeline'
 import { refreshEmsRecordTracking } from '@/lib/messaging/shipping/ems-shipment-import'
+import {
+  runPartnerCustomerReminders,
+  type PartnerCustomerReminderResult,
+} from '@/lib/messaging/partner-customer-reminders'
 import { runDuePartnerFulfillmentPulls } from '@/lib/messaging/partner-fulfillment-sync'
 import { runPartnerOrderLifecycleHook } from '@/lib/messaging/fulfillment/order-lifecycle-hook'
 import { partnerOrderShippingTransitionSql } from '@/lib/messaging/fulfillment/order-lifecycle-transition'
@@ -285,6 +289,7 @@ export async function runPartnerOrderFulfillmentCron(): Promise<{
   emsRefreshed: number
   partnerFulfillmentSynced: number
   partnerFulfillmentUpdated: number
+  customerReminders: PartnerCustomerReminderResult | null
 }> {
   const advanced = await advanceDuePartnerOrderShipmentTimelines()
   const released = await releaseOverdueVietnamDepositHolds()
@@ -308,6 +313,12 @@ export async function runPartnerOrderFulfillmentCron(): Promise<{
   } catch (error) {
     console.warn('[runPartnerOrderFulfillmentCron] partner fulfillment pull', error)
   }
+  let customerReminders: PartnerCustomerReminderResult | null = null
+  try {
+    customerReminders = await runPartnerCustomerReminders()
+  } catch (error) {
+    console.warn('[runPartnerOrderFulfillmentCron] customer reminders', error)
+  }
   return {
     advanced: advanced.advanced,
     released: released.released,
@@ -315,6 +326,7 @@ export async function runPartnerOrderFulfillmentCron(): Promise<{
     emsRefreshed,
     partnerFulfillmentSynced,
     partnerFulfillmentUpdated,
+    customerReminders,
   }
 }
 

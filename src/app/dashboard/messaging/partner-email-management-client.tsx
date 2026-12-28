@@ -1,5 +1,6 @@
 'use client'
 
+import { PartnerCustomerRemindersCard } from './partner-customer-reminders-card'
 import { useCallback, useEffect, useMemo, useState, useTransition } from 'react'
 import type { Dictionary } from '@/lib/i18n/dictionaries'
 import type { MessagingPartnerDashboardRow } from '@/lib/db/messaging-partners-pg'
@@ -325,6 +326,8 @@ export function PartnerEmailManagementClient({ initialPartners, t, lockedPartner
               </Button>
             </CardContent>
           </Card>
+
+          <PartnerCustomerRemindersCard key={partnerId} partnerId={partnerId} t={t} />
 
           <Card>
             <CardHeader>

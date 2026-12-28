@@ -133,7 +133,7 @@ test('checkout deposit stacked discount excludes Flash already in unit price', (
   assert.equal(partnerCheckoutStackedDiscountAmount(result), 0)
 })
 
-test('voucher excludes birthday, loyalty uses remainder and total is capped at 15 percent', () => {
+test('best single offer wins, offers never stack and total is capped at 15 percent', () => {
   const result = resolvePartnerSaleDiscountBreakdown({
     lines: [
       {
@@ -143,18 +143,54 @@ test('voucher excludes birthday, loyalty uses remainder and total is capped at 1
         effectiveUnitPrice: 920_000,
       },
     ],
-    voucherDiscountAmount: 100_000,
-    birthdayDiscountPercent: 10,
-    loyaltyDiscountPercent: 10,
+    voucherDiscountAmount: 65_000,
+    birthdayDiscountPercent: 5,
+    loyaltyDiscountPercent: 3,
   })
   assert.equal(PARTNER_ORDER_MAX_DISCOUNT_PERCENT, 15)
   assert.equal(result.primaryDiscount, 'voucher')
   assert.equal(result.birthdayDiscountAmount, 0)
   assert.equal(result.siteSaleDiscountAmount, 80_000)
-  assert.equal(result.voucherDiscountAmount, 70_000)
+  assert.equal(result.voucherDiscountAmount, 65_000)
   assert.equal(result.loyaltyDiscountAmount, 0)
-  assert.equal(result.totalDiscountAmount, 150_000)
-  assert.equal(result.amountAfterDiscount, 850_000)
+  assert.equal(result.totalDiscountAmount, 145_000)
+  assert.equal(result.amountAfterDiscount, 855_000)
+})
+
+test('single offer is cut at the 15 percent cap and a tied voucher is not spent', () => {
+  const lines = [
+    { inventoryId: 'regular', quantity: 1, listUnitPrice: 1_000_000, effectiveUnitPrice: 920_000 },
+  ]
+  const capped = resolvePartnerSaleDiscountBreakdown({ lines, voucherDiscountAmount: 100_000 })
+  assert.equal(capped.voucherDiscountAmount, 70_000)
+  assert.equal(capped.capAdjustmentAmount, 30_000)
+  assert.equal(capped.totalDiscountAmount, 150_000)
+
+  const tied = resolvePartnerSaleDiscountBreakdown({
+    lines,
+    voucherDiscountAmount: 100_000,
+    birthdayDiscountPercent: 10,
+    loyaltyDiscountPercent: 10,
+  })
+  assert.equal(tied.primaryDiscount, 'loyalty')
+  assert.equal(tied.voucherDiscountAmount, 0)
+  assert.equal(tied.birthdayDiscountAmount, 0)
+  assert.equal(tied.loyaltyDiscountAmount, 70_000)
+  assert.equal(tied.totalDiscountAmount, 150_000)
+})
+
+test('birthday beats a weaker voucher and loyalty tier', () => {
+  const result = resolvePartnerSaleDiscountBreakdown({
+    lines: [
+      { inventoryId: 'regular', quantity: 1, listUnitPrice: 1_000_000, effectiveUnitPrice: 1_000_000 },
+    ],
+    voucherDiscountAmount: 80_000,
+    birthdayDiscountPercent: 10,
+    loyaltyDiscountPercent: 5,
+  })
+  assert.equal(result.primaryDiscount, 'birthday')
+  assert.equal(result.totalDiscountAmount, 100_000)
+  assert.equal(result.capAdjustmentAmount, 0)
 })
 
 test('flash and calendar line savings stay in separate breakdown buckets', () => {

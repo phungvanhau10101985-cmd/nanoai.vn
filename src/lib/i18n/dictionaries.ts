@@ -1111,6 +1111,7 @@ export type Dictionary = {
     /** Tab tóm tắt theo giai đoạn xử lý đơn (bảng shop) */
     tabAll: string
     tabAwaitDeposit: string
+    tabDepositOverdue: string
     tabAwaitShip: string
     tabAwaitReceive: string
     tabReceived: string
@@ -1481,6 +1482,14 @@ export type Dictionary = {
     cartEmail: string
     comebackEmail: string
     newsletterWelcome: string
+    reminderTitle: string
+    reminderHint: string
+    reminderEnabled: string
+    reminderPercent: string
+    reminderMax: string
+    reminderPreview: string
+    reminderPreviewResult: string
+    reminderSave: string
     testTitle: string
     testEmail: string
     testKind: string
@@ -6171,6 +6180,7 @@ export const VI_DICTIONARY: Dictionary = {
     proofReceiptShortNone: 'Biên lai: chưa có',
     tabAll: 'Tất cả',
     tabAwaitDeposit: 'Chờ đặt cọc',
+    tabDepositOverdue: 'Quá hạn cọc',
     tabAwaitShip: 'Chờ gửi hàng',
     tabAwaitReceive: 'Chờ nhận hàng',
     tabReceived: 'Đã nhận hàng',
@@ -6535,6 +6545,14 @@ export const VI_DICTIONARY: Dictionary = {
     cartEmail: 'Email bỏ giỏ',
     comebackEmail: 'Email quay lại',
     newsletterWelcome: 'Email chào khi đăng ký nhận tin',
+    reminderTitle: 'Nhắc khách bỏ giỏ và chưa đặt cọc',
+    reminderHint: 'Giỏ hàng: nhắc sau 3 giờ, tặng mã CARTSAVE10 sau 24 giờ, nhắc lần cuối trước khi mã hết hạn. Đơn chưa cọc: nhắc sau 1 giờ, tặng ưu đãi sau 24 giờ, nhắc lần cuối sau khoảng 42 giờ. Mỗi khách nhận tối đa một ưu đãi trong 60 ngày, tổng giảm không quá 15% giá gốc. Sửa mức giảm của mã giỏ hàng ở mục Khuyến mãi.',
+    reminderEnabled: 'Bật chương trình nhắc khách',
+    reminderPercent: 'Ưu đãi cọc sớm (%)',
+    reminderMax: 'Giảm tối đa (đ)',
+    reminderPreview: 'Xem số khách sẽ nhận',
+    reminderPreviewResult: 'Nếu bật bây giờ: {cart} khách có giỏ hàng, {deposit} đơn chưa cọc, trong đó {backlog} thuộc hàng tồn đọng (gửi dần tối đa 50 mỗi ngày).',
+    reminderSave: 'Lưu chương trình nhắc',
     testTitle: 'Gửi thử',
     testEmail: 'Email nhận thử',
     testKind: 'Loại mail',

@@ -48,7 +48,8 @@ export type PartnerSaleDiscountBreakdown = {
   capAdjustmentAmount: number
   totalDiscountAmount: number
   amountAfterDiscount: number
-  primaryDiscount: 'voucher' | 'birthday' | null
+  /** The single extra offer applied on top of sale prices. */
+  primaryDiscount: 'voucher' | 'birthday' | 'loyalty' | null
   maxDiscountAmount: number
 }
 
@@ -154,46 +155,37 @@ export function resolvePartnerSaleDiscountBreakdown(
     siteSaleDiscountAmount - flashSaleDiscountAmount - calendarSaleDiscountAmount
   )
   const requestedVoucher = Math.min(regularEffectiveSubtotal, money(input.voucherDiscountAmount ?? 0))
-  const requestedBirthday =
-    requestedVoucher > 0
-      ? 0
-      : Math.min(
-          regularEffectiveSubtotal,
-          money((regularEffectiveSubtotal * percent(input.birthdayDiscountPercent)) / 100)
-        )
-  const primaryDiscount: PartnerSaleDiscountBreakdown['primaryDiscount'] =
-    requestedVoucher > 0 ? 'voucher' : requestedBirthday > 0 ? 'birthday' : null
-  const afterPrimary = Math.max(0, regularEffectiveSubtotal - requestedVoucher - requestedBirthday)
+  const requestedBirthday = Math.min(
+    regularEffectiveSubtotal,
+    money((regularEffectiveSubtotal * percent(input.birthdayDiscountPercent)) / 100)
+  )
   const requestedLoyalty = Math.min(
-    afterPrimary,
-    money((afterPrimary * percent(input.loyaltyDiscountPercent)) / 100)
+    regularEffectiveSubtotal,
+    money((regularEffectiveSubtotal * percent(input.loyaltyDiscountPercent)) / 100)
   )
   const maxDiscountAmount = money(
     (regularListSubtotal * PARTNER_ORDER_MAX_DISCOUNT_PERCENT) / 100
   )
-  const nonPriceRequested = requestedVoucher + requestedBirthday + requestedLoyalty
   const nonPriceBudget = Math.max(0, maxDiscountAmount - priceSaving)
-  let loyaltyDiscountAmount = requestedLoyalty
-  let voucherDiscountAmount = requestedVoucher
-  let birthdayDiscountAmount = requestedBirthday
-  let overflow = Math.max(0, nonPriceRequested - nonPriceBudget)
+  // One offer per order: the best one after the cap. On a tie the automatic offer
+  // wins, so a voucher is never spent for nothing.
+  const candidates = [
+    { kind: 'loyalty' as const, requested: requestedLoyalty },
+    { kind: 'birthday' as const, requested: requestedBirthday },
+    { kind: 'voucher' as const, requested: requestedVoucher },
+  ].map((row) => ({ ...row, applied: Math.min(row.requested, nonPriceBudget) }))
+  const best = candidates.reduce((top, row) => (row.applied > top.applied ? row : top))
+  const primaryDiscount: PartnerSaleDiscountBreakdown['primaryDiscount'] =
+    best.applied > 0 ? best.kind : null
+  const loyaltyDiscountAmount = primaryDiscount === 'loyalty' ? best.applied : 0
+  const birthdayDiscountAmount = primaryDiscount === 'birthday' ? best.applied : 0
+  const voucherDiscountAmount = primaryDiscount === 'voucher' ? best.applied : 0
 
-  const loyaltyCut = Math.min(loyaltyDiscountAmount, overflow)
-  loyaltyDiscountAmount -= loyaltyCut
-  overflow -= loyaltyCut
-  if (overflow > 0 && birthdayDiscountAmount > 0) {
-    const birthdayCut = Math.min(birthdayDiscountAmount, overflow)
-    birthdayDiscountAmount -= birthdayCut
-    overflow -= birthdayCut
-  }
-  if (overflow > 0 && voucherDiscountAmount > 0) {
-    const voucherCut = Math.min(voucherDiscountAmount, overflow)
-    voucherDiscountAmount -= voucherCut
-    overflow -= voucherCut
-  }
-
-  const appliedNonPrice = voucherDiscountAmount + birthdayDiscountAmount + loyaltyDiscountAmount
-  const capAdjustmentAmount = Math.max(0, nonPriceRequested - appliedNonPrice)
+  const appliedNonPrice = best.applied
+  const requestedBest = primaryDiscount
+    ? best.requested
+    : Math.max(...candidates.map((row) => row.requested))
+  const capAdjustmentAmount = Math.max(0, requestedBest - appliedNonPrice)
   const totalDiscountAmount = priceSaving + appliedNonPrice
   const amountAfterDiscount = Math.max(0, effectiveSubtotal - appliedNonPrice)
 
@@ -220,7 +212,7 @@ export function resolvePartnerSaleDiscountBreakdown(
 }
 
 /**
- * Extra money still stacked on already-sale unit prices (voucher XOR CMSN + loyalty).
+ * Extra money still stacked on already-sale unit prices (one of voucher / CMSN / loyalty).
  * Flash / calendar / Google are already in `effectiveUnitPrice` — do not feed those
  * into checkout-split `totalDiscount` or deposit is taken from the sale price twice.
  */

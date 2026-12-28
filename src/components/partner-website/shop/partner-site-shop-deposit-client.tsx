@@ -58,6 +58,12 @@ import { PartnerSiteDepositReassure } from '@/components/partner-website/shop/pa
 import { trackPartnerSiteDepositPage, trackPartnerSitePurchase } from '@/lib/partner-website/shop/partner-site-shop-tracking'
 import type { PartnerSiteShopTrackingLine } from '@/lib/partner-website/shop/partner-site-shop-tracking-types'
 import type { OrderCatalogContentItem } from '@/lib/partner-website/shop/order-catalog-content'
+import {
+  PARTNER_REMINDER_COPY,
+  fillReminderCopy,
+  reminderUntilLabel,
+  reminderVnd,
+} from '@/lib/messaging/partner-customer-reminder-copy'
 import { usePartnerSiteShop } from '@/lib/partner-website/shop/partner-site-shop-context'
 import {
   PartnerOrderDiscountBreakdown,
@@ -71,6 +77,24 @@ import {
   type ShopShipmentEventView,
   type ShopSiblingOrderView,
 } from '@/components/partner-website/shop/partner-site-order-fulfillment-bits'
+
+/** Ưu đãi cọc sớm còn hạn — nói rõ trừ vào tiền khi nhận hàng, tiền cọc giữ nguyên. */
+function resolveActiveDepositOfferNotice(
+  order: PartnerOrderDiscountFields,
+  locale: WebLocale
+): { title: string; detail: string } | null {
+  const amount = Math.round(Number(order.deposit_offer_amount) || 0)
+  const until = Date.parse(order.deposit_offer_expires_at ?? '')
+  if (amount <= 0 || order.deposit_offer_applied_at || !Number.isFinite(until) || until <= Date.now()) return null
+  const copy = PARTNER_REMINDER_COPY[locale].deposit
+  return {
+    title: fillReminderCopy(copy.offer, {
+      offer: reminderVnd(amount),
+      until: reminderUntilLabel(new Date(until)),
+    }),
+    detail: copy.offerHow,
+  }
+}
 
 function partialShopDepositPercent(value: unknown): number | null {
   const n = clampPartnerDepositPercent(value, 0)
@@ -622,6 +646,8 @@ export function PartnerSiteShopDepositClient({
       : String(order.payment_qr_url ?? '').trim()
   const bank = paymentDisplay?.kind === 'bank' ? paymentDisplay : null
 
+  const activeDepositOffer = resolveActiveDepositOfferNotice(order, locale)
+
   if (shouldShowDepositSuccessPage(order)) {
     const paid = Math.max(0, Math.round(Number(order.paid_amount ?? 0)))
     return (
@@ -756,6 +782,14 @@ export function PartnerSiteShopDepositClient({
         imageUrl={order.product_image_url}
         productUrl={order.product_url}
       />
+      {activeDepositOffer ? (
+        <p
+          role="status"
+          style={{ margin: '12px 0', padding: '12px 14px', borderRadius: 10, background: '#ecfdf5', color: '#065f46' }}
+        >
+          <strong>{activeDepositOffer.title}</strong> {activeDepositOffer.detail}
+        </p>
+      ) : null}
       <div className="pw-shop-deposit-money">
         <div>
           <p className="k">{t.depositTotalLabel}</p>

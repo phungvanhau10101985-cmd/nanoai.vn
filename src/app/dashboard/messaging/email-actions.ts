@@ -16,6 +16,11 @@ import {
 } from '@/lib/db/messaging-partner-email-management-pg'
 import { resolvePartnerDashboardAccessFromPg } from '@/lib/messaging/partner-dashboard-access'
 import { partnerStaffHasPerm } from '@/lib/messaging/partner-staff-permissions'
+import {
+  fetchPartnerCustomerReminderSettingsFromPg,
+  savePartnerCustomerReminderSettingsFromPg,
+} from '@/lib/db/messaging-partner-customer-reminders-pg'
+import { previewPartnerCustomerReminders } from '@/lib/messaging/partner-customer-reminders'
 import { runPartnerBirthdayPromoBatch } from '@/lib/messaging/partner-birthday-promo-batch'
 import { isValidPartnerEmail } from '@/lib/messaging/partner-email-normalize'
 import {
@@ -88,6 +93,48 @@ export async function savePartnerEmailSendSettingsAction(input: {
   if (!row) return { error: 'unavailable' }
   revalidateEmailPaths()
   return { ok: true as const }
+}
+
+export async function getPartnerCustomerReminderSettingsAction(partnerId: string) {
+  const auth = await requireUser()
+  if ('error' in auth) return { error: auth.error }
+  const gate = await assertEmailHub(auth.user.id, partnerId)
+  if ('error' in gate) return { error: gate.error }
+  return { ok: true as const, settings: await fetchPartnerCustomerReminderSettingsFromPg(partnerId) }
+}
+
+export async function savePartnerCustomerReminderSettingsAction(input: {
+  partnerId: string
+  enabled: boolean
+  depositOfferPercent: number
+  depositOfferMaxAmount: number
+}) {
+  const auth = await requireUser()
+  if ('error' in auth) return { error: auth.error }
+  const gate = await assertEmailHub(auth.user.id, input.partnerId)
+  if ('error' in gate) return { error: gate.error }
+  const ok = await savePartnerCustomerReminderSettingsFromPg({
+    partnerId: input.partnerId,
+    enabled: input.enabled === true,
+    depositOfferPercent: input.depositOfferPercent,
+    depositOfferMaxAmount: input.depositOfferMaxAmount,
+  })
+  if (!ok) return { error: 'unavailable' }
+  revalidateEmailPaths()
+  return { ok: true as const }
+}
+
+export async function previewPartnerCustomerRemindersAction(partnerId: string) {
+  const auth = await requireUser()
+  if ('error' in auth) return { error: auth.error }
+  const gate = await assertEmailHub(auth.user.id, partnerId)
+  if ('error' in gate) return { error: gate.error }
+  try {
+    return { ok: true as const, ...(await previewPartnerCustomerReminders(partnerId)) }
+  } catch (error) {
+    console.warn('[previewPartnerCustomerRemindersAction]', error)
+    return { error: 'unavailable' }
+  }
 }
 
 export async function runPartnerBirthdayPromoNowAction(partnerId: string) {

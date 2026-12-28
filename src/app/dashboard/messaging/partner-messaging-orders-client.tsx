@@ -231,6 +231,7 @@ function orderCodeDisplay(r: OrderRow): string {
 function tabTitle(t: OrdersT, key: PartnerAdminLifecycleTab): string {
   if (key === 'all') return t.tabAll
   if (key === 'waiting_deposit') return t.tabAwaitDeposit
+  if (key === 'deposit_overdue') return t.tabDepositOverdue
   if (key === 'waiting_ship') return t.tabAwaitShip
   if (key === 'shipping') return t.tabAwaitReceive
   if (key === 'delivered') return t.tabReceived
@@ -263,6 +264,7 @@ function tabCount(counts: PartnerOrderAdminTabCounts | null, key: PartnerAdminLi
   if (!counts) return null
   if (key === 'all') return counts.totalOrders
   if (key === 'waiting_deposit') return counts.waitingDepositOrders
+  if (key === 'deposit_overdue') return counts.depositOverdueOrders
   if (key === 'waiting_ship') return counts.waitingShipOrders
   if (key === 'shipping') return counts.shippingOrders
   if (key === 'delivered') return counts.deliveredOrders

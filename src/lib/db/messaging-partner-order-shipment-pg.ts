@@ -1,3 +1,4 @@
+import { listPartnerCustomerReminderEnabledIdsFromPg } from '@/lib/db/messaging-partner-customer-reminders-pg'
 import { sqlPartnerMpActorHasPerm } from '@/lib/db/messaging-partner-access-sql'
 import { toPgTimestamptz } from '@/lib/db/pg-timestamptz'
 import { pgQuery, pgQueryOne } from '@/lib/db/pg-query'
@@ -529,18 +530,21 @@ export async function fetchVietnamDepositHoldDueFromPg(limit = 80): Promise<
 > {
   if (!isPgConfigured()) return []
   try {
+    // Shop bật chương trình nhắc khách giữ tồn 48h (24h gốc + 24h) để ưu đãi cọc lần 2 còn hàng.
+    const reminderPartnerIds = await listPartnerCustomerReminderEnabledIdsFromPg()
     return await pgQuery<{ id: string; partnerId: string }>(
       `select o.id::text as id, o.partner_id::text as "partnerId"
        from public.messaging_partner_orders o
        where coalesce(o.fulfillment_source, 'vietnam') = 'vietnam'
          and o.stock_hold_expires_at is not null
          and o.stock_hold_expires_at <= now()
+           - case when o.partner_id = any($2::uuid[]) then interval '24 hours' else interval '0' end
          and o.stock_hold_released_at is null
          and o.status in ('awaiting_payment', 'payment_checking')
          and coalesce(o.required_amount, 0) > coalesce(o.paid_amount, 0)
        order by o.stock_hold_expires_at asc
        limit $1`,
-      [Math.max(1, Math.min(200, Math.floor(limit)))]
+      [Math.max(1, Math.min(200, Math.floor(limit))), reminderPartnerIds]
     )
   } catch (e) {
     const err = e as { code?: string }
@@ -582,6 +586,7 @@ export type PartnerDepositReminderDueRow = {
 export async function fetchPartnerDepositReminderDueFromPg(limit = 80): Promise<PartnerDepositReminderDueRow[]> {
   if (!isPgConfigured()) return []
   try {
+    const reminderPartnerIds = await listPartnerCustomerReminderEnabledIdsFromPg()
     return await pgQuery<PartnerDepositReminderDueRow>(
       `select o.id::text as id,
               o.partner_id::text as "partnerId",
@@ -603,9 +608,10 @@ export async function fetchPartnerDepositReminderDueFromPg(limit = 80): Promise<
            (o.deposit_reminded_at_2h is null and o.created_at <= now() - interval '2 hours')
            or (o.deposit_reminded_at_20h is null and o.created_at <= now() - interval '20 hours')
          )
+         and not (o.partner_id = any($2::uuid[]))
        order by o.created_at asc
        limit $1`,
-      [Math.max(1, Math.min(200, Math.floor(limit)))]
+      [Math.max(1, Math.min(200, Math.floor(limit))), reminderPartnerIds]
     )
   } catch (e) {
     const err = e as { code?: string }

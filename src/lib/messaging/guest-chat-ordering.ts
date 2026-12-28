@@ -954,10 +954,11 @@ export async function completeOrderCheckout(input: {
   const saleBreakdown = resolvePartnerSaleDiscountBreakdown({
     lines: priceLines,
     voucherDiscountAmount: validatedPromo?.requestedDiscountAmount ?? 0,
-    birthdayDiscountPercent: validatedPromo ? 0 : (bdayPct ?? 0),
+    birthdayDiscountPercent: bdayPct ?? 0,
     loyaltyDiscountPercent: loyaltyPct,
   })
-  const appliedPromo = validatedPromo
+  // Another offer won: keep the voucher in the wallet instead of spending it for 0đ.
+  const appliedPromo = validatedPromo && saleBreakdown.voucherDiscountAmount > 0
     ? {
         id: validatedPromo.id,
         code: validatedPromo.code,
@@ -1410,10 +1411,11 @@ export async function completeCartCheckout(input: {
   const saleBreakdown = resolvePartnerSaleDiscountBreakdown({
     lines: priceLines,
     voucherDiscountAmount: validatedPromo?.requestedDiscountAmount ?? 0,
-    birthdayDiscountPercent: validatedPromo ? 0 : (bdayPct ?? 0),
+    birthdayDiscountPercent: bdayPct ?? 0,
     loyaltyDiscountPercent: loyaltyPct,
   })
-  const appliedPromo = validatedPromo
+  // Another offer won: keep the voucher in the wallet instead of spending it for 0đ.
+  const appliedPromo = validatedPromo && saleBreakdown.voucherDiscountAmount > 0
     ? {
         id: validatedPromo.id,
         code: validatedPromo.code,
