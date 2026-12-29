@@ -102,7 +102,7 @@ const FIELD_LABELS: Record<string, Record<WebLocale, string>> = {
 }
 
 const SUPPLIER_RAW_SPEC_KEYS = ['supplier_specs_excerpt', 'hibox_specs_excerpt'] as const
-const VARIANT_TECH_KEYS = new Set(['color_swatches', 'pairs', 'source', 'slug'])
+const VARIANT_TECH_KEYS = new Set(['color_swatches', 'pairs', 'source', 'slug', 'size_weight_vn_kg'])
 const SPEC_WEB_PRIORITY_KEYS = [
   'upper_material',
   'lining_material',

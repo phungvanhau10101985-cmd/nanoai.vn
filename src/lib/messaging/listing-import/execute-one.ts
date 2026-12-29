@@ -21,6 +21,7 @@ import { compactListingImportProductInfoForWeb } from '@/lib/messaging/listing-i
 import { normalizeListingProductDataImageUrls } from '@/lib/messaging/listing-import/listing-import-alicdn-urls'
 import { reapplyListingLocaleOverlay } from '@/lib/messaging/listing-import/listing-import-body-specs'
 import { applyListingYearSanitizeToProductData } from '@/lib/messaging/listing-import/listing-import-year-sanitize'
+import { applyVnKgToScrapedSizes } from '@/lib/messaging/listing-import/size-weight-vn'
 import { scrapePandamallForImport } from '@/lib/messaging/listing-import/pandamall-scraper'
 import { stampScrapedCostCny } from '@/lib/messaging/listing-import/import-cost'
 import { mergeListingOverlayIntoProductData, preferListingChineseName } from '@/lib/messaging/listing-import/scrape-common'
@@ -119,6 +120,7 @@ export async function executeOneListingImport(input: {
         ? await scrapePandamallForImport(sourceUrl, input.partnerId)
         : await scrapeVipomallForImport(sourceUrl, input.partnerId)
     const productData = { ...scraped.productData }
+    applyVnKgToScrapedSizes(productData)
     mergeListingOverlayIntoProductData(productData, input.overlay)
     const scrapedBrand = findMajorWorldBrandInProductData(productData)
     if (scrapedBrand) return await blockBrand(scrapedBrand)

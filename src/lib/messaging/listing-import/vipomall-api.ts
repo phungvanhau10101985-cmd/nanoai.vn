@@ -14,6 +14,11 @@ import {
   normProductImageUrl,
   syntheticEngagementCounts,
 } from '@/lib/messaging/listing-import/scrape-common'
+import {
+  SIZE_WEIGHT_VN_KG_FLAG,
+  sizeLabelHasWeight,
+  sizeLabelsToVnKg,
+} from '@/lib/messaging/listing-import/size-weight-vn'
 
 const VIPOMALL_DETAIL_API = 'https://api-vipo.viettelpost.vn/listing/product/detail'
 const COLOR_PROP_RE = /颜色|色|màu|color/i
@@ -52,8 +57,10 @@ function skuInStock(sku: Record<string, unknown>): boolean {
   return Number.isFinite(n) ? n > 0 : true
 }
 
-function skuPropValues(sku: Record<string, unknown>): { kind: string; value: string }[] {
-  const out: { kind: string; value: string }[] = []
+type SkuProp = { kind: string; value: string; original: string }
+
+function skuPropValues(sku: Record<string, unknown>): SkuProp[] {
+  const out: SkuProp[] = []
   const props = Array.isArray(sku.sku_prop_list) ? sku.sku_prop_list : []
   for (const prop of props) {
     if (!prop || typeof prop !== 'object') continue
@@ -61,9 +68,24 @@ function skuPropValues(sku: Record<string, unknown>): { kind: string; value: str
     const value = cleanText(rec.value_name || rec.original_value_name, 160)
     if (!value) continue
     const propName = cleanText(rec.prop_name || rec.original_prop_name, 80)
-    out.push({ kind: propKind(propName), value })
+    out.push({ kind: propKind(propName), value, original: cleanText(rec.original_value_name, 160) })
   }
   return out
+}
+
+/** Nhãn size về kg, đối chiếu nhãn gốc 斤 mà API trả kèm bản dịch. */
+function weightLabelResolver(skus: unknown[]): (prop: SkuProp) => string {
+  const keyOf = (p: SkuProp) => `${p.value}\u0000${p.original}`
+  const props = new Map<string, SkuProp>()
+  for (const sku of skus) {
+    if (!sku || typeof sku !== 'object' || !skuInStock(sku as Record<string, unknown>)) continue
+    for (const p of skuPropValues(sku as Record<string, unknown>)) {
+      if (p.kind === 'size' || sizeLabelHasWeight(p.original)) props.set(keyOf(p), p)
+    }
+  }
+  const converted = sizeLabelsToVnKg([...props.values()].map((p) => ({ label: p.value, original: p.original })))
+  const byKey = new Map([...props.keys()].map((key, i) => [key, converted[i]]))
+  return (p) => byKey.get(keyOf(p)) ?? p.value
 }
 
 function htmlToText(rawHtml: string): string {
@@ -148,6 +170,7 @@ export function vipomallApiDetailToProductData(
   platformType: number
 ): Record<string, unknown> {
   const rawSkus = Array.isArray(detail.product_sku_info_list) ? detail.product_sku_info_list : []
+  const labelInKg = weightLabelResolver(rawSkus)
   const parsed: ParsedSku[] = []
   for (const item of rawSkus) {
     if (!item || typeof item !== 'object') continue
@@ -155,7 +178,7 @@ export function vipomallApiDetailToProductData(
     if (!skuInStock(sku)) continue
     const cny = skuCny(sku)
     if (cny <= 0) continue
-    const props = skuPropValues(sku)
+    const props = skuPropValues(sku).map((p) => ({ ...p, value: labelInKg(p) }))
     let color = ''
     let size = ''
     const extras: string[] = []
@@ -297,7 +320,11 @@ export function vipomallApiDetailToProductData(
     vipomall_platform_type: platformType,
   }
   if (colorsOut.length && !sizes.length) variants.variant_only = true
-  if (sizes.length) variants.sizes = sizes
+  if (sizes.length) {
+    variants.sizes = sizes
+    // Đã đối chiếu nhãn gốc: applyVnKgToScrapedSizes không suy đoán lại.
+    variants[SIZE_WEIGHT_VN_KG_FLAG] = true
+  }
   if (pairs.length) {
     variants.price_pairs = pairs.map((p) => ({
       color: p.color || '',
