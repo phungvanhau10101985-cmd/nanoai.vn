@@ -22,7 +22,25 @@ import {
   sanitizeFashionFitQuestionForBag,
   stripAlreadyKnownFitQuestions,
 } from '@/lib/messaging/partner-ai-fit-question'
-import { finalizeFashionSizeCustomerMessage } from '@/lib/messaging/fashion-size-recommendation'
+import { finalizeProductMeasureReply } from '@/lib/messaging/partner-ai-shop-answer-rules'
+import { finalizeOrderRequestReply } from '@/lib/messaging/partner-ai-order-request'
+import { finalizeOrderPhoneAsk } from '@/lib/messaging/partner-ai-order-phone-ask'
+import { finalizeOrderPlacedReply } from '@/lib/messaging/partner-ai-order-placed'
+import { dropUnreachableShopDial } from '@/lib/messaging/partner-ai-shop-unreachable'
+import { zaloContactFromShopGuidance } from '@/lib/messaging/partner-ai-phone-lead'
+import { kickShopAdminEmailRetry } from '@/lib/messaging/partner-shop-admin-email'
+import { rewriteInChatOrderClaim } from '@/lib/messaging/partner-ai-web-checkout'
+import { finalizeDepositReply } from '@/lib/messaging/partner-ai-deposit-amount'
+import { finalizeWashCareReply } from '@/lib/messaging/partner-ai-wash-care'
+import {
+  appendNoReturnSizeNotice,
+  applyCustomerAddress,
+  rewriteReadyStockClaim,
+} from '@/lib/messaging/partner-ai-reply-consistency'
+import {
+  dropRepeatedUsualSizeQuestion,
+  finalizeFashionSizeCustomerMessage,
+} from '@/lib/messaging/fashion-size-recommendation'
 import {
   customerRequiresCombinationLock,
   inventoryTextHasCombinationLock,
@@ -85,6 +103,11 @@ function sanitizeFashionPartnerAiMessage(
   out = rewriteShoeHeightWeightFitQuestion(out, row)
   if (isFashionPartner) out = sanitizeFashionSizeWeightMessageForCustomer(out)
   return out
+}
+
+/** Lỗi mạng hoặc phản hồi rỗng thì gọi lại một lần, để khách không bị bỏ trống. */
+function isTransientPartnerLlmError(error: string): boolean {
+  return /fetch failed|properties of null|Empty model output|Unexpected (?:end|token)|timeout|ECONN|socket/i.test(error)
 }
 
 function hasVisionRepickSelection(raw: Json | null | undefined): boolean {
@@ -273,6 +296,14 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         isItPartner,
         deterministicSizeRecommendation,
         knownCustomerFit,
+        usualSizeAlreadyAsked,
+        threadCustomerAddress,
+        washCare,
+        deposit,
+        orderRequest,
+        orderPhoneAsk,
+        orderPlaced,
+        shopUnreachable,
         fitProductSizes,
       } = await buildPartnerAiContext(
         job.partner_id,
@@ -529,7 +560,7 @@ async function runMessagingPartnerAiJobBatchUsingPg(
           conversation: conv,
           settings,
           body: enforceConfiguredGenderAddressing(
-            dict.partnerGuestChat.productSearchTemplateMessage,
+            rewriteInChatOrderClaim(dict.partnerGuestChat.productSearchTemplateMessage, settings),
             configuredGender
           ),
           rawPayload: rawProductSearchTemplate,
@@ -594,11 +625,14 @@ async function runMessagingPartnerAiJobBatchUsingPg(
               ...(partnerAiCtaStrategy ? { partner_ai_cta_strategy: partnerAiCtaStrategy } : {}),
               partner_ai_pipeline_branch: partnerAiRouteIntent,
             } as unknown as Json
-            const cachedMessage = sanitizeFashionPartnerAiMessage(
-              cached.message_text,
+            const cachedClean = sanitizeFashionPartnerAiMessage(
+              rewriteInChatOrderClaim(cached.message_text, settings),
               inboundAnchoredConsultRow,
               isFashionPartner
             )
+            const cachedMessage = isFashionPartner
+              ? rewriteReadyStockClaim(cachedClean, settings.product_consultation_context)
+              : cachedClean
             const dCache = await deliverAutomatedPartnerMessage({
               conversation: conv,
               settings,
@@ -629,10 +663,15 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         continue
       }
 
-      const llm = await deepseekPartnerChat(system, user, {
+      const llmTelemetry = {
         feature: 'messaging-partner-ai-job',
         userId: conv.linked_user_id ?? null,
-      })
+      }
+      let llm = await deepseekPartnerChat(system, user, llmTelemetry)
+      if (llm.error && isTransientPartnerLlmError(llm.error)) {
+        await new Promise((resolve) => setTimeout(resolve, 1500))
+        llm = await deepseekPartnerChat(system, user, llmTelemetry)
+      }
       if (llm.error || !llm.text) {
         await setPartnerAiJobStatus(job.id, { status: 'failed', error: llm.error || 'empty llm' })
         failed += 1
@@ -712,13 +751,39 @@ async function runMessagingPartnerAiJobBatchUsingPg(
           ? lastConsultedRow
           : null)
       const finalizeAndGuardFitMessage = (rawMessage: string): string => {
-        const sanitized = sanitizeFashionPartnerAiMessage(rawMessage, fitQuestionGuardRow, isFashionPartner)
+        const sanitized = sanitizeFashionPartnerAiMessage(
+          rewriteInChatOrderClaim(rawMessage, settings),
+          fitQuestionGuardRow,
+          isFashionPartner
+        )
         const finalized = finalizeFashionSizeCustomerMessage(sanitized, deterministicSizeRecommendation)
-        return isFashionPartner
-          ? stripAlreadyKnownFitQuestions(finalized, fitQuestionGuardRow, knownCustomerFit, {
-              sizes: fitProductSizes,
-            })
-          : finalized
+        if (!isFashionPartner) return finalized
+        const stripped = stripAlreadyKnownFitQuestions(finalized, fitQuestionGuardRow, knownCustomerFit, {
+          sizes: fitProductSizes,
+        })
+        const measured = finalizeProductMeasureReply({
+          message: usualSizeAlreadyAsked ? dropRepeatedUsualSizeQuestion(stripped, inboundForAi) : stripped,
+          customerText: inboundForAi,
+          guidance: settings.product_consultation_context,
+          row: fitQuestionGuardRow,
+        })
+        const cared = finalizeWashCareReply({ message: measured, care: washCare })
+        const depositChecked = finalizeDepositReply({
+          message: cared,
+          guidance: settings.product_consultation_context,
+          deposit,
+          customerText: inboundForAi,
+        })
+        const consistent = finalizeOrderRequestReply({
+          message: appendNoReturnSizeNotice(
+            rewriteReadyStockClaim(depositChecked, settings.product_consultation_context),
+            fitProductSizes
+          ),
+          context: orderRequest,
+          guidance: settings.product_consultation_context,
+          shopDial: zaloContactFromShopGuidance(settings.product_consultation_context).dial,
+        })
+        return configuredGender ? consistent : applyCustomerAddress(consistent, threadCustomerAddress)
       }
       parsed = {
         ...parsed,
@@ -730,6 +795,16 @@ async function runMessagingPartnerAiJobBatchUsingPg(
               )
             : finalizeAndGuardFitMessage(parsed.message),
       }
+      const phoneAsk = finalizeOrderPhoneAsk(parsed.message, orderPhoneAsk)
+      parsed = {
+        ...parsed,
+        message: dropUnreachableShopDial(
+          finalizeOrderPlacedReply(phoneAsk.message, Boolean(orderPlaced)),
+          Boolean(shopUnreachable),
+          zaloContactFromShopGuidance(settings.product_consultation_context).dial
+        ),
+        products: orderPlaced ? [] : parsed.products,
+      }
       const productsWithVideo = await enrichPartnerAiProductCardsWithInventoryVideoFromPg(
         job.partner_id,
         parsed.products
@@ -740,6 +815,7 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         model,
         usage: llm.usage ?? null,
         ai_product_cards: productsWithVideo,
+        ...(phoneAsk.asked ? { order_phone_asked: true } : {}),
         ...(partnerAiRouteIntent ? { partner_ai_route_intent: partnerAiRouteIntent } : {}),
         ...(partnerAiSalesStage ? { partner_ai_sales_stage: partnerAiSalesStage } : {}),
         ...(partnerAiCtaStrategy ? { partner_ai_cta_strategy: partnerAiCtaStrategy } : {}),
@@ -855,6 +931,7 @@ export async function runMessagingPartnerAiJobBatch(
   if (!isPgConfigured()) {
     return { claimed: 0, completed: 0, skipped: 0, failed: 0 }
   }
+  kickShopAdminEmailRetry()
   try {
     const pg = await runMessagingPartnerAiJobBatchUsingPg(limit)
     if (pg !== null) return pg

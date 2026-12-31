@@ -38,6 +38,8 @@ export type PartnerShippingLookupHit = {
   emsEvents: Array<{ description: string; address: string; tracedAt: string }>
   fulfillmentSource?: 'vietnam' | 'china' | ''
   sourcePlatform?: string
+  /** Ngày đặt đơn (ISO) nếu nguồn tra cứu có trả. */
+  createdAt?: string
   shipmentEvents?: Array<{ stepKey: string; title: string; status: string; scheduledAt: string | null; completedAt: string | null }>
   httpStatus: number
 }
@@ -234,6 +236,7 @@ function parseHit(payload: Record<string, unknown>, httpStatus: number): Partner
       160
     ),
     emsEvents,
+    createdAt: str(order?.created_at, 40),
     httpStatus,
   }
 }
@@ -623,7 +626,9 @@ function formatShipmentEventsLine(hit: PartnerShippingLookupHit, loc: string): s
 /** Tin trả khách từ dữ liệu live — gọn, không lặp SĐT / chuỗi EMS kỹ thuật. */
 export function formatShippingLookupCustomerReply(
   hit: PartnerShippingLookupHit,
-  uiLocale?: string | null
+  uiLocale?: string | null,
+  /** Câu ngày đặt / đơn chậm đã soạn sẵn (tiếng Việt), thay câu kết chung. */
+  timingLine?: string | null
 ): string {
   const loc = locPrefix(uiLocale)
   const delivered = isDeliveredHit(hit)
@@ -681,7 +686,9 @@ export function formatShippingLookupCustomerReply(
     items,
     formatShipmentEventsLine(hit, loc),
     events,
-    lookupClosingLine(loc, { delivered, depositLike, shippingLike: shippingLike && !delivered }),
+    timingLine && !/^(?:en|zh|ja|ko)/.test(loc)
+      ? timingLine
+      : lookupClosingLine(loc, { delivered, depositLike, shippingLike: shippingLike && !delivered }),
   ]
     .filter(Boolean)
     .join('\n')

@@ -90,6 +90,12 @@ Create a **second** shot that is clearly different from the first, still **phone
 
 No text, no watermark, no logos, no price tags in frame. Output only the generated image.`
 
+/**
+ * Chủ shop chọn không gửi ảnh do máy tạo khi khách xin ảnh thật; mời khách nhắn Zalo để nhân viên gửi ảnh chụp.
+ * Đổi thành true thì luồng tạo ảnh bên dưới chạy lại.
+ */
+const SEND_GENERATED_REAL_USE_IMAGE: boolean = false
+
 export type PartnerRealUseImageFollowup = {
   publicUrl: string
   storagePath: string
@@ -216,6 +222,7 @@ export async function enrichInventoryRealUseImageIfNeeded(
     realUseFollowup: null as PartnerRealUseImageFollowup | null,
     realUsePhotoLimitExceeded: false,
   }
+  if (!SEND_GENERATED_REAL_USE_IMAGE) return empty
   if (!isPgConfigured() || !customerMessageAsksAboutRealUsePhoto(latestCustomerMessage)) {
     return empty
   }

@@ -397,6 +397,16 @@ export function inboundTextLooksLikeSizeExchangePolicyAsk(raw: string): boolean 
   return SIZE_EXCHANGE_POLICY_ASK_RE.test(msg)
 }
 
+/** «Có được kiểm tra trong lúc nhận hàng ko» — hỏi quyền xem hàng trước khi trả tiền, không phải tra đơn. */
+const INSPECT_ON_RECEIPT_POLICY_ASK_RE =
+  /(?:được|duoc|dc|cho)\s*(?:kiểm|kiem|xem|thử|thu|mở|đồng\s*kiểm)(?!.{0,40}(?:đơn|sđt|sdt)).{0,40}(?:nhận|nhan)\s*(?:hàng|hang)|(?:nhận|nhan)\s*(?:hàng|hang).{0,16}(?:được|duoc|dc)\s*(?:kiểm|kiem|xem|thử|mở)/i
+
+export function inboundTextLooksLikeInspectOnReceiptPolicyAsk(raw: string): boolean {
+  const msg = normalizeCustomerMessageForInventorySearch(raw)
+  if (!msg || ORDER_CODE_IN_TEXT_RE.test(msg)) return false
+  return INSPECT_ON_RECEIPT_POLICY_ASK_RE.test(msg)
+}
+
 /**
  * Hỏi chính sách shop (cọc / giao / đổi trả / đổi size trước mua / COD) — LLM `policy_or_order_support`.
  * **Không** phải tra cứu một đơn (không hỏi DH/SĐT).
@@ -407,6 +417,7 @@ export function inboundTextLooksLikeShopPolicyAsk(raw: string): boolean {
   if (inboundTextLooksLikeLeadTimePolicyAsk(raw)) return true
   if (inboundTextLooksLikePaymentMethodPolicyAsk(raw)) return true
   if (inboundTextLooksLikeSizeExchangePolicyAsk(raw)) return true
+  if (inboundTextLooksLikeInspectOnReceiptPolicyAsk(raw)) return true
   return false
 }
 

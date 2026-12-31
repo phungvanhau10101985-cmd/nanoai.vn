@@ -20,6 +20,7 @@ import {
 import { productCodesFromImageSignalText } from '@/lib/messaging/partner-ai-photo-item-consult'
 import {
   fetchLastOutboundCustomerCareMessageBodyPg,
+  fetchOutboundPayloadsAndBodiesNewestFirstPg,
   mergeConversationUiLocaleFromPg,
   mergeCustomerCareMessageRawPayloadPatchPg,
   resolveLinkedUserIdForCustomerCarePg,
@@ -57,6 +58,7 @@ import {
   captionShouldSkipProductVision,
   type AfterSalesImageDetection,
 } from '@/lib/messaging/partner-ai-after-sales-image'
+import { buildViNoExactPhotoMatchReply } from '@/lib/messaging/partner-ai-shop-answer-rules'
 import { isLikelyVideoOrStreamUrl } from '@/lib/messaging/is-likely-video-url'
 import type { GuestProfileGender } from '@/lib/db/messaging-guest-pg'
 import { trackFromUsageMetadata } from '@/lib/track-ai-usage'
@@ -415,12 +417,33 @@ function buildViReminderFollowUpFromCustomerText(text: string, address: 'anh' | 
   return `${cap} chọn giúp em 1 mẫu trước, em tư vấn chi tiết đúng ý ${address} ngay ạ.`
 }
 
+/** Shop thời trang: ảnh chưa khớp đúng mẫu nào thì gửi câu nói thẳng; ảnh sau không lặp nguyên câu. */
+async function fashionPhotoReplyState(
+  partnerId: string,
+  conversationId: string
+): Promise<{ alreadySaid: boolean } | null> {
+  try {
+    const partner = await fetchMessagingPartnerByIdFromPg(partnerId)
+    if (partner?.industry_key !== 'fashion') return null
+    const recent = await fetchOutboundPayloadsAndBodiesNewestFirstPg(conversationId, 6)
+    return {
+      alreadySaid: recent.some(
+        (row) => (row.raw_payload as { source?: unknown } | null)?.source === 'guest_vision_pick_reminder'
+      ),
+    }
+  } catch (e) {
+    console.warn('[widget-guest-post] photo reply state', e)
+    return null
+  }
+}
+
 function buildVisionPickReminder(
   uiLocale?: string | null,
   productGender?: GuestProfileGender | null,
   productType?: string | null,
   customerText?: string | null,
-  customerGender?: GuestProfileGender | null
+  customerGender?: GuestProfileGender | null,
+  fashionShop?: { alreadySaid: boolean } | null
 ): string {
   const locale = normalizeWebLocale(String(uiLocale ?? '').trim()) ?? 'vi'
   const typeLabel = productTypeLabelForLocale(locale, productType)
@@ -439,6 +462,7 @@ function buildVisionPickReminder(
   if (locale === 'ko') {
     return '보내주신 이미지와 비슷한 상품 샘플을 찾았어요. 상담받고 싶은 상품을 먼저 선택해 주세요.'
   }
+  if (fashionShop) return buildViNoExactPhotoMatchReply(typeLabel, viAddress, viFollow, fashionShop.alreadySaid)
   return `Em tìm thêm vài mẫu ${typeLabel} để ${viAddress} tham khảo. ${viFollow}`
 }
 
@@ -886,7 +910,8 @@ async function processGuestImageFollowUp(
             detectedProductGender,
             detectedProductType,
             captionTrim,
-            ctx.configuredGuestGender
+            ctx.configuredGuestGender,
+            await fashionPhotoReplyState(ctx.partnerId, ctx.conversationId)
           ),
       rawPayload: {
         source: purchaseIntentOnImage

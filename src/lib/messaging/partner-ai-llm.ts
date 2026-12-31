@@ -12,15 +12,53 @@ import {
   annotateFashionSizeWeightTextForAi,
   FASHION_CHINESE_JIN_SIZE_WEIGHT_AI_PROMPT,
 } from '@/lib/messaging/fashion-size-weight-units'
+import { sizeLabelsWithKgForAi } from '@/lib/messaging/fashion-size-weight-chart'
 import {
   extractKnownCustomerFitInfo,
   fashionSizeRecommendationPrompt,
   formatKnownCustomerFitPromptBlock,
+  recentShopAskedUsualSize,
   resolveFashionSizeRecommendation,
   sizeSignalTextFromRecentInbound,
   type FashionSizeRecommendation,
   type KnownCustomerFitInfo,
 } from '@/lib/messaging/fashion-size-recommendation'
+import { footLengthWithoutProductPrompt } from '@/lib/messaging/fashion-size-foot-length'
+import { hiddenProductMeasureText } from '@/lib/messaging/partner-ai-product-measure-line'
+import {
+  buildWashCareContext,
+  inboundTextAsksWashCare,
+  washCarePromptNote,
+  type WashCareContext,
+} from '@/lib/messaging/partner-ai-wash-care'
+import {
+  missingOrderPhonePromptNote,
+  orderRequestContext,
+  orderRequestPromptNote,
+  type OrderRequestContext,
+} from '@/lib/messaging/partner-ai-order-request'
+import {
+  orderPhoneAskPromptNote,
+  resolveOrderPhoneAsk,
+  type OrderPhoneAsk,
+} from '@/lib/messaging/partner-ai-order-phone-ask'
+import { inboundTextSaysOrderPlaced, orderPlacedPromptNote } from '@/lib/messaging/partner-ai-order-placed'
+import { shopReportedUnreachable, shopUnreachablePromptNote } from '@/lib/messaging/partner-ai-shop-unreachable'
+import { zaloContactFromShopGuidance } from '@/lib/messaging/partner-ai-phone-lead'
+import {
+  customerSizeChoice,
+  customerSizeChoicePrompt,
+  releaseSizeForCustomerChoice,
+} from '@/lib/messaging/partner-ai-customer-order-choice'
+import { shopOrdersOnWeb, webCheckoutRouterLines } from '@/lib/messaging/partner-ai-web-checkout'
+import { buildDepositContext, type DepositContext } from '@/lib/messaging/partner-ai-deposit-amount'
+import { inboundTextAsksProductMeasure, shopAnswerRulesPromptNote } from '@/lib/messaging/partner-ai-shop-answer-rules'
+import {
+  customerAddressPromptNote,
+  noReturnSizesPromptNote,
+  resolveCustomerAddress,
+  type CustomerAddress,
+} from '@/lib/messaging/partner-ai-reply-consistency'
 import {
   inventoryRowLooksLikeBagAccessory,
   inventoryRowLooksLikeShoes,
@@ -226,7 +264,7 @@ function formatInventoryLines(
         ? ` — Thông số/mô tả: ${clip(maybeAnnotate(r.description.trim()))}`
         : ''
       const img = r.image_url?.trim()
-        ? ` | Ảnh chính sản phẩm (URL — nguồn duy nhất để tạo ảnh chi tiết chất liệu và ảnh đời thường/góc tự nhiên): ${r.image_url.trim()}`
+        ? ` | Ảnh chính sản phẩm (URL — nguồn duy nhất để tạo ảnh chi tiết chất liệu): ${r.image_url.trim()}`
         : ''
       const pu = r.product_url?.trim()
       const page =
@@ -246,13 +284,18 @@ function formatInventoryLines(
       const matImg = r.material_detail_image_url?.trim()
         ? ` | Ảnh chi tiết chất liệu/màu (đã lưu, sinh từ ảnh chính): ${r.material_detail_image_url.trim()}`
         : ''
-      const ru1 = r.real_use_image_url?.trim()
-      const ru2 = r.real_use_image_url_2?.trim()
-      const realUseImg =
-        ru1 || ru2
-          ? ` | Ảnh đời thường — nhìn sản phẩm chân thực (đã lưu${ru1 && ru2 ? ', tối đa 2 ảnh' : ''}, sinh từ ảnh chính):${ru1 ? ` [1] ${ru1}` : ''}${ru2 ? ` [2] ${ru2}` : ''}`
-          : ''
-      return `${i + 1}. ${r.name.trim()}${sku}${desc}${colors}${mat}${img}${matImg}${realUseImg}${stock}${price}${page}${video}${extra}`
+      const sizeList = Array.isArray(r.sizes_json)
+        ? r.sizes_json.map((s) => String(s ?? '').trim()).filter(Boolean).slice(0, 30)
+        : []
+      const sizes = sizeList.length
+        ? ` | Size shop có (đủ danh sách, không có size khác): ${maybeAnnotate((annotateSizes ? sizeLabelsWithKgForAi(sizeList) : sizeList).join(', '))}`
+        : ''
+      const measure = hiddenProductMeasureText(
+        r,
+        `${r.name}\n${(r.description ?? '').trim().slice(0, 900)}\n${(r.consult_note ?? '').trim().slice(0, 700)}`
+      )
+      const measures = measure ? ` | Số đo sản phẩm shop đã ghi (khách hỏi thì báo đúng số này, giữ nguyên chữ «khoảng»): ${measure}` : ''
+      return `${i + 1}. ${r.name.trim()}${sku}${desc}${colors}${sizes}${measures}${mat}${img}${matImg}${stock}${price}${page}${video}${extra}`
     })
     .join('\n')
 }
@@ -925,6 +968,22 @@ export async function buildPartnerAiContext(
   itFeatureLinkRows: Database['public']['Tables']['messaging_partner_inventory']['Row'][] | null
   deterministicSizeRecommendation: FashionSizeRecommendation | null
   knownCustomerFit: KnownCustomerFitInfo | null
+  /** Shop vừa hỏi khách hay mặc size gì — không hỏi lại. */
+  usualSizeAlreadyAsked?: boolean
+  /** Cách gọi khách trong cuộc chat, dùng khi khách chưa khai giới tính. */
+  threadCustomerAddress?: CustomerAddress | null
+  /** Khách hỏi giặt, vệ sinh: phần dữ liệu mẫu có ghi. Không hỏi thì null. */
+  washCare?: WashCareContext | null
+  /** Giá mẫu đang nói để máy tính tiền cọc và soát lại số AI viết. */
+  deposit?: DepositContext | null
+  /** Khách đã nhờ shop lên đơn và để số: nhân viên đã được báo qua email. */
+  orderRequest?: OrderRequestContext | null
+  /** Khách muốn đặt mà chưa để số: xin một lần ở câu trả lời này, hoặc đã xin rồi. */
+  orderPhoneAsk?: OrderPhoneAsk | null
+  /** Khách nói đã đặt rồi: không mời bấm Mua ngay nữa. */
+  orderPlaced?: boolean
+  /** Khách đã báo không liên lạc được số shop: không đọc lại số đó. */
+  shopUnreachable?: boolean
   fitProductSizes: string[] | null
 }> {
   const effectiveLocaleOpts = await resolvePartnerAiLocaleOpts(conversationId, localeOpts)
@@ -1274,6 +1333,8 @@ export async function buildPartnerAiContext(
         heuristicClarifyShoppingIntent
       ))
   if (useClarifyShoppingBranch) {
+    const washCare: WashCareContext | null =
+      isFashionPartner && inboundTextAsksWashCare(latestCustomerMessage) ? buildWashCareContext([], latestCustomerMessage) : null
     const transcriptBlock = formatPartnerAiTranscriptLines(chronological)
     const clarifyUser = buildPartnerAiClarifyShoppingIntentUser(
       effectiveLocaleOpts,
@@ -1286,7 +1347,9 @@ export async function buildPartnerAiContext(
     return {
       system: `${buildPartnerAiClarifyShoppingIntentSystem(settings, effectiveLocaleOpts)}
 ${humanShopFactsBlock}`,
-      user: guestProfileBlockForAi ? `${clarifyUser}\n\n${guestProfileBlockForAi}\n` : clarifyUser,
+      user: `${guestProfileBlockForAi ? `${clarifyUser}\n\n${guestProfileBlockForAi}\n` : clarifyUser}${
+        isFashionPartner ? footLengthWithoutProductPrompt(latestCustomerMessage) : ''
+      }${washCarePromptNote(washCare)}`,
       materialDetailFollowup: null,
       materialDetailImageRequest: null,
       realUseFollowup: null,
@@ -1310,6 +1373,7 @@ ${humanShopFactsBlock}`,
       itFeatureLinkRows: null,
       deterministicSizeRecommendation: null,
       knownCustomerFit: null,
+      washCare,
       fitProductSizes: null,
     }
   }
@@ -1744,13 +1808,17 @@ Bắt buộc (khi khách chưa đổi sang mẫu khác): trả lời bằng các
       ? `
 - **Đặt hàng trên chat (thẻ SP có nút «Mua ngay»):** Khi đã nêu chính sách cọc / quy trình mua **và** JSON có **thẻ sản phẩm** (trường \`products\` không rỗng) — **không** kết tin bằng câu hỏi kiểu «muốn lấy màu nào và size nào để shop báo giá cọc cụ thể», «cho em biết màu size để báo cọc» — vì màu, size và số cọc được **chọn/ xem trong form** sau khi bấm Mua ngay. Hãy kết bằng **một câu ngắn, dễ hiểu**: khách **bấm «Mua ngay»** trên thẻ rồi **điền thông tin nhận hàng và hoàn tất đơn** (có thể diễn đạt gọn: «bấm Mua ngay và hoàn thành đơn hàng»). Chỉ hỏi màu/size trực tiếp trong **message** khi **không** gửi thẻ, hoặc khi khách hỏi tư vấn chưa định đặt.`
       : ''
+  const webCheckoutLines = webCheckoutRouterLines(settings)
   const salesConversionRouterBlock = `
 [Sales conversion router — bắt buộc áp dụng]
-- Mục tiêu là giúp khách đi tới bước **bấm Mua ngay trên thẻ để tạo đơn ngay trong chat** khi phù hợp, nhưng vẫn trả lời đúng câu hỏi trước.
+- ${webCheckoutLines?.goal ?? 'Mục tiêu là giúp khách đi tới bước **bấm Mua ngay trên thẻ để tạo đơn ngay trong chat** khi phù hợp, nhưng vẫn trả lời đúng câu hỏi trước.'}
 - \`soft_explore\`: trả lời ngắn + mời khách xem thẻ sản phẩm; không ép chốt.
 - \`fit_question\`: trả lời lợi ích + hỏi tối đa **1 câu** để chốt size/dáng/nhu cầu; nếu đã có thẻ và thông tin đủ, có thể nhắc nhẹ bấm Mua ngay.
 - \`reassure_then_cta\`: xử lý lăn tăn (giá/size/cọc/không vừa) bằng dữ liệu thật/chính sách rồi mời thao tác nhẹ; không hứa ngoài chính sách.
-- \`buy_now\`: nếu JSON có \`products\` khác rỗng và shop đang dùng mua trong chat, kết tin phải có CTA rõ: **bấm “Mua ngay” trên thẻ để lên đơn/hoàn tất đơn trong chat**. Không thay CTA này bằng hỏi màu/size nếu form Mua ngay đã cho chọn.
+${
+  webCheckoutLines?.buyNow ??
+  '- `buy_now`: nếu JSON có `products` khác rỗng và shop đang dùng mua trong chat, kết tin phải có CTA rõ: **bấm “Mua ngay” trên thẻ để lên đơn/hoàn tất đơn trong chat**. Không thay CTA này bằng hỏi màu/size nếu form Mua ngay đã cho chọn.'
+}
 - \`no_cta\`: chỉ trả lời/hỏi rõ/chính sách, không thúc mua.
 `
   const salesConversionStageBlock = `
@@ -1855,9 +1923,9 @@ ${alwaysIncludedShopAiContextBlock}
 ${salesDefaultBlock}${salesConversionRouterBlock}
 Chỉ giới thiệu sản phẩm từ danh sách đó. Khi giới thiệu hoặc so sánh mặt hàng cụ thể, ưu tiên nói **lợi ích cho khách** (thẩm mỹ, độ phù hợp, sự thoải mái…) xuất phát từ thông tin trong kho, không chỉ đọc giá/mã. Nếu không có đúng sản phẩm trong danh sách, nói rõ chưa thấy thông tin khớp và chuyển hướng tư vấn: hỏi khách có muốn xem sản phẩm tương tự đang có trong kho không.
 Khi khách hỏi về chất liệu/vải/vật liệu: ưu tiên trả lời theo trường "Chất liệu (đã lưu/kho)" hoặc mô tả/ghi chú trong dòng kho nếu có; không bịa chất liệu ngoài dữ liệu đã cho. nan/null/n/a là chưa có. Không thêm chữ thật nếu tên, mô tả và chất liệu không có chữ thật.
-Trong mỗi dòng kho, **ảnh chính sản phẩm (URL)** là ảnh gốc shop khai báo; hệ thống dùng đúng ảnh đó làm nguồn để tạo (1) ảnh chi tiết chất liệu/màu và (2) ảnh **đời thường / góc tự nhiên** (nhìn sản phẩm chân thực) — không dùng ảnh khác làm nguồn, và **không** gọi các ảnh sinh ra là "ảnh tham khảo" khi nói với khách.
+Trong mỗi dòng kho, **ảnh chính sản phẩm (URL)** là ảnh gốc shop khai báo; hệ thống dùng đúng ảnh đó làm nguồn để tạo ảnh chi tiết chất liệu/màu — không dùng ảnh khác làm nguồn, và **không** gọi ảnh đó là ảnh chụp thực tế.
 Nếu trong kho có "Ảnh chi tiết chất liệu/màu (đã lưu)" kèm URL, đó là ảnh phóng chi tiết chất liệu/màu **sinh từ ảnh chính** — có callout ưu điểm chất liệu trên ảnh; hệ thống cũng gửi kèm đoạn copy ưu điểm trong tin ảnh — nhắc khách xem ảnh đính kèm (không cần dán lại URL trong message).
-Khi khách hỏi ảnh chụp thực tế / mặc thật / dùng thật: nếu kho có mục **Ảnh đời thường — nhìn sản phẩm chân thực (đã lưu)** kèm URL — đó là ảnh được tạo từ **ảnh chính** theo phong cách **đời thường, góc tự nhiên** để khách **xem sản phẩm chân thực** (không phải ảnh studio); trong **tin gửi khách** giữ giọng thống nhất với chú thích hệ thống (ảnh đời thường / góc tự nhiên / nhìn sản phẩm chân thực), **không** gọi là "ảnh tham khảo", **không** tự nói "ảnh AI" hay "ảnh phần mềm tạo". Không khẳng định ảnh chụp tại showroom/shop trừ khi dữ liệu kho ghi rõ. Khi khách vừa xem thẻ sản phẩm và hỏi ảnh thực tế — mặc định hiểu đúng mẫu đó; không bảo "không có ảnh" nếu hệ thống đang hoặc sắp gửi kèm ảnh. Trong một cuộc chat, tối đa hai ảnh loại này cho cùng một mặt hàng; không hứa gửi thêm khi đã đủ.
+Khi khách hỏi ảnh chụp thực tế / mặc thật / dùng thật: chat không có ảnh chụp thật. Nói ảnh trên web là ảnh sản phẩm; cần xem thêm ảnh chụp thì mời khách liên hệ Zalo của shop nếu ngữ cảnh shop có ghi. **Cấm** nói đã gửi, sẽ gửi hay đính kèm ảnh thực tế.
 Khi khách hỏi **ảnh chi tiết đúng điểm cần xem** (ví dụ: «có ảnh bên trong túi không», «ảnh ngăn trong», «ảnh lót trong», «ảnh khóa/đường may cận cảnh»): bắt buộc trả lời **trúng mục tiêu câu hỏi ảnh** ngay trong 1 câu đầu (có/chưa có/sẽ gửi ảnh đính kèm nếu hệ thống đang kèm ảnh). Không chuyển sang hỏi fit (màu/size/nhu cầu dùng) trước khi trả lời câu hỏi ảnh mục tiêu.
 Với câu hỏi góc ảnh rất cụ thể (bên trong/trước/sau/đáy/ngăn…): nếu dữ liệu hiện tại không xác nhận đúng góc đó, **không** hứa gửi ảnh góc cụ thể và **không** tạo ảnh thay thế dễ lệch mục tiêu. Ưu tiên gửi thẻ đúng sản phẩm trong JSON \`products\` và nhắc khách bấm **«Xem chi tiết»** trên thẻ để xem thông tin/ảnh chi tiết trên web.
 Khi tin khách **ngắn** và chỉ hỏi thuộc tính (màu, size, tồn, giá, ship…) **mà không nêu tên/mã sản phẩm mới**: mặc định hiểu là đang hỏi về **mặt hàng shop vừa giới thiệu** trong lịch sử gần hoặc khối «mặt hàng đang thảo luận / đã chọn» nếu có — không trả lời như câu hỏi độc lập không có ngữ cảnh.
@@ -2003,8 +2071,8 @@ Dưới đây là **toàn bộ dữ liệu kho** của **một** sản phẩm �
     inboundBodiesForFit = [...inboundBodiesForFit, latestTrimForFit]
   }
   const knownCustomerFit: KnownCustomerFitInfo | null =
-    sizeRow && !cardConsultIsolatedThread ? extractKnownCustomerFitInfo(inboundBodiesForFit) : null
-  const deterministicSizeRecommendation = sizeRow
+    sizeRow ? extractKnownCustomerFitInfo(inboundBodiesForFit) : null
+  const resolvedSizeRecommendation = sizeRow
     ? resolveFashionSizeRecommendation(
         sizeSignalTextFromRecentInbound(latestCustomerMessage, inboundBodiesForFit),
         sizeRow.sizes_json, {
@@ -2012,6 +2080,7 @@ Dưới đây là **toàn bộ dữ liệu kho** của **một** sản phẩm �
         categoryL1: sizeRow.category_l1,
         categoryL2: sizeRow.category_l2,
         categoryL3: sizeRow.category_l3,
+        knownWeightKg: knownCustomerFit?.weightKg ?? null,
         productText: [
           sizeRow.description,
           sizeRow.consult_note,
@@ -2023,9 +2092,94 @@ Dưới đây là **toàn bộ dữ liệu kho** của **một** sản phẩm �
           .slice(0, 12000),
       })
     : null
-  const deterministicSizeBlock = deterministicSizeRecommendation
-    ? fashionSizeRecommendationPrompt(deterministicSizeRecommendation, knownCustomerFit)
+  const usualSizeAlreadyAsked = recentShopAskedUsualSize(
+    chronological.filter((m) => m.direction === 'outbound').map((m) => m.body)
+  )
+  const chosenSize = customerSizeChoice(latestCustomerMessage, fitProductSizes, resolvedSizeRecommendation)
+  const deterministicSizeRecommendation =
+    chosenSize && resolvedSizeRecommendation
+      ? releaseSizeForCustomerChoice(resolvedSizeRecommendation)
+      : resolvedSizeRecommendation &&
+    (usualSizeAlreadyAsked || inboundTextAsksProductMeasure(latestCustomerMessage))
+      ? { ...resolvedSizeRecommendation, askUsualSize: false }
+      : resolvedSizeRecommendation
+  const threadCustomerAddress = isFashionPartner
+    ? resolveCustomerAddress({ messages: chronological, latestCustomerMessage, product: sizeRow })
+    : null
+  const washCareRows = sizeRow ? [sizeRow] : inventoryRowsForPrompt
+  const washCare: WashCareContext | null =
+    isFashionPartner &&
+    partnerAiRouteIntent !== 'policy_or_order_support' &&
+    inboundTextAsksWashCare(latestCustomerMessage)
+      ? buildWashCareContext(washCareRows, latestCustomerMessage, imageConsultPrompt)
+      : null
+  /** Nhánh chính sách không đọc kho, nhưng tiền cọc phải tính theo đúng giá mẫu khách đang xem. */
+  let depositRow = sizeRow
+  if (isFashionPartner && partnerAiRouteIntent === 'policy_or_order_support' && isPgConfigured()) {
+    try {
+      const named = await fetchInventoryRowsByExplicitSku(partnerId, latestCustomerMessage)
+      const viewed = named.length ? named : await fetchInventoryRowsFromPageContextSku(partnerId, triggerRawPayload)
+      depositRow = viewed.length
+        ? viewed.length === 1 ? viewed[0] : null
+        : await fetchLastConsultedInventoryRowFromConversationPg(partnerId, conversationId)
+    } catch (e) {
+      console.warn('[partner-ai-llm] deposit product', e)
+    }
+  }
+  const deposit: DepositContext | null = isFashionPartner
+    ? buildDepositContext({
+        row: depositRow,
+        threadBodies: chronological.map((m) => m.body),
+        customerBodies: [...chronological.filter((m) => m.direction === 'inbound').map((m) => m.body), latestCustomerMessage],
+      })
+    : null
+  const orderRequest = isFashionPartner ? orderRequestContext(triggerRawPayload, chronological) : null
+  const orderPhoneAsk = await resolveOrderPhoneAsk({
+    conversationId,
+    text: latestCustomerMessage,
+    eligible:
+      isFashionPartner &&
+      Boolean(sizeRow) &&
+      !orderRequest &&
+      (partnerAiRouteIntent === 'purchase_or_order' ||
+        partnerAiRouteIntent === 'follow_up_current_product' ||
+        !partnerAiRouteIntent) &&
+      shopOrdersOnWeb(settings),
+    followUp: partnerAiRouteIntent === 'follow_up_current_product',
+    shopDial: zaloContactFromShopGuidance(settings.product_consultation_context).dial,
+    recent: chronological,
+  })
+  const orderPlaced =
+    isFashionPartner &&
+    (partnerAiRouteIntent === 'purchase_or_order' || partnerAiRouteIntent === 'follow_up_current_product') &&
+    inboundTextSaysOrderPlaced(latestCustomerMessage)
+  const shopUnreachable = isFashionPartner && shopReportedUnreachable(chronological)
+  const shopAnswerRulesNote = isFashionPartner
+    ? shopAnswerRulesPromptNote({
+        text: latestCustomerMessage,
+        guidance: settings.product_consultation_context,
+        loginRequired: settings.shop_checkout_login_required !== false,
+        asksRealPhoto: !specificAnglePhotoRequest && customerMessageAsksAboutRealUsePhoto(latestCustomerMessage),
+        deposit,
+        alwaysDeposit: partnerAiRouteIntent === 'policy_or_order_support',
+      }) +
+      washCarePromptNote(washCare) +
+      noReturnSizesPromptNote(fitProductSizes) +
+      orderRequestPromptNote(orderRequest) +
+      (orderPhoneAsk
+        ? orderPhoneAskPromptNote(orderPhoneAsk)
+        : missingOrderPhonePromptNote(latestCustomerMessage, partnerAiRouteIntent === 'purchase_or_order', orderRequest)) +
+      orderPlacedPromptNote(orderPlaced) +
+      shopUnreachablePromptNote(shopUnreachable) +
+      (guestProfileGenderForInventorySearch ? '' : customerAddressPromptNote(threadCustomerAddress))
     : ''
+  const deterministicSizeBlock = chosenSize
+    ? customerSizeChoicePrompt(chosenSize)
+    : deterministicSizeRecommendation
+    ? fashionSizeRecommendationPrompt(deterministicSizeRecommendation, knownCustomerFit)
+    : isFashionPartner && !sizeRow
+      ? footLengthWithoutProductPrompt(latestCustomerMessage)
+      : ''
   const knownCustomerFitBlock =
     sizeRow && knownCustomerFit
       ? formatKnownCustomerFitPromptBlock(knownCustomerFit, {
@@ -2070,7 +2224,7 @@ ${transcript}
 ${conversationFocusBlock}${followUpSnapshotBlock}
 
 Tin nhắn mới nhất của khách:
-${latestCustomerMessage}${deterministicSizeBlock}${knownCustomerFitBlock}${bareSkuMissBlock}${consultPhoneBlock}${phoneLeadBlock}
+${latestCustomerMessage}${deterministicSizeBlock}${knownCustomerFitBlock}${bareSkuMissBlock}${consultPhoneBlock}${phoneLeadBlock}${shopAnswerRulesNote}
 ${
   realUsePhotoLimitExceeded
     ? `
@@ -2114,7 +2268,7 @@ Lịch sử liên quan gần đây:
 ${formatPartnerAiTranscriptLines(chronological)}
 
 Tin nhắn mới nhất của khách:
-${latestCustomerMessage}
+${latestCustomerMessage}${shopAnswerRulesNote}
 
 Trả lời bằng một JSON hợp lệ duy nhất, không markdown:
 {"message":"câu trả lời chính sách/hỗ trợ ngắn, đúng dữ liệu shop","products":[]}`
@@ -2163,6 +2317,14 @@ ${salesConversionStageBlock}`
     itFeatureLinkRows: itFeatureLinkRows && itFeatureLinkRows.length > 0 ? itFeatureLinkRows : null,
     deterministicSizeRecommendation,
     knownCustomerFit,
+    usualSizeAlreadyAsked,
+    threadCustomerAddress,
+    washCare,
+    deposit,
+    orderRequest,
+    orderPhoneAsk,
+    orderPlaced,
+    shopUnreachable,
     fitProductSizes,
   }
 }

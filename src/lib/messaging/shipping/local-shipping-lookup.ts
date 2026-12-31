@@ -99,6 +99,7 @@ export async function lookupLocalPartnerShipping(
     emsEvents,
     fulfillmentSource: order?.fulfillment_source || '',
     sourcePlatform: order?.source_platform || '',
+    createdAt: order?.created_at || '',
     shipmentEvents: order
       ? (await fetchPartnerOrderShipmentEventsFromPg(order.id)).map((event) => ({
           stepKey: event.stepKey,

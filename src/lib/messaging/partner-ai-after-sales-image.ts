@@ -19,6 +19,8 @@ import {
   inboundTextLooksLikeShopPolicyAsk,
 } from '@/lib/messaging/partner-ai-purchase-intent'
 import { extractExplicitSkuCandidates } from '@/lib/messaging/partner-inventory-ai-search'
+import { shopLeadDaysFromGuidance } from '@/lib/messaging/partner-ai-shop-answer-rules'
+import { resolveOrderTimingReply } from '@/lib/messaging/partner-order-late-notice'
 import {
   formatBoundOrderDepositConfirmReply,
   looksLikeBankTransferReceipt,
@@ -27,6 +29,7 @@ import {
 import {
   extractShippingLookupQuery,
   formatShippingLookupCustomerReply,
+  formatShippingLookupNeedIdReply,
   lookupPartnerShippingFromPg,
 } from '@/lib/messaging/partner-shipping-lookup'
 import { findSaasPlatformOrderCode, findWebCustomerOrderCode } from '@/lib/messaging/shop-payment-reference'
@@ -444,16 +447,19 @@ function appendReturnAddress(body: string, address: string, uiLocale: string | n
   return `${body}\n\nChị giữ hàng giúp em, shop sẽ gửi địa chỉ nhận hàng hoàn/đổi size ngay ạ.`
 }
 
+function ocrShowsParcelMoving(ocrText: string): boolean {
+  return /đang\s*(?:được\s*)?(?:giao|gửi)|dang\s*(?:duoc\s*)?(?:giao|gui)|in\s*transit|out\s*for\s*delivery/i.test(
+    ocrText.toLowerCase()
+  )
+}
+
 function shippingStatusLabel(
   dbStatus: string | null | undefined,
   ocrText: string,
   uiLocale: string | null | undefined
 ): string {
   const loc = locPrefix(uiLocale)
-  const ocr = ocrText.toLowerCase()
-  const fromOcrShipping = /đang\s*(?:được\s*)?(?:giao|gửi)|dang\s*(?:duoc\s*)?(?:giao|gui)|in\s*transit|out\s*for\s*delivery/i.test(
-    ocr
-  )
+  const fromOcrShipping = ocrShowsParcelMoving(ocrText)
   const key = fromOcrShipping ? 'shipping' : dbStatus || 'shipping'
   const map: Record<string, Record<string, string>> = {
     vi: {
@@ -563,6 +569,13 @@ export function buildAfterSalesImageReply(input: {
   const status = shippingStatusLabel(input.localShippingStatus, input.ocrText, input.uiLocale)
 
   if (input.kind === 'shipping_status_notice') {
+    /** Không có đơn khớp và ảnh không ghi đang giao: không được nói «hàng đang được gửi». */
+    if (!input.localShippingStatus && !ocrShowsParcelMoving(input.ocrText) && !codes.trackingCode) {
+      if (!codes.orderCode) return formatShippingLookupNeedIdReply(input.uiLocale)
+      if (!/^(?:en|zh|ja|ko)/.test(loc)) {
+        return `Dạ em đã nhận ảnh mã đơn ${codes.orderCode} ạ. Em chưa tra được tình trạng đơn này. Chị gửi giúp em số điện thoại lúc đặt hàng để em tra lại ạ.`
+      }
+    }
     if (loc.startsWith('en')) {
       return [
         `Thank you — we received your order screenshot${orderBit ? ` (${codes.orderCode})` : ''}.`,
@@ -720,23 +733,23 @@ export function buildAfterSalesImageReply(input: {
   // order_chat_screenshot
   if (wantsExchange) {
     const vi = [
-      'Dạ em thấy chị đã nhắc size M lúc đặt ạ.',
+      'Dạ em đã xem ảnh chat đặt hàng của chị ạ.',
       'Nếu chị muốn đổi size, chị vui lòng gửi hàng về shop để em đối chiếu. Đúng hàng shop sẽ xử lý đổi size theo quy định hậu mãi (đổi size 1 lần).',
     ].join('\n')
     const en = [
-      'We can see you originally wanted size M.',
+      'We have seen your order chat screenshot.',
       'If you want a size exchange, please ship the item back for verification. If it matches, we will process a one-time size exchange per policy.',
     ].join('\n')
     const zh = [
-      '我们看到您下单时要的是 M 码。',
+      '我们已看到您下单时的聊天截图。',
       '如需换码，请先把商品寄回核对；核对无误后按售后规定办理一次换码。',
     ].join('\n')
     const ja = [
-      'ご注文時はサイズMをご希望だった旨を確認しました。',
+      'ご注文時のチャット画面を確認しました。',
       'サイズ交換をご希望の場合は商品を店舗へご返送ください。照合でき次第、規定どおり1回交換します。',
     ].join('\n')
     const ko = [
-      '주문하실 때 M 사이즈를 원하신 내용을 확인했습니다.',
+      '주문하실 때의 채팅 화면을 확인했습니다.',
       '사이즈 교환을 원하시면 상품을 매장으로 보내 주세요. 대조가 맞으면 규정에 따라 1회 교환 처리합니다.',
     ].join('\n')
     const base = loc.startsWith('en')
@@ -752,18 +765,18 @@ export function buildAfterSalesImageReply(input: {
   }
 
   if (loc.startsWith('en')) {
-    return 'We received the chat screenshot (size M). If the item was sent wrong or you want a size exchange, tell us and we will guide you to ship it back for verification.'
+    return 'We received the chat screenshot. If the item was sent wrong or you want a size exchange, tell us and we will guide you to ship it back for verification.'
   }
   if (loc.startsWith('zh')) {
-    return '已看到您当时要 M 码的聊天截图。如果发错码或需要换码，请告诉我们，我们会指导您寄回核对。'
+    return '已看到您的聊天截图。如果发错码或需要换码，请告诉我们，我们会指导您寄回核对。'
   }
   if (loc.startsWith('ja')) {
-    return 'サイズMでご注文されたチャット画面を確認しました。誤送やサイズ交換の場合はご連絡ください。返送照合のご案内をします。'
+    return 'ご注文のチャット画面を確認しました。誤送やサイズ交換の場合はご連絡ください。返送照合のご案内をします。'
   }
   if (loc.startsWith('ko')) {
-    return 'M 사이즈로 주문하신 채팅 화면을 확인했습니다. 잘못 보냈거나 사이즈 교환이 필요하시면 말씀해 주세요. 반송 대조 안내를 드리겠습니다.'
+    return '주문하신 채팅 화면을 확인했습니다. 잘못 보냈거나 사이즈 교환이 필요하시면 말씀해 주세요. 반송 대조 안내를 드리겠습니다.'
   }
-  return 'Dạ em đã xem ảnh ạ. Em ghi nhận chị đặt size M. Nếu hàng gửi chưa đúng hoặc chị muốn đổi size, nhắn em để hướng dẫn gửi hàng về shop đối chiếu và xử lý theo quy định hậu mãi ạ.'
+  return 'Dạ em đã xem ảnh ạ. Nếu hàng gửi chưa đúng hoặc chị muốn đổi size, nhắn em để hướng dẫn gửi hàng về shop đối chiếu và xử lý theo quy định hậu mãi ạ.'
 }
 
 async function fetchConversationContextText(
@@ -884,6 +897,8 @@ export async function sendAfterSalesGuestImageReply(input: {
     (isDepositKind
       ? null
       : extractShippingLookupQuery(`${input.caption}\n${context}`, { allowPhone: true }))
+  const leadDays = shopLeadDaysFromGuidance(settings?.product_consultation_context)
+  let timingPayload: Record<string, unknown> = {}
   let liveBody = ''
   let boundOrderPayload: Record<string, unknown> | null = null
   if (
@@ -899,13 +914,26 @@ export async function sendAfterSalesGuestImageReply(input: {
         const source = isBankReceipt || isDepositKind ? 'bank_transfer_receipt' : 'shipping_lookup'
         const snap = snapshotFromShippingHit(live.hit, source)
         if (snap) boundOrderPayload = snap
+        const vietnamese = !/^(?:en|zh|ja|ko)/i.test(String(input.uiLocale ?? ''))
+        const timing =
+          vietnamese && !isDepositKind && !isBankReceipt
+            ? await resolveOrderTimingReply({
+                partnerId: input.partnerId,
+                conversationId: input.conversationId,
+                hit: live.hit,
+                lead: leadDays,
+                guidance: settings?.product_consultation_context,
+                customerText: input.caption,
+              })
+            : null
+        timingPayload = timing?.payload ?? {}
         liveBody =
           isDepositKind || isBankReceipt
             ? formatBoundOrderDepositConfirmReply(live.hit, {
                 uiLocale: input.uiLocale,
                 amountText: codes.amountText,
               })
-            : formatShippingLookupCustomerReply(live.hit, input.uiLocale)
+            : formatShippingLookupCustomerReply(live.hit, input.uiLocale, timing?.line)
       }
     } catch (e) {
       console.warn('[after-sales-image] shipping lookup', e)
@@ -939,6 +967,7 @@ export async function sendAfterSalesGuestImageReply(input: {
       after_sales_kind: input.detection.kind,
       trigger_message_id: input.triggerMessageId,
       ...(liveBody ? { shipping_lookup: true } : {}),
+      ...timingPayload,
       ...(boundOrderPayload ? { bound_order: boundOrderPayload } : {}),
     } as Json,
   })

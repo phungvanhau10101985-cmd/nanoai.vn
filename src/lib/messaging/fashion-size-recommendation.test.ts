@@ -111,14 +111,16 @@ test('height-number sizes stay numeric and do not invent S', () => {
 
 test('dash weight bands do not fall through to a population size', () => {
   const sizes = ['M-90-120kg', 'L-120-140kg', 'XL-140-160kg', '2XL-160-180kg']
+  // Nhãn ghi «kg» nhưng là cân Trung Quốc: M 90-120 là 45–60 kg (cùng luật với `size-weight-vn.ts`).
   const result = resolveFashionSizeRecommendation('1m75 nặng 83kg', sizes, { name: 'Áo thun' })
   assert.equal(result.source, 'product')
-  assert.equal(result.status, 'unknown')
-  assert.equal(result.recommendedSize, null)
+  assert.equal(result.status, 'exact')
+  assert.equal(result.recommendedSize, 'XXL')
   assert.equal(result.weightKg, 83)
-  const inBand = resolveFashionSizeRecommendation('nặng 100kg', sizes, { name: 'Áo thun' })
-  assert.equal(inBand.status, 'exact')
-  assert.equal(inBand.recommendedSize, 'M')
+  const outOfBand = resolveFashionSizeRecommendation('nặng 100kg', sizes, { name: 'Áo thun' })
+  assert.equal(outOfBand.source, 'product')
+  assert.equal(outOfBand.status, 'unknown')
+  assert.equal(outOfBand.recommendedSize, null)
 })
 
 test('shoe size outside the listed range is not converted from foot cm', () => {

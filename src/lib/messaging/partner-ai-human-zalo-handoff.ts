@@ -116,8 +116,7 @@ export function classifyHumanZaloHandoff(input: {
       /do day/.test(text) ||
       /xuat xu|nguon goc|nha san xuat/.test(text) ||
       (/(giu am|chiu lanh).{0,40}(do|nhiet)/.test(text) || /bao nhieu do/.test(text) || /\bam\s*\d+/.test(text)) ||
-      /(may|bao nhieu) ngan/.test(text) ||
-      /\bgiat\b/.test(text))
+      /(may|bao nhieu) ngan/.test(text))
   ) {
     return 'spec_needs_human'
   }

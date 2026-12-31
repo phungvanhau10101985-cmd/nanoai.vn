@@ -29,7 +29,7 @@ test('a real person, a stuck checkout, an unfinished deposit, and no answer hand
   )
 })
 
-test('fabric, warmth, pockets, and washing need a person', () => {
+test('fabric, warmth, and pockets need a person; washing is answered in chat', () => {
   assert.equal(
     classifyHumanZaloHandoff({ inbound: 'Thành phần vải thực tế. Độ dày và xuất xứ.' }),
     'spec_needs_human'
@@ -39,7 +39,7 @@ test('fabric, warmth, pockets, and washing need a person', () => {
     'spec_needs_human'
   )
   assert.equal(classifyHumanZaloHandoff({ inbound: 'Túi có mấy ngăn' }), 'spec_needs_human')
-  assert.equal(classifyHumanZaloHandoff({ inbound: 'Đá này giặt máy được không' }), 'spec_needs_human')
+  assert.equal(classifyHumanZaloHandoff({ inbound: 'Đá này giặt máy được không' }), null)
 })
 
 test('size advice, a first-order discount, and same-day delivery stay in chat', () => {

@@ -4,6 +4,7 @@ import type { PartnerAiProductCard } from '@/lib/messaging/partner-ai-product-ca
 import {
   fetchConversationUiLocaleFromPg,
   fetchCustomerCareConversationByIdPg,
+  fetchCustomerCareMessageByIdPg,
   fetchCustomerCareTranscriptLinesFromPg,
   fetchLastOutboundCustomerCareMessageBodyPg,
   fetchOutboundPayloadsAndBodiesNewestFirstPg,
@@ -55,12 +56,29 @@ import {
   inheritBareProductSkuFromPriorInbounds,
 } from '@/lib/messaging/partner-ai-bare-code-consult'
 import {
+  addFoundOrderToPhoneLeadEmail,
   emailShopAdminsCustomerPhoneLead,
+  emailShopAdminsOrderRequest,
+  emailShopAdminsUnreachable,
+  type PhoneLeadTopic,
   extractCustomerVnMobiles,
   formatCustomerPhoneLeadReply,
   phoneLeadShouldTakeConsultReply,
   zaloContactFromShopGuidance,
 } from '@/lib/messaging/partner-ai-phone-lead'
+import {
+  buildOrderChangeAnswer,
+  buildShopOwnerAnswer,
+  inboundTextAsksToChangePlacedOrder,
+  shopLeadDaysFromGuidance,
+  withShopLeadDays,
+} from '@/lib/messaging/partner-ai-shop-answer-rules'
+import { resolveOrderTimingReply } from '@/lib/messaging/partner-order-late-notice'
+import {
+  formatOrderWaitReply,
+  inboundTextAsksHowLongForPlacedOrder,
+  orderLooksFinished,
+} from '@/lib/messaging/partner-order-lateness'
 import {
   findLatestBoundOrderSnapshot,
   firstBoundOrderSku,
@@ -71,7 +89,33 @@ import {
   inboundTextLooksLikeDepositConfirmAsk,
   inboundTextSwitchesOffBoundOrder,
   snapshotFromShippingHit,
+  extractOrderCodesFromText,
 } from '@/lib/messaging/partner-ai-bound-order'
+import {
+  buildOrderRequestWithoutProductReply,
+  customerAddressWord,
+  inboundTextAsksShopToOrder,
+  parseOrderRequest,
+  planOrderRequest,
+  recentCustomerLines,
+  type OrderRequest,
+} from '@/lib/messaging/partner-ai-order-request'
+import { inboundTextOnlySaysOrderPlaced } from '@/lib/messaging/partner-ai-order-placed'
+import {
+  buildShopUnreachableReply,
+  dropUnreachableShopDial,
+  inboundTextSaysShopUnreachable,
+  planShopUnreachable,
+  shopReportedUnreachable,
+} from '@/lib/messaging/partner-ai-shop-unreachable'
+import { fetchOrderPhoneHistoryPg } from '@/lib/db/messaging-order-phone-ask-pg'
+import { fetchLastConsultedInventoryRowFromConversationPg } from '@/lib/messaging/partner-ai-last-consulted-inventory'
+import { fetchInventoryRowsByExplicitSku } from '@/lib/messaging/partner-inventory-ai-search'
+import {
+  buildPhotoPickBeforeBuyReply,
+  lastShopLineAwaitingPhotoPick,
+} from '@/lib/messaging/partner-ai-customer-order-choice'
+import { shopOrdersOnWeb } from '@/lib/messaging/partner-ai-web-checkout'
 import {
   buildPurchasePickListCardsFromConversation,
   purchasePickListMessageBody,
@@ -278,7 +322,24 @@ async function runInstantHumanZaloHandoff(ctx: {
   body: string
   href: string
   buttonLabel: string
+  /** Khách gửi liền hai tin cùng ý: đã trả lời trong 45 giây thì không gửi lại. */
+  onceKey?: string
+  /** Tin khách, để báo thêm quản trị khi khách đã nói số shop không liên lạc được. */
+  trigger?: { partnerId: string; messageId: string; text: string; widgetUiLocale?: string | null }
 }) {
+  if (ctx.trigger) {
+    try {
+      const body = await resolveShopUnreachable({
+        ...ctx.trigger,
+        conversationId: ctx.conversationId,
+        settings: ctx.settings,
+        needsStaff: true,
+      })
+      if (body) return runShopUnreachableReply({ conversationId: ctx.conversationId, settings: ctx.settings, body })
+    } catch (e) {
+      console.warn('[partner-ai] handoff after unreachable', e)
+    }
+  }
   let conv: Database['public']['Tables']['customer_care_conversations']['Row'] | null = null
   try {
     conv = await fetchCustomerCareConversationByIdPg(ctx.conversationId)
@@ -287,6 +348,14 @@ async function runInstantHumanZaloHandoff(ctx: {
   }
   if (!conv) return
   await sleep(typingDelayMs(ctx.settings))
+  if (ctx.onceKey) {
+    const recent = await fetchOutboundPayloadsAndBodiesNewestFirstPg(ctx.conversationId, 4)
+    const justSent = recent.some((row) => {
+      const payload = row.raw_payload as { once_key?: unknown; once_at?: unknown } | null
+      return payload?.once_key === ctx.onceKey && Date.now() - Date.parse(String(payload?.once_at ?? '')) < 45_000
+    })
+    if (justSent) return
+  }
   let gender: GuestProfileGender | null = null
   try {
     gender = await fetchGuestGenderForPartnerConsultCachePg(conv.linked_user_id)
@@ -300,9 +369,226 @@ async function runInstantHumanZaloHandoff(ctx: {
     rawPayload: {
       source: HUMAN_ZALO_HANDOFF_SOURCE,
       zalo_personal_open: { href: ctx.href, button_label: ctx.buttonLabel },
+      ...(ctx.onceKey ? { once_key: ctx.onceKey, once_at: new Date().toISOString() } : {}),
     } as unknown as Json,
   })
   if (err.error) console.error('[partner-ai] human zalo handoff deliver', err.error)
+}
+
+/** Câu chủ shop đã chốt cho: không đặt được, cần email, xin ảnh thật, hỏi nguồn hàng. */
+async function resolveShopOwnerAnswer(input: {
+  partnerId: string
+  settings: SettingsRow
+  inboundBody: string
+  probe: string
+  widgetUiLocale?: string | null
+}) {
+  const locale = normalizeWebLocale(input.widgetUiLocale ?? null)
+  if (locale && locale !== 'vi') return null
+  const stuck =
+    classifyHumanZaloHandoff({ inbound: input.probe }) === 'checkout_stuck' ||
+    inboundTextLooksLikeCannotOrderOnWebIntent(input.probe)
+  const base = {
+    text: input.probe,
+    guidance: input.settings.product_consultation_context,
+    loginRequired: input.settings.shop_checkout_login_required !== false,
+    checkoutStuck: stuck,
+  }
+  const answer = buildShopOwnerAnswer(base)
+  if (!answer) return null
+  if (
+    (answer.kind === 'origin' || answer.kind === 'real_photo') &&
+    inboundBodyHasCustomerUploadedImage(input.inboundBody)
+  ) {
+    return null
+  }
+  if (!answer.zaloHref) return answer
+  const extras = await fetchMessagingPartnerShopTrackingExtrasFromPg(input.partnerId)
+  const personal = resolvePartnerShopZaloClickUrl({
+    zaloOpen: 'personal',
+    zaloPersonalUrl: extras.zalo_personal_url,
+  })
+  return personal ? buildShopOwnerAnswer({ ...base, zaloHref: personal }) : answer
+}
+
+function customerAsksShopToOrder(
+  input: { inboundBody: string; intentClassifyText?: string | null; widgetUiLocale?: string | null },
+  settings: SettingsRow
+): boolean {
+  const locale = normalizeWebLocale(input.widgetUiLocale ?? null)
+  if (locale && locale !== 'vi') return false
+  const text = stripInboundBodyForIntentClassify(input.intentClassifyText?.trim() ? input.intentClassifyText : input.inboundBody)
+  return inboundTextAsksShopToOrder({
+    text,
+    shopDial: zaloContactFromShopGuidance(settings.product_consultation_context).dial,
+    cannotOrderOnWeb:
+      classifyHumanZaloHandoff({ inbound: text }) === 'checkout_stuck' || inboundTextLooksLikeCannotOrderOnWebIntent(text),
+  })
+}
+
+const ORDER_EMAIL_WAIT_MS = 10_000
+
+/**
+ * Khách chốt mua và để số: gửi email cho quản trị rồi mới ghi vào tin khách, để AI chỉ hẹn
+ * nhân viên gọi khi email đã đi. Không đủ điều kiện thì null, giữ luồng cũ.
+ */
+async function recordOrderRequest(ctx: {
+  partnerId: string
+  conversationId: string
+  messageId: string
+  settings: SettingsRow
+  text: string
+  eligible: boolean
+  productSku: string | null
+  widgetUiLocale?: string | null
+}): Promise<{ request: OrderRequest; hasProduct: boolean } | null> {
+  const locale = normalizeWebLocale(ctx.widgetUiLocale ?? null)
+  if (!ctx.eligible || (locale && locale !== 'vi') || !isPgConfigured()) return null
+  try {
+    const lines = (await fetchCustomerCareTranscriptLinesFromPg(ctx.conversationId, 40)) ?? []
+    const current = await fetchCustomerCareMessageByIdPg(ctx.messageId)
+    const prior = current ? lines.filter((line) => line.created_at < current.created_at) : lines
+    const named = await fetchInventoryRowsByExplicitSku(ctx.partnerId, `${ctx.text} ${ctx.productSku ?? ''}`)
+    const plan = planOrderRequest({
+      text: ctx.text,
+      prior,
+      shopDial: zaloContactFromShopGuidance(ctx.settings.product_consultation_context).dial,
+      namesProduct: named.length > 0,
+    })
+    if (!plan) return null
+    const row =
+      named[0] ??
+      (lastShopLineAwaitingPhotoPick(prior)
+        ? null
+        : await fetchLastConsultedInventoryRowFromConversationPg(ctx.partnerId, ctx.conversationId))
+    const done = parseOrderRequest(current?.raw_payload)
+    if (done) return { request: done, hasProduct: Boolean(row) }
+    const emailed = await Promise.race([
+      emailShopAdminsOrderRequest({
+        partnerId: ctx.partnerId,
+        conversationId: ctx.conversationId,
+        messageId: ctx.messageId,
+        phones: plan.phones,
+        product: row
+          ? { sku: row.sku, name: row.name, price: row.price_hint, url: row.product_url }
+          : null,
+        customerLines: [...recentCustomerLines(prior), ctx.text],
+      }),
+      sleep(ORDER_EMAIL_WAIT_MS).then(() => false),
+    ])
+    const request: OrderRequest = { phones: plan.phones, has_address: plan.hasAddress, emailed, has_product: Boolean(row) }
+    await mergeCustomerCareMessageRawPayloadPatchPg(ctx.messageId, { order_request: request })
+    return { request, hasProduct: Boolean(row) }
+  } catch (e) {
+    console.warn('[partner-ai-inbound] order request', e)
+    return null
+  }
+}
+
+/** Khách không gọi, không nhắn được cho shop: báo quản trị, soạn câu trả lời. Tin khác thì null. */
+async function resolveShopUnreachable(ctx: {
+  partnerId: string
+  conversationId: string
+  messageId: string
+  settings: SettingsRow
+  text: string
+  widgetUiLocale?: string | null
+  /** Việc phải có nhân viên: chỉ trả lời ở đây nếu khách đã báo số shop không liên lạc được. */
+  needsStaff?: boolean
+}): Promise<string | null> {
+  const locale = normalizeWebLocale(ctx.widgetUiLocale ?? null)
+  if ((locale && locale !== 'vi') || !isPgConfigured()) return null
+  if (!ctx.needsStaff && !inboundTextSaysShopUnreachable(ctx.text) && !extractCustomerVnMobiles(ctx.text).length) return null
+  const lines = (await fetchCustomerCareTranscriptLinesFromPg(ctx.conversationId, 40)) ?? []
+  const current = await fetchCustomerCareMessageByIdPg(ctx.messageId)
+  const prior = current ? lines.filter((line) => line.created_at < current.created_at) : lines
+  const customerLines = [...recentCustomerLines(prior), ctx.text]
+  const orderCode =
+    [...customerLines].reverse().flatMap((line) => extractOrderCodesFromText(line))[0] ??
+    findLatestBoundOrderSnapshot(prior)?.order_code ??
+    null
+  const plan = planShopUnreachable({
+    text: ctx.text,
+    prior,
+    inboundWithDigits: (await fetchOrderPhoneHistoryPg(ctx.conversationId))?.inboundWithDigits ?? [],
+    shopDial: zaloContactFromShopGuidance(ctx.settings.product_consultation_context).dial,
+    orderCode,
+    needsStaff: ctx.needsStaff,
+  })
+  if (!plan) return null
+  const row =
+    orderCode || lastShopLineAwaitingPhotoPick(prior)
+      ? null
+      : await fetchLastConsultedInventoryRowFromConversationPg(ctx.partnerId, ctx.conversationId)
+  const emailed = await Promise.race([
+    emailShopAdminsUnreachable({
+      partnerId: ctx.partnerId,
+      conversationId: ctx.conversationId,
+      messageId: ctx.messageId,
+      phones: plan.phones,
+      orderCode,
+      product: row ? { sku: row.sku, name: row.name, price: row.price_hint, url: row.product_url } : null,
+      customerLines,
+      phoneReply: plan.phoneReply,
+    }),
+    sleep(ORDER_EMAIL_WAIT_MS).then(() => false),
+  ])
+  const reply = buildShopUnreachableReply({
+    plan,
+    emailed,
+    lastShopBody: [...prior].reverse().find((line) => line.direction === 'outbound')?.body ?? null,
+  })
+  const conv = await fetchCustomerCareConversationByIdPg(ctx.conversationId)
+  const gender = await fetchGuestGenderForPartnerConsultCachePg(conv?.linked_user_id)
+  return enforceConfiguredGenderAddressing(reply, gender)
+}
+
+function runShopUnreachableReply(ctx: { conversationId: string; settings: SettingsRow; body: string }) {
+  return runInstantConsultPhoneReply({
+    ...ctx,
+    source: 'shop_unreachable_reply',
+    extraPayload: { shop_unreachable: true },
+  })
+}
+
+/** Email báo khách để số: kèm mẫu khách đang xem và các câu khách vừa nhắn. */
+async function emailPhoneLead(ctx: {
+  partnerId: string
+  conversationId: string
+  messageId: string
+  text: string
+  phones: string[]
+  topic: PhoneLeadTopic
+  productSku: string | null
+}): Promise<void> {
+  let earlierLines: string[] = []
+  let row: { sku: string | null; name: string | null; price_hint: string | null; product_url: string | null } | null = null
+  try {
+    const lines = (await fetchCustomerCareTranscriptLinesFromPg(ctx.conversationId, 40)) ?? []
+    const current = await fetchCustomerCareMessageByIdPg(ctx.messageId)
+    const prior = current ? lines.filter((line) => line.created_at < current.created_at) : []
+    earlierLines = recentCustomerLines(prior)
+    if (ctx.topic === 'consult') {
+      const named = await fetchInventoryRowsByExplicitSku(ctx.partnerId, `${ctx.text} ${ctx.productSku ?? ''}`)
+      row =
+        named[0] ??
+        (lastShopLineAwaitingPhotoPick(prior)
+          ? null
+          : await fetchLastConsultedInventoryRowFromConversationPg(ctx.partnerId, ctx.conversationId))
+    }
+  } catch (e) {
+    console.warn('[partner-ai-inbound] phone lead context', e)
+  }
+  await emailShopAdminsCustomerPhoneLead({
+    partnerId: ctx.partnerId,
+    conversationId: ctx.conversationId,
+    messageId: ctx.messageId,
+    customerText: ctx.text,
+    phones: ctx.phones,
+    topic: ctx.topic,
+    product: row ? { sku: row.sku, name: row.name, price: row.price_hint, url: row.product_url } : null,
+    earlierLines,
+  })
 }
 
 async function runInstantConsultPhoneReply(ctx: {
@@ -310,6 +596,7 @@ async function runInstantConsultPhoneReply(ctx: {
   settings: SettingsRow
   body: string
   source?: string
+  extraPayload?: Record<string, unknown>
 }) {
   let conv: Database['public']['Tables']['customer_care_conversations']['Row'] | null = null
   try {
@@ -323,7 +610,7 @@ async function runInstantConsultPhoneReply(ctx: {
     conversation: conv,
     settings: ctx.settings,
     body: ctx.body,
-    rawPayload: { source: ctx.source || 'consult_phone_need_sample' } as unknown as Json,
+    rawPayload: { ...(ctx.extraPayload ?? {}), source: ctx.source || 'consult_phone_need_sample' } as unknown as Json,
   })
   if (err.error) console.error('[partner-ai] consult phone reply deliver', err.error)
 }
@@ -333,6 +620,7 @@ async function runInstantShippingLookupReply(ctx: {
   settings: SettingsRow
   body: string
   boundOrder?: Record<string, unknown> | null
+  extraPayload?: Record<string, unknown>
 }) {
   let conv: Database['public']['Tables']['customer_care_conversations']['Row'] | null = null
   try {
@@ -342,12 +630,29 @@ async function runInstantShippingLookupReply(ctx: {
   }
   if (!conv) return
   await sleep(typingDelayMs(ctx.settings))
+  let gender: GuestProfileGender | null = null
+  try {
+    gender = await fetchGuestGenderForPartnerConsultCachePg(conv.linked_user_id)
+  } catch (e) {
+    console.warn('[partner-ai] shipping lookup gender', e)
+  }
+  /** Khách chưa khai giới tính: shop đang gọi «anh» thì gọi tiếp «anh». */
+  if (!gender) {
+    try {
+      const last = (await fetchOutboundPayloadsAndBodiesNewestFirstPg(ctx.conversationId, 1))[0]?.body ?? ''
+      if (customerAddressWord(last) === 'anh') gender = 'male'
+    } catch (e) {
+      console.warn('[partner-ai] shipping lookup address', e)
+    }
+  }
   const err = await deliverAutomatedPartnerMessage({
     conversation: conv,
     settings: ctx.settings,
-    body: ctx.body,
+    // Mẫu câu viết sẵn «chị». Không đổi chiều nữ: tên hàng có thể chứa chữ «Anh».
+    body: gender === 'male' ? enforceConfiguredGenderAddressing(ctx.body, gender) : ctx.body,
     rawPayload: {
       source: 'guest_shipping_lookup_reply',
+      ...(ctx.extraPayload ?? {}),
       ...(ctx.boundOrder ? { bound_order: ctx.boundOrder } : {}),
     } as unknown as Json,
   })
@@ -553,6 +858,34 @@ export async function handlePartnerInboundForAi(input: {
     // Hủy ngay job cũ đang chờ hoặc đang sleep giữa các bong bóng continuation trước khi gọi LLM phân loại (tránh chunk cũ chen sau tin mới).
     await cancelPendingAiJobsForConversation(input.conversationId)
 
+    /** Khách nhờ shop lên đơn ngay trong tin (số kèm địa chỉ, hoặc bấm mua không được): đi luồng ghi lại, báo nhân viên. */
+    const shopOrderAsk =
+      partnerGate?.industry_key === 'fashion' && shopOrdersOnWeb(settings) && customerAsksShopToOrder(input, settings)
+
+    if (partnerGate?.industry_key === 'fashion' && !shopOrderAsk) {
+      try {
+        const unreachable = await resolveShopUnreachable({
+          partnerId: input.partnerId,
+          conversationId: input.conversationId,
+          messageId: input.messageId,
+          settings,
+          text: stripInboundBodyForIntentClassify(
+            typeof input.intentClassifyText === 'string' && input.intentClassifyText.trim()
+              ? input.intentClassifyText
+              : input.inboundBody
+          ),
+          widgetUiLocale: input.widgetUiLocale,
+        })
+        if (unreachable) {
+          void runShopUnreachableReply({ conversationId: input.conversationId, settings, body: unreachable })
+          const typingHi = Math.max(settings.typing_pause_min_ms, settings.typing_pause_max_ms)
+          return { show: true, maxWaitMs: typingHi + 10_000 }
+        }
+      } catch (e) {
+        console.warn('[partner-ai-inbound] shop unreachable', e)
+      }
+    }
+
     let lastShopOutboundBody: string | null = null
     if (isPgConfigured()) {
       try {
@@ -571,7 +904,7 @@ export async function handlePartnerInboundForAi(input: {
             priorInbound: recentInbound.slice(1),
             lastOutboundBody: outbound[0]?.body ?? null,
           })
-          if (reason) {
+          if (reason && !(reason === 'checkout_stuck' && shopOrderAsk)) {
             const extras = await fetchMessagingPartnerShopTrackingExtrasFromPg(input.partnerId)
             const href = resolvePartnerShopZaloClickUrl({
               zaloOpen: 'personal',
@@ -596,6 +929,7 @@ export async function handlePartnerInboundForAi(input: {
                 body: copy.body,
                 href,
                 buttonLabel: copy.buttonLabel,
+                trigger: partnerGate?.industry_key === 'fashion' ? { ...input, text: probe } : undefined,
               })
               const typingHi = Math.max(settings.typing_pause_min_ms, settings.typing_pause_max_ms)
               return { show: true, maxWaitMs: typingHi + 10_000 }
@@ -604,6 +938,46 @@ export async function handlePartnerInboundForAi(input: {
         }
       } catch (e) {
         console.warn('[partner-ai-inbound] human zalo handoff', e)
+      }
+    }
+
+    if (partnerGate?.industry_key === 'fashion' && !shopOrderAsk) {
+      try {
+        const answer = await resolveShopOwnerAnswer({
+          partnerId: input.partnerId,
+          settings,
+          inboundBody: input.inboundBody,
+          probe: stripInboundBodyForIntentClassify(
+            typeof input.intentClassifyText === 'string' && input.intentClassifyText.trim()
+              ? input.intentClassifyText
+              : input.inboundBody
+          ),
+          widgetUiLocale: input.widgetUiLocale,
+        })
+        if (answer) {
+          await cancelPendingAiJobsForConversation(input.conversationId)
+          if (answer.zaloHref) {
+            void runInstantHumanZaloHandoff({
+              conversationId: input.conversationId,
+              settings,
+              body: answer.body,
+              href: answer.zaloHref,
+              buttonLabel: 'Nhắn Zalo',
+              trigger: { ...input, text: input.intentClassifyText?.trim() || input.inboundBody },
+            })
+          } else {
+            void runInstantConsultPhoneReply({
+              conversationId: input.conversationId,
+              settings,
+              body: answer.body,
+              source: `shop_owner_answer_${answer.kind}`,
+            })
+          }
+          const typingHi = Math.max(settings.typing_pause_min_ms, settings.typing_pause_max_ms)
+          return { show: true, maxWaitMs: typingHi + 10_000 }
+        }
+      } catch (e) {
+        console.warn('[partner-ai-inbound] shop owner answer', e)
       }
     }
 
@@ -620,12 +994,20 @@ export async function handlePartnerInboundForAi(input: {
         : input.inboundBody
     )
     const customerPhones = extractCustomerVnMobiles(probeForLookup)
-    const rawOrderStatusAsk = inboundTextLooksLikeOrderStatusAsk(probeForLookup)
+    /** «mình đặt hàng rồi nhé» bị xếp vào nhánh mua: tra đơn cho khách, không mời đặt lại. */
+    const saysOrderPlaced =
+      partnerGate?.industry_key === 'fashion' &&
+      routeDecision?.intent !== 'policy_or_order_support' &&
+      inboundTextOnlySaysOrderPlaced(probeForLookup)
+    const rawOrderStatusAsk =
+      !shopOrderAsk && (saysOrderPlaced || inboundTextLooksLikeOrderStatusAsk(probeForLookup))
     const policyWithoutTrack =
+      !shopOrderAsk &&
       inboundTextLooksLikeShopPolicyAsk(probeForLookup) && !rawOrderStatusAsk
     const orderLookupPhoneReply =
       !rawOrderStatusAsk &&
       !policyWithoutTrack &&
+      !shopOrderAsk &&
       customerPhones.length > 0 &&
       shopMessageAskedForOrderLookupId(lastShopOutboundBody)
     const orderStatusAsk = rawOrderStatusAsk || orderLookupPhoneReply
@@ -647,17 +1029,47 @@ export async function handlePartnerInboundForAi(input: {
     const classifiedIntent = routeDecision?.intent ?? null
     const replacesClarifyOnly = classifiedIntent === 'clarify' || routeDecision == null
     const purchaseAsk = inboundTextLooksLikePurchasePickListIntent(probeForLookup)
-    if (customerPhones.length > 0) {
-      void emailShopAdminsCustomerPhoneLead({
+    /** Bộ phân loại có thể chưa nhận ra, nhất là khi khách hỏi kèm «bao lâu có hàng». */
+    if (shopOrderAsk && classifiedIntent !== 'purchase_or_order') {
+      routeDecision = createPartnerAiRouteDecision('purchase_or_order', {
+        source: 'hard_rule',
+        reason: 'asks_shop_to_order',
+        confidence: 1,
+      })
+    }
+    const orderRequest = await recordOrderRequest({
+      partnerId: input.partnerId,
+      conversationId: input.conversationId,
+      messageId: input.messageId,
+      settings,
+      text: probeForLookup,
+      eligible:
+        partnerGate?.industry_key === 'fashion' &&
+        shopOrdersOnWeb(settings) &&
+        routeDecision?.intent === 'purchase_or_order' &&
+        !orderStatusAsk &&
+        !policyWithoutTrack,
+      productSku: explicitProductSku || extractAnchoredPageContextSku(input.inboundBody),
+      widgetUiLocale: input.widgetUiLocale,
+    })
+    let phoneLeadMail: Promise<void> | null = null
+    if (customerPhones.length > 0 && !orderRequest) {
+      phoneLeadMail = emailPhoneLead({
         partnerId: input.partnerId,
         conversationId: input.conversationId,
         messageId: input.messageId,
-        customerText: probeForLookup,
+        text: probeForLookup,
         phones: customerPhones,
+        topic: orderStatusAsk
+          ? 'order'
+          : policyWithoutTrack || routeDecision?.intent === 'policy_or_order_support'
+            ? 'support'
+            : 'consult',
+        productSku: explicitProductSku || extractAnchoredPageContextSku(input.inboundBody),
       })
     }
     const phoneConsultReply = phoneLeadShouldTakeConsultReply({
-      hasPhone: customerPhones.length > 0,
+      hasPhone: customerPhones.length > 0 && !orderRequest,
       orderStatusAsk,
       policyAsk: policyWithoutTrack,
       purchaseAsk,
@@ -749,6 +1161,24 @@ export async function handlePartnerInboundForAi(input: {
           }),
           phoneGender
         ),
+      })
+      const typingHi = Math.max(settings.typing_pause_min_ms, settings.typing_pause_max_ms)
+      return { show: true, maxWaitMs: typingHi + 10_000 }
+    }
+
+    /** Chưa rõ mẫu nào (vừa gửi ảnh, chưa chọn): ghi số, xin mã mẫu, không để AI tự nhận một mẫu. */
+    if (orderRequest && !orderRequest.hasProduct) {
+      await cancelPendingAiJobsForConversation(input.conversationId)
+      void runInstantConsultPhoneReply({
+        conversationId: input.conversationId,
+        settings,
+        source: 'order_request_need_product',
+        body: buildOrderRequestWithoutProductReply({
+          request: orderRequest.request,
+          guidance: settings.product_consultation_context,
+          lastShopBody: lastShopOutboundBody,
+          shopDial: zaloContactFromShopGuidance(settings.product_consultation_context).dial,
+        }),
       })
       const typingHi = Math.max(settings.typing_pause_min_ms, settings.typing_pause_max_ms)
       return { show: true, maxWaitMs: typingHi + 10_000 }
@@ -866,6 +1296,83 @@ export async function handlePartnerInboundForAi(input: {
       }
     }
 
+    const orderLeadDays =
+      partnerGate?.industry_key === 'fashion'
+        ? shopLeadDaysFromGuidance(settings.product_consultation_context)
+        : null
+    const orderTimingFor = (hit: Parameters<typeof resolveOrderTimingReply>[0]['hit']) =>
+      pickUiLocale && pickUiLocale !== 'vi'
+        ? Promise.resolve(null)
+        : resolveOrderTimingReply({
+            partnerId: input.partnerId,
+            conversationId: input.conversationId,
+            hit,
+            lead: orderLeadDays,
+            guidance: settings.product_consultation_context,
+            customerText: probeForLookup,
+          })
+    /** «Còn phải chờ lâu ko» sau khi đã tra đơn: trả đúng ngày đặt, khoảng dự kiến, không đọc lại cả đơn. */
+    if (activeBound && orderLeadDays && inboundTextAsksHowLongForPlacedOrder(probeForLookup)) {
+      try {
+        const live = await lookupPartnerShippingFromPg(input.partnerId, {
+          type: 'order_code',
+          value: activeBound.order_code,
+        })
+        const timing = live?.ok ? await orderTimingFor(live.hit) : null
+        if (live?.ok && timing) {
+          await cancelPendingAiJobsForConversation(input.conversationId)
+          void runInstantShippingLookupReply({
+            conversationId: input.conversationId,
+            settings,
+            body: formatOrderWaitReply(live.hit, timing.line),
+            boundOrder: snapshotFromShippingHit(live.hit, activeBound.source),
+            extraPayload: timing.payload,
+          })
+          const typingHi = Math.max(settings.typing_pause_min_ms, settings.typing_pause_max_ms)
+          return { show: true, maxWaitMs: typingHi + 10_000 }
+        }
+      } catch (e) {
+        console.warn('[partner-ai-inbound] order wait reply', e)
+      }
+    }
+
+    /** Đổi màu, đổi mẫu cho đơn đã đặt: chuyển Zalo để nhân viên kiểm tra. Đơn đã nhận hoặc hủy giữ luồng cũ. */
+    const orderChangeAllowed =
+      partnerGate?.industry_key === 'fashion' && (!pickUiLocale || pickUiLocale === 'vi')
+    if (
+      orderChangeAllowed &&
+      inboundTextAsksToChangePlacedOrder(probeForLookup, Boolean(boundOrder)) &&
+      !(boundOrder && orderLooksFinished(`${boundOrder.status} ${boundOrder.status_label}`))
+    ) {
+      try {
+        const extras = await fetchMessagingPartnerShopTrackingExtrasFromPg(input.partnerId)
+        const change = buildOrderChangeAnswer({
+          guidance: settings.product_consultation_context,
+          zaloHref: resolvePartnerShopZaloClickUrl({
+            zaloOpen: 'personal',
+            zaloPersonalUrl: extras.zalo_personal_url,
+          }),
+          orderCode: boundOrder?.order_code,
+        })
+        if (change) {
+          await cancelPendingAiJobsForConversation(input.conversationId)
+          void runInstantHumanZaloHandoff({
+            conversationId: input.conversationId,
+            settings,
+            body: change.body,
+            href: change.zaloHref,
+            buttonLabel: 'Nhắn Zalo',
+            onceKey: 'order_change',
+            trigger: { ...input, text: probeForLookup },
+          })
+          const typingHi = Math.max(settings.typing_pause_min_ms, settings.typing_pause_max_ms)
+          return { show: true, maxWaitMs: typingHi + 10_000 }
+        }
+      } catch (e) {
+        console.warn('[partner-ai-inbound] order change', e)
+      }
+    }
+
     const skipPurchasePickForAfterSales =
       routeDecision?.intent === 'policy_or_order_support' ||
       orderStatusAsk ||
@@ -914,6 +1421,17 @@ export async function handlePartnerInboundForAi(input: {
           const snap = live.ok
             ? snapshotFromShippingHit(live.hit, activeBound?.source ?? 'shipping_lookup')
             : null
+          /** Thư báo khách để số đang chờ 1 phút: ghi mã đơn vừa tra ra vào tiêu đề. */
+          if (phoneLeadMail) {
+            await Promise.race([phoneLeadMail, sleep(2_000)])
+            if (live.ok) {
+              void addFoundOrderToPhoneLeadEmail({
+                messageId: input.messageId,
+                orderCode: live.hit.orderCode,
+                statusLabel: live.hit.statusLabel || live.hit.status,
+              })
+            }
+          }
           if (snap) {
             try {
               await mergeCustomerCareMessageRawPayloadPatchPg(input.messageId, { bound_order: snap })
@@ -922,23 +1440,49 @@ export async function handlePartnerInboundForAi(input: {
             }
           }
           let body: string
+          let timingPayload: Record<string, unknown> = {}
           if (!live.ok) {
             body = formatShippingLookupMissReply(shippingQuery, live, pickUiLocale)
           } else if (
             depositAsk &&
             (activeBound?.source === 'bank_transfer_receipt' || snap?.source === 'bank_transfer_receipt')
           ) {
-            body = formatBoundOrderDepositConfirmReply(live.hit, { uiLocale: pickUiLocale })
+            body = withShopLeadDays(
+              formatBoundOrderDepositConfirmReply(live.hit, { uiLocale: pickUiLocale }),
+              orderLeadDays
+            )
           } else if (variantAsk) {
             body = formatBoundOrderRecapReply(live.hit, { uiLocale: pickUiLocale })
           } else {
-            body = formatShippingLookupCustomerReply(live.hit, pickUiLocale)
+            const timing = await orderTimingFor(live.hit)
+            timingPayload = timing?.payload ?? {}
+            body = withShopLeadDays(
+              formatShippingLookupCustomerReply(live.hit, pickUiLocale, timing?.line),
+              orderLeadDays
+            )
+          }
+          /** Khách vừa xin đổi màu, mẫu rồi mới gửi mã đơn: nhắc lại đúng việc đó, không chỉ đọc tình trạng. */
+          if (
+            live.ok &&
+            orderChangeAllowed &&
+            !orderLooksFinished(`${live.hit.status} ${live.hit.statusLabel} ${live.hit.emsStatus}`) &&
+            (transcriptLines ?? [])
+              .filter((line) => line.direction === 'inbound')
+              .slice(-4)
+              .some((line) => inboundTextAsksToChangePlacedOrder(line.body, false))
+          ) {
+            const change = buildOrderChangeAnswer({
+              guidance: settings.product_consultation_context,
+              orderCode: live.hit.orderCode,
+            })
+            if (change) body = `${body}\n${dropUnreachableShopDial(change.body.replace(/^Dạ đơn/u, 'Đơn').replace(/anh\/chị/giu, (m) => (m[0] === 'A' ? 'Chị' : 'chị')), shopReportedUnreachable(transcriptLines ?? []), zaloContactFromShopGuidance(settings.product_consultation_context).dial)}`
           }
           void runInstantShippingLookupReply({
             conversationId: input.conversationId,
             settings,
             body,
             boundOrder: snap,
+            extraPayload: timingPayload,
           })
           const typingHi = Math.max(settings.typing_pause_min_ms, settings.typing_pause_max_ms)
           return { show: true, maxWaitMs: typingHi + 10_000 }
@@ -966,6 +1510,8 @@ export async function handlePartnerInboundForAi(input: {
       !skipPurchasePickForCustomerImage &&
       !skipPurchasePickForAfterSales &&
       !skipPurchasePickForConsultFollowUp &&
+      /** Shop đặt trên web: AI đọc câu khách chốt rồi trả lời, không gửi câu mẫu kèm 30 thẻ cũ. */
+      !shopOrdersOnWeb(settings) &&
       inboundTextLooksLikePurchasePickListIntent(input.inboundBody)
     ) {
       const cards = await buildPurchasePickListCardsFromConversation(input.partnerId, input.conversationId)
@@ -981,6 +1527,31 @@ export async function handlePartnerInboundForAi(input: {
         const typingHi = Math.max(settings.typing_pause_min_ms, settings.typing_pause_max_ms)
         return { show: true, maxWaitMs: typingHi + 10_000 }
       }
+    }
+
+    /** Gửi ảnh, chưa chọn mẫu gần giống nào mà nhắn «mua đôi này»: hỏi mẫu nào, AI không tự chọn thay. */
+    const awaitingPhotoPick =
+      !skipPurchasePickBranch &&
+      !skipPurchasePickForCustomerImage &&
+      !skipPurchasePickForAfterSales &&
+      shopOrdersOnWeb(settings) &&
+      routeDecision?.intent === 'purchase_or_order' &&
+      !explicitProductSku &&
+      !anchoredPageContextSku &&
+      (pickUiLocale === null || pickUiLocale === 'vi') &&
+      inboundTextLooksLikePurchasePickListIntent(input.inboundBody)
+        ? lastShopLineAwaitingPhotoPick(transcriptLines)
+        : null
+    if (awaitingPhotoPick) {
+      await cancelPendingAiJobsForConversation(input.conversationId)
+      void runInstantConsultPhoneReply({
+        conversationId: input.conversationId,
+        settings,
+        body: buildPhotoPickBeforeBuyReply(awaitingPhotoPick.body),
+        source: 'photo_pick_before_buy',
+      })
+      const typingHi = Math.max(settings.typing_pause_min_ms, settings.typing_pause_max_ms)
+      return { show: true, maxWaitMs: typingHi + 10_000 }
     }
 
     // Gộp burst: nếu khách nhắn dày trong thời gian ngắn, chỉ giữ job mới nhất.

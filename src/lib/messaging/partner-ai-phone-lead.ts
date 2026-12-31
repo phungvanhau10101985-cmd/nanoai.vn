@@ -7,7 +7,14 @@ import {
 } from '@/lib/db/messaging-partners-pg'
 import { getAuthUserEmailFromPg } from '@/lib/db/auth-user-email-pg'
 import { getPublicAppUrlForServer } from '@/lib/auth/public-app-url'
-import { isSmtpConfigured, sendSmtpMail } from '@/lib/email/smtp'
+import { isSmtpConfigured } from '@/lib/email/smtp'
+import {
+  addOrderToPendingShopAdminEmailPg,
+  openShopAdminEmailWindowPg,
+  shopAdminEmailWasResentPg,
+} from '@/lib/db/messaging-shop-admin-email-outbox-pg'
+import { extractOrderCodesFromText } from '@/lib/messaging/partner-ai-bound-order'
+import { deliverShopAdminEmail, SHOP_ADMIN_EMAIL_MERGE_MINUTES } from '@/lib/messaging/partner-shop-admin-email'
 import { partnerShopEmailBrandName, shopEmailSubject } from '@/lib/messaging/partner-shop-email-brand'
 import { normalizeCustomerMessageForInventorySearch } from '@/lib/messaging/partner-inventory-message-normalize'
 
@@ -180,6 +187,241 @@ async function listShopAdminEmails(partnerId: string): Promise<string[]> {
   return [...new Set(emails)]
 }
 
+export type ShopEmailProduct = { sku: string | null; name: string | null; price: string | null; url: string | null }
+
+/** Vì sao khách để số: hỏi đơn đã đặt, cần hỗ trợ sau mua, hay cần tư vấn mẫu. */
+export type PhoneLeadTopic = 'order' | 'support' | 'consult'
+
+const PHONE_LEAD_INTRO: Record<PhoneLeadTopic, string> = {
+  order: 'Khách hỏi đơn đã đặt và để lại số trong chat.',
+  support: 'Khách cần hỗ trợ và để lại số trong chat.',
+  consult: 'Khách để lại số trong chat để được tư vấn.',
+}
+
+/** `code`: mã đơn khi hỏi đơn, mã mẫu khi tư vấn. */
+export function phoneLeadSubject(topic: PhoneLeadTopic, code: string | null): string {
+  if (topic === 'order') return code ? `Khách hỏi đơn ${code}` : 'Khách hỏi đơn hàng, để lại số'
+  if (topic === 'support') return 'Khách cần hỗ trợ, để lại số'
+  return code ? `Khách để lại số, cần tư vấn: ${code}` : 'Khách để lại số, cần tư vấn'
+}
+
+function phoneLeadDedupeKey(messageId: string): string {
+  return `phone_lead:${messageId}`
+}
+
+/** Hỏi đơn, đơn quá hạn và hỗ trợ sau mua là một việc với nhân viên. */
+function shopEmailGroup(kind: 'order_request' | 'consult' | 'order_help' | 'unreachable', conversationId: string): string {
+  return `${kind}:${conversationId}`
+}
+
+function saidBefore(text: string, earlier: string[]): boolean {
+  const norm = (raw: string) => raw.replace(/\s+/g, ' ').trim().toLowerCase()
+  return earlier.some((line) => norm(line) === norm(text))
+}
+
+function shopEmailProductLines(product: ShopEmailProduct | null): string[] {
+  if (!product) return ['Mẫu khách đang xem: chưa rõ, xem ảnh khách gửi trong cuộc chat']
+  return [
+    `Mẫu khách đang xem: ${[product.sku, product.name, product.price].filter(Boolean).join(' — ')}`,
+    ...(product.url ? [`Trang sản phẩm: ${product.url}`] : []),
+  ]
+}
+
+/** Khung chung: việc gì, số khách, các câu khách nhắn, nút mở cuộc chat. */
+export function composeShopChatEmail(input: {
+  shopName: string
+  partnerId: string
+  conversationId: string
+  intro: string[]
+  customerLines: string[]
+  outro: string[]
+}): { text: string; html: string } {
+  const origin = getPublicAppUrlForServer().replace(/\/$/, '')
+  const inbox = `${origin}/dashboard/messaging/inbox?partner=${encodeURIComponent(input.partnerId)}&conversation=${encodeURIComponent(input.conversationId)}`
+  const said = input.customerLines.map((line) => line.trim().slice(0, 1500)).filter(Boolean)
+  const text = [
+    ...input.intro,
+    '',
+    'Khách nhắn:',
+    ...(said.length ? said.map((line) => `- ${line}`) : ['(không có chữ)']),
+    '',
+    ...input.outro,
+    `Mở cuộc chat: ${inbox}`,
+    '',
+    `— ${input.shopName}`,
+  ].join('\n')
+  const html = `${input.intro.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}<p><b>Khách nhắn:</b></p><ul>${(said.length ? said : ['(không có chữ)'])
+    .map((line) => `<li>${escapeHtml(line).replace(/\n/g, '<br>')}</li>`)
+    .join('')}</ul>${input.outro.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}<p><a href="${escapeHtml(inbox)}" style="display:inline-block;padding:10px 18px;background:#1d4ed8;color:#ffffff;text-decoration:none;border-radius:6px">Mở cuộc chat</a></p><p>— ${escapeHtml(input.shopName)}</p>`
+  return { text, html }
+}
+
+/** Báo shop đơn quá hạn khách đang hỏi. Trả true khi có ít nhất một mail gửi được. */
+export async function emailShopAdminsLateOrder(input: {
+  partnerId: string
+  conversationId: string
+  orderCode: string
+  orderedLabel: string
+  daysSinceOrder: number
+  statusLabel: string
+  phones: string[]
+  /** Các tin gần nhất của khách, cũ trước mới sau. */
+  customerLines: string[]
+  /** Mỗi đơn một lần mỗi ngày trong hội thoại. */
+  noticeKey: string
+}): Promise<boolean> {
+  if (!input.orderCode || !isSmtpConfigured()) return false
+  const dedupeKey = `late_order:${input.conversationId}:${input.noticeKey}`
+  try {
+    if (await shopAdminEmailWasResentPg(dedupeKey)) return true
+    const recipients = await listShopAdminEmails(input.partnerId)
+    if (!recipients.length) return false
+    const partners = await fetchMessagingPartnersByIdsFromPg([input.partnerId])
+    const shopName = partnerShopEmailBrandName(partners?.[0])
+    const mail = composeShopChatEmail({
+      shopName,
+      partnerId: input.partnerId,
+      conversationId: input.conversationId,
+      intro: [
+        `Khách đang hỏi đơn ${input.orderCode}. Đơn đặt ngày ${input.orderedLabel}, đã ${input.daysSinceOrder} ngày.`,
+        `Tình trạng trên hệ thống: ${input.statusLabel || 'không rõ'}.`,
+        ...(input.phones.length ? [`Số khách: ${input.phones.join(', ')}`] : []),
+      ],
+      customerLines: input.customerLines,
+      outro: ['Trợ lý đã xin lỗi và hẹn nhân viên báo lại trong giờ hành chính.'],
+    })
+    const result = await deliverShopAdminEmail({
+      partnerId: input.partnerId,
+      conversationId: input.conversationId,
+      messageId: null,
+      groupKey: shopEmailGroup('order_help', input.conversationId),
+      dedupeKey,
+      timing: 'now',
+      recipients,
+      fromName: shopName,
+      subject: shopEmailSubject(shopName, `Đơn ${input.orderCode} quá hạn, khách đang hỏi`),
+      ...mail,
+      sentMark: null,
+    })
+    return result.sent
+  } catch (e) {
+    console.warn('[late-order] admin email', e instanceof Error ? e.message : e)
+    return false
+  }
+}
+
+/** Báo shop khách nhờ lên đơn trong chat. Trả true khi có ít nhất một mail gửi được. */
+export async function emailShopAdminsOrderRequest(input: {
+  partnerId: string
+  conversationId: string
+  messageId: string
+  phones: string[]
+  product: ShopEmailProduct | null
+  /** Các tin gần nhất của khách, cũ trước mới sau. */
+  customerLines: string[]
+}): Promise<boolean> {
+  if (!input.phones.length || !isSmtpConfigured()) return false
+  try {
+    const recipients = await listShopAdminEmails(input.partnerId)
+    if (!recipients.length) return false
+    const partners = await fetchMessagingPartnersByIdsFromPg([input.partnerId])
+    const shopName = partnerShopEmailBrandName(partners?.[0])
+    const mail = composeShopChatEmail({
+      shopName,
+      partnerId: input.partnerId,
+      conversationId: input.conversationId,
+      intro: [
+        'Khách muốn đặt hàng và để lại số trong chat. Đơn CHƯA được tạo trên web, cần gọi khách để chốt.',
+        `Số khách: ${input.phones.join(', ')}`,
+        ...shopEmailProductLines(input.product),
+        'Màu, size, địa chỉ: theo lời khách nhắn dưới đây.',
+      ],
+      customerLines: input.customerLines,
+      outro: [
+        'Trợ lý đã hẹn khách: nhân viên gọi chốt đơn trong giờ hành chính. Xem lại cuộc chat trước khi gọi, khách có thể đổi màu, size sau email này.',
+      ],
+    })
+    const result = await deliverShopAdminEmail({
+      partnerId: input.partnerId,
+      conversationId: input.conversationId,
+      messageId: input.messageId,
+      groupKey: shopEmailGroup('order_request', input.conversationId),
+      dedupeKey: `order_request:${input.messageId}`,
+      nothingNew: saidBefore(input.customerLines[input.customerLines.length - 1] ?? '', input.customerLines.slice(0, -1)),
+      recipients,
+      fromName: shopName,
+      subject: shopEmailSubject(
+        shopName,
+        `Khách muốn đặt hàng, cần gọi chốt${input.product?.sku ? `: ${input.product.sku}` : ''}`
+      ),
+      ...mail,
+      sentMark: ['order_request', 'emailed'],
+    })
+    return result.sent
+  } catch (e) {
+    console.warn('[order-request] admin email', e instanceof Error ? e.message : e)
+    return false
+  }
+}
+
+/** Khách không gọi, không nhắn được cho shop. Trả về đã có quản trị nhận thư hay chưa. */
+export async function emailShopAdminsUnreachable(input: {
+  partnerId: string
+  conversationId: string
+  messageId: string
+  phones: string[]
+  orderCode: string | null
+  product: ShopEmailProduct | null
+  /** Các tin gần nhất của khách, cũ trước mới sau. */
+  customerLines: string[]
+  /** Khách vừa gửi số để gọi lại: gửi ngay, không chờ gộp. */
+  phoneReply: boolean
+}): Promise<boolean> {
+  if (!isSmtpConfigured()) return false
+  try {
+    const recipients = await listShopAdminEmails(input.partnerId)
+    if (!recipients.length) return false
+    const partners = await fetchMessagingPartnersByIdsFromPg([input.partnerId])
+    const shopName = partnerShopEmailBrandName(partners?.[0])
+    const mail = composeShopChatEmail({
+      shopName,
+      partnerId: input.partnerId,
+      conversationId: input.conversationId,
+      intro: [
+        'Khách báo gọi hoặc nhắn cho shop không được. Cần nhân viên chủ động liên hệ lại, và gọi thử số của shop xem có liên lạc được không.',
+        `Số khách: ${input.phones.length ? input.phones.join(', ') : input.orderCode ? 'xem số trên đơn' : 'chưa có, trợ lý đã xin trong chat'}`,
+        ...(input.orderCode ? [`Mã đơn: ${input.orderCode}`] : input.product ? shopEmailProductLines(input.product) : []),
+      ],
+      customerLines: input.customerLines,
+      outro: ['Trợ lý đã xin lỗi và hẹn nhân viên liên hệ lại trong giờ hành chính.'],
+    })
+    const result = await deliverShopAdminEmail({
+      partnerId: input.partnerId,
+      conversationId: input.conversationId,
+      messageId: input.messageId,
+      groupKey: shopEmailGroup('unreachable', input.conversationId),
+      dedupeKey: `unreachable:${input.messageId}`,
+      timing: input.phoneReply ? 'now' : undefined,
+      nothingNew: saidBefore(input.customerLines[input.customerLines.length - 1] ?? '', input.customerLines.slice(0, -1)),
+      recipients,
+      fromName: shopName,
+      subject: shopEmailSubject(
+        shopName,
+        `Khách không liên lạc được với shop, cần gọi lại${input.orderCode ? `: đơn ${input.orderCode}` : ''}`
+      ),
+      ...mail,
+      sentMark: ['shop_unreachable_emailed'],
+    })
+    return result.sent
+  } catch (e) {
+    console.warn('[shop-unreachable] admin email', e instanceof Error ? e.message : e)
+    return false
+  }
+}
+
+/** Tin đang gửi trong tiến trình này: cùng một tin được xử lý hai lần cũng chỉ gửi một thư. */
+const phoneLeadSending = new Set<string>()
+
 /** Gửi nội dung khách hỏi và SĐT tới mọi email quản trị của shop. Không đổi nhánh trả lời. */
 export async function emailShopAdminsCustomerPhoneLead(input: {
   partnerId: string
@@ -187,46 +429,86 @@ export async function emailShopAdminsCustomerPhoneLead(input: {
   messageId: string
   customerText: string
   phones: string[]
+  topic: PhoneLeadTopic
+  product: ShopEmailProduct | null
+  /** Các tin khách nhắn trước tin này, cũ trước mới sau. */
+  earlierLines: string[]
 }): Promise<void> {
   const phones = input.phones.map((p) => p.trim()).filter((p) => toLocalMobile(p))
-  if (!phones.length || !isSmtpConfigured()) return
+  if (!phones.length || !isSmtpConfigured() || phoneLeadSending.has(input.messageId)) return
+  phoneLeadSending.add(input.messageId)
   try {
     const existing = await fetchCustomerCareMessageByIdPg(input.messageId)
     const raw = existing?.raw_payload
-    if (raw && typeof raw === 'object' && !Array.isArray(raw) && (raw as { phone_lead_emailed?: unknown }).phone_lead_emailed === true) {
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      const done = raw as { phone_lead_emailed?: unknown; phone_lead_email_queued?: unknown }
+      if (done.phone_lead_emailed === true || done.phone_lead_email_queued === true) return
+    }
+    const customerLines = [...input.earlierLines, input.customerText]
+    /** Vừa báo khách này muốn đặt hàng: tin mới thuộc cùng việc đó. */
+    if (
+      input.topic === 'consult' &&
+      (await openShopAdminEmailWindowPg(shopEmailGroup('order_request', input.conversationId), SHOP_ADMIN_EMAIL_MERGE_MINUTES))
+    ) {
+      const merged = await emailShopAdminsOrderRequest({ ...input, phones, customerLines })
+      if (merged) await mergeCustomerCareMessageRawPayloadPatchPg(input.messageId, { phone_lead_email_queued: true })
       return
     }
-    await mergeCustomerCareMessageRawPayloadPatchPg(input.messageId, { phone_lead_emailed: true })
     const recipients = await listShopAdminEmails(input.partnerId)
     if (!recipients.length) return
     const partners = await fetchMessagingPartnersByIdsFromPg([input.partnerId])
     const shopName = partnerShopEmailBrandName(partners?.[0])
-    const origin = getPublicAppUrlForServer().replace(/\/$/, '')
-    const inbox = `${origin}/dashboard/messaging/inbox?partner=${encodeURIComponent(input.partnerId)}&conversation=${encodeURIComponent(input.conversationId)}`
-    const asked = input.customerText.trim().slice(0, 1500) || '(không có chữ)'
-    const subject = shopEmailSubject(shopName, 'Khách để lại số điện thoại')
-    const text = [
-      'Khách vừa nhắn trong chat và để lại số điện thoại.',
-      '',
-      `Số: ${phones.join(', ')}`,
-      '',
-      'Nội dung khách hỏi:',
-      asked,
-      '',
-      `Mở hội thoại: ${inbox}`,
-      '',
-      `— ${shopName}`,
-    ].join('\n')
-    const html = `<p>Khách vừa nhắn trong chat và để lại số điện thoại.</p><p><b>Số:</b> ${escapeHtml(phones.join(', '))}</p><p><b>Nội dung khách hỏi:</b><br>${escapeHtml(asked).replace(/\n/g, '<br>')}</p><p><a href="${escapeHtml(inbox)}">Mở hội thoại</a></p><p>— ${escapeHtml(shopName)}</p>`
-    await Promise.all(
-      recipients.map((to) =>
-        sendSmtpMail({ to, subject, text, html, fromName: shopName }).then((res) => {
-          if (!res.ok) console.warn('[phone-lead] smtp', res.error)
-        })
-      )
-    )
+    const orderCode = input.topic === 'consult' ? null : (extractOrderCodesFromText(input.customerText)[0] ?? null)
+    const mail = composeShopChatEmail({
+      shopName,
+      partnerId: input.partnerId,
+      conversationId: input.conversationId,
+      intro: [
+        PHONE_LEAD_INTRO[input.topic],
+        `Số khách: ${phones.join(', ')}`,
+        ...(orderCode ? [`Mã đơn: ${orderCode}`] : []),
+        ...(input.topic === 'consult' ? shopEmailProductLines(input.product) : []),
+      ],
+      customerLines,
+      outro: [],
+    })
+    const result = await deliverShopAdminEmail({
+      partnerId: input.partnerId,
+      conversationId: input.conversationId,
+      messageId: input.messageId,
+      groupKey: shopEmailGroup(input.topic === 'consult' ? 'consult' : 'order_help', input.conversationId),
+      dedupeKey: phoneLeadDedupeKey(input.messageId),
+      /** Hỏi đơn: chờ tra đơn xong để có mã đơn, và nhường thư báo đơn quá hạn nếu có. */
+      timing: input.topic === 'order' ? 'hold' : undefined,
+      nothingNew: saidBefore(input.customerText, input.earlierLines),
+      recipients,
+      fromName: shopName,
+      subject: shopEmailSubject(shopName, phoneLeadSubject(input.topic, orderCode ?? input.product?.sku ?? null)),
+      ...mail,
+      sentMark: ['phone_lead_emailed'],
+    })
+    if (result.queued) {
+      await mergeCustomerCareMessageRawPayloadPatchPg(input.messageId, { phone_lead_email_queued: true })
+    }
   } catch (e) {
     console.warn('[phone-lead] admin email', e instanceof Error ? e.message : e)
+  } finally {
+    phoneLeadSending.delete(input.messageId)
   }
 }
 
+/** Tra ra đơn sau khi khách để số: thư đang chờ có thêm mã đơn ở tiêu đề. */
+export async function addFoundOrderToPhoneLeadEmail(input: {
+  messageId: string
+  orderCode: string
+  statusLabel: string
+}): Promise<void> {
+  if (!input.orderCode) return
+  const line = `Đơn mới nhất theo số này: ${input.orderCode}${input.statusLabel ? `, ${input.statusLabel}` : ''}. Trợ lý đã trả lời khách tình trạng đơn.`
+  await addOrderToPendingShopAdminEmailPg({
+    dedupeKey: phoneLeadDedupeKey(input.messageId),
+    subject: phoneLeadSubject('order', input.orderCode),
+    line,
+    lineHtml: `<p>${escapeHtml(line)}</p>`,
+  })
+}
