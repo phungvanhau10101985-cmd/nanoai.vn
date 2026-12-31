@@ -5,6 +5,10 @@ import { resolvePartnerStorefrontSaleCalendarFromPg } from '@/lib/db/messaging-p
 import { mergeColorPriceFields, storedVariantListPrice } from '@/lib/messaging/listing-import/per-sku-listing-price'
 import { parseVndFromPriceHint } from '@/lib/partner-website/shop/cart-line-utils'
 import { resolvePartnerEffectiveUnitPrice } from '@/lib/partner-website/shop/partner-shop-flash-sale'
+import {
+  parsePartnerPriceTiers,
+  resolvePartnerTierUnitPrice,
+} from '@/lib/partner-website/shop/partner-shop-tier-pricing'
 import { applyPartnerSiteSalePrice, type PartnerSaleCalendarState } from '@/lib/partner-website/promotions/partner-sale-calendar'
 import {
   applyPartnerFlashSaleUnitPrice,
@@ -25,6 +29,8 @@ type InventoryPriceDbRow = {
   colors_json?: unknown
   product_info_json?: unknown
   catalog_colors?: unknown
+  price_tiers_json?: unknown
+  product_studio_meta?: unknown
 }
 
 type GoogleLockDbRow = {
@@ -85,6 +91,7 @@ export async function resolvePartnerCheckoutPriceLinesFromPg(input: {
               sale_price_amount, sale_starts_at, sale_ends_at,
               coalesce(is_clearance, false) as is_clearance,
               colors_json, product_info_json,
+              price_tiers_json, product_studio_meta,
               case when jsonb_typeof(catalog_json->'colors') = 'array'
                 then catalog_json->'colors' else '[]'::jsonb end as catalog_colors
        from public.messaging_partner_inventory
@@ -207,10 +214,18 @@ export async function resolvePartnerCheckoutPriceLinesFromPg(input: {
     const googleLock = lockById.get(row.id)
     const googlePrice =
       googleLock?.price == null ? null : scaleMoney(googleLock.price, productList, listUnitPrice)
+    const tierPrice = resolvePartnerTierUnitPrice(
+      parsePartnerPriceTiers(row.price_tiers_json, row.product_studio_meta),
+      line.quantity
+    )
     // Parity 188: a valid Google pv2 lock owns line pricing for its 48-hour
     // lifetime; product/calendar/flash sales are not stacked onto that line.
-    const effectiveUnitPrice =
+    const preTierEffective =
       googlePrice == null ? flashSale : Math.min(listUnitPrice, googlePrice)
+    const effectiveUnitPrice =
+      googlePrice == null && tierPrice != null && tierPrice > 0
+        ? Math.min(preTierEffective, tierPrice)
+        : preTierEffective
     let priceKind: PartnerSalePriceKind = 'list'
     if (googlePrice != null && googlePrice < listUnitPrice) priceKind = 'google'
     else if (flashActive) priceKind = 'flash'

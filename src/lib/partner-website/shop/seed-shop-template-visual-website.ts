@@ -11,6 +11,10 @@ import {
 } from '@/lib/partner-website/shop/build-blank-shop-visual-html'
 import { buildShopTemplatePageVisualHtml } from '@/lib/partner-website/shop/build-shop-template-page-visual-html'
 import { buildMarketplaceShopHomeHtml } from '@/lib/partner-website/shop/build-marketplace-shop-home-html'
+import {
+  buildIndustrialShopHomeHtml,
+  isIndustrialTemplateId,
+} from '@/lib/partner-website/shop/build-industrial-shop-home-html'
 import { buildDefaultDemoPdpShellHtml } from '@/lib/partner-website/shop/build-default-demo-pdp-shell-html'
 import { ensureFullPartnerSiteFooterInHtml } from '@/lib/partner-website/shop/build-partner-site-footer-html'
 import {
@@ -100,10 +104,11 @@ export function buildShopTemplateHomeVisualHtml(input: {
   chatPath?: string
   samplePreview?: boolean
 }): string {
+  const industrial = isIndustrialTemplateId(input.templateId)
   const marketplace = isMarketplaceTemplateId(input.templateId) || isMarketplaceLook(input.theme)
   const raw = stampHomePageAttr(
-    marketplace
-      ? buildMarketplaceShopHomeHtml({
+    industrial
+      ? buildIndustrialShopHomeHtml({
           variant: input.variant,
           locale: input.locale,
           siteSlug: input.siteSlug,
@@ -113,17 +118,28 @@ export function buildShopTemplateHomeVisualHtml(input: {
           chatPath: input.chatPath,
           samplePreview: input.samplePreview,
         })
-      : renderTemplateSiteToHtml({
-          locale: input.locale,
-          title: input.brand,
-          templateId: input.templateId,
-          theme: input.theme,
-          pages: input.pages,
-          siteSlug: input.siteSlug,
-          logoUrl: input.logoUrl,
-          chatPath: input.chatPath,
-          variant: input.variant,
-        })
+      : marketplace
+        ? buildMarketplaceShopHomeHtml({
+            variant: input.variant,
+            locale: input.locale,
+            siteSlug: input.siteSlug,
+            brand: input.brand,
+            logoUrl: input.logoUrl,
+            theme: input.theme,
+            chatPath: input.chatPath,
+            samplePreview: input.samplePreview,
+          })
+        : renderTemplateSiteToHtml({
+            locale: input.locale,
+            title: input.brand,
+            templateId: input.templateId,
+            theme: input.theme,
+            pages: input.pages,
+            siteSlug: input.siteSlug,
+            logoUrl: input.logoUrl,
+            chatPath: input.chatPath,
+            variant: input.variant,
+          })
   )
   return ensureHomeFlashSaleBlockInHtml(
     finishVisualHtml(raw, input.variant, { ...input, look: input.theme.look, pageKey: 'home' }),

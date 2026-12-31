@@ -25,6 +25,19 @@ import {
 import type { LivePdpBindColor } from '@/lib/partner-website/shop/bind-live-product-to-pdp-html'
 import { partnerSiteCatalogHitPath, partnerSiteProductPath } from '@/lib/partner-website/shop/partner-site-shop-paths'
 import { normalizePartnerSalePriceAmount } from '@/lib/partner-website/shop/partner-shop-flash-sale'
+import {
+  normalizePartnerPricingMode,
+  normalizePartnerShippingProfile,
+  normalizePartnerVatMode,
+  parsePartnerCompatibleSkus,
+  parsePartnerPriceTiers,
+  parsePartnerTechnicalAttachments,
+  type PartnerPriceTier,
+  type PartnerPricingMode,
+  type PartnerShippingProfile,
+  type PartnerTechnicalAttachment,
+  type PartnerVatMode,
+} from '@/lib/partner-website/shop/partner-shop-tier-pricing'
 
 type InventoryShopProductRow = InventoryShopSourceRow & {
   id: string
@@ -71,6 +84,20 @@ type InventoryShopProductRow = InventoryShopSourceRow & {
   reviews_count?: number | null
   questions_count?: number | null
   rating_score?: number | null
+  product_studio_meta?: unknown
+  pricing_mode?: string | null
+  unit_label?: string | null
+  min_order_qty?: number | null
+  order_step_qty?: number | null
+  price_tiers_json?: unknown
+  vat_mode?: string | null
+  warranty_months?: number | null
+  warranty_terms?: string | null
+  maintenance_interval_days?: number | null
+  shipping_profile?: string | null
+  power_spec?: string | null
+  attachments_json?: unknown
+  compatible_skus_json?: unknown
 }
 
 /** Small, denormalized projection used by storefront cards and ID batches. */
@@ -103,6 +130,10 @@ export type PartnerInventoryShopCardRow = {
   created_at: string
   updated_at: string
   tiered_prices?: boolean
+  pricing_mode?: string | null
+  unit_label?: string | null
+  price_tiers_json?: unknown
+  product_studio_meta?: unknown
 }
 
 function catalog188SnapshotOf(raw: unknown): Catalog188Snapshot | null {
@@ -303,6 +334,19 @@ export type PartnerSiteShopProduct = {
   purchasesCount?: number
   reviewsCount?: number
   ratingScore?: number
+  industryKey?: string | null
+  pricingMode?: PartnerPricingMode
+  unitLabel?: string | null
+  minOrderQty?: number
+  orderStepQty?: number
+  priceTiers?: PartnerPriceTier[]
+  vatMode?: PartnerVatMode
+  warrantyMonths?: number | null
+  warrantyTerms?: string | null
+  shippingProfile?: PartnerShippingProfile
+  powerSpec?: string | null
+  attachments?: PartnerTechnicalAttachment[]
+  compatibleSkus?: string[]
 }
 /** Mô tả hiển thị shop — bỏ qua cột JSON size/màu (description / stock_note). */
 export function inventoryShopDisplayDescription(row: {
@@ -372,6 +416,29 @@ export function inventoryRowToShopProduct(
     ...c,
     img: c.img ? shopCardDisplaySrc(c.img) || c.img : c.img,
   }))
+  const studioMeta =
+    row.product_studio_meta && typeof row.product_studio_meta === 'object' && !Array.isArray(row.product_studio_meta)
+      ? (row.product_studio_meta as Record<string, unknown>)
+      : null
+  const pricingMode = normalizePartnerPricingMode(row.pricing_mode ?? studioMeta?.pricingMode)
+  const unitLabel = textField(row.unit_label ?? studioMeta?.unitLabel)
+  const minOrderQty = Math.max(1, Math.floor(Number(row.min_order_qty ?? studioMeta?.minOrderQty ?? 1) || 1))
+  const orderStepQty = Math.max(1, Math.floor(Number(row.order_step_qty ?? studioMeta?.orderStepQty ?? 1) || 1))
+  const priceTiers = parsePartnerPriceTiers(row.price_tiers_json, studioMeta)
+  const vatMode = normalizePartnerVatMode(row.vat_mode ?? studioMeta?.vatMode)
+  const warrantyMonthsRaw = Number(row.warranty_months ?? studioMeta?.warrantyMonths)
+  const warrantyMonths =
+    Number.isFinite(warrantyMonthsRaw) && warrantyMonthsRaw >= 0 ? Math.floor(warrantyMonthsRaw) : null
+  const warrantyTerms = textField(row.warranty_terms ?? studioMeta?.warrantyTerms)
+  const shippingProfile = normalizePartnerShippingProfile(row.shipping_profile ?? studioMeta?.shippingProfile)
+  const powerSpec = textField(row.power_spec ?? studioMeta?.powerSpec)
+  const attachments = isPdp ? parsePartnerTechnicalAttachments(row.attachments_json, studioMeta) : []
+  const compatibleSkus = isPdp ? parsePartnerCompatibleSkus(row.compatible_skus_json, studioMeta) : []
+  const rawPriceHint = (row.price_hint ?? '').trim()
+  const resolvedPriceHint =
+    pricingMode === 'quote_only'
+      ? 'Liên hệ báo giá'
+      : rawPriceHint
   return {
     id: row.id,
     name,
@@ -388,19 +455,25 @@ export function inventoryRowToShopProduct(
         : [],
     detailImages: isPdp ? collectShopProductDetailImages(row) : [],
     productVideoUrl: isPdp ? inventoryShopProductVideoUrl(row) : null,
-    priceHint: (row.price_hint ?? '').trim(),
+    priceHint: resolvedPriceHint,
     imageUrl,
     productUrl,
     sku,
     detailPath,
     stockQty: Math.max(0, Math.round(Number(row.stock_qty ?? 0)) || 0),
-    priceAmount: row.price_amount != null && Number.isFinite(Number(row.price_amount)) ? Number(row.price_amount) : null,
+    priceAmount:
+      pricingMode === 'quote_only'
+        ? null
+        : row.price_amount != null && Number.isFinite(Number(row.price_amount))
+          ? Number(row.price_amount)
+          : null,
     priceCurrency: String(row.price_currency ?? 'VND').trim() || 'VND',
     salePriceAmount: normalizePartnerSalePriceAmount(row.sale_price_amount),
     saleStartsAt: row.sale_starts_at ? String(row.sale_starts_at) : null,
     saleEndsAt: row.sale_ends_at ? String(row.sale_ends_at) : null,
     isClearance: row.is_clearance === true,
-    tieredPrices: row.is_clearance !== true && colorsHaveTieredPrices(sizedColors),
+    tieredPrices:
+      row.is_clearance !== true && (colorsHaveTieredPrices(sizedColors) || priceTiers.length > 0),
     sizes: variants.sizes,
     colors: sizedColors,
     sizeGuideImageUrl: row.sizeGuideImageUrl?.trim() || null,
@@ -434,6 +507,19 @@ export function inventoryRowToShopProduct(
     reviewsCount: Math.max(0, Math.round(Number(row.reviews_count ?? 0)) || 0),
     questionsCount: Math.max(0, Math.round(Number(row.questions_count ?? 0)) || 0),
     ratingScore: Number(row.rating_score ?? 0) || 0,
+    industryKey: opts?.industryKey ?? null,
+    pricingMode,
+    unitLabel,
+    minOrderQty,
+    orderStepQty,
+    priceTiers,
+    vatMode,
+    warrantyMonths,
+    warrantyTerms,
+    shippingProfile,
+    powerSpec,
+    attachments,
+    compatibleSkus,
   }
 }
 
@@ -461,6 +547,13 @@ export function inventoryCardRowToShopProduct(
     rawImage ||
     `https://placehold.co/600x600/f1f5f9/64748b?text=${encodeURIComponent(name.slice(0, 18))}`
   const rawProductUrl = row.product_url.trim()
+  const cardStudioMeta =
+    row.product_studio_meta && typeof row.product_studio_meta === 'object' && !Array.isArray(row.product_studio_meta)
+      ? (row.product_studio_meta as Record<string, unknown>)
+      : null
+  const cardPricingMode = normalizePartnerPricingMode(row.pricing_mode ?? cardStudioMeta?.pricingMode)
+  const cardUnitLabel = String(row.unit_label ?? cardStudioMeta?.unitLabel ?? '').trim() || null
+  const cardTiers = parsePartnerPriceTiers(row.price_tiers_json, cardStudioMeta)
   return {
     id: row.id,
     name,
@@ -469,7 +562,7 @@ export function inventoryCardRowToShopProduct(
     galleryImages: [imageUrl],
     detailImages: [],
     productVideoUrl: null,
-    priceHint: row.price_hint.trim(),
+    priceHint: cardPricingMode === 'quote_only' ? 'Liên hệ báo giá' : row.price_hint.trim(),
     imageUrl,
     productUrl: /^https?:\/\//i.test(rawProductUrl)
       ? rawProductUrl
@@ -478,15 +571,20 @@ export function inventoryCardRowToShopProduct(
     detailPath,
     stockQty: Math.max(0, Math.round(Number(row.stock_qty)) || 0),
     priceAmount:
-      row.price_amount != null && Number.isFinite(Number(row.price_amount))
-        ? Number(row.price_amount)
-        : null,
+      cardPricingMode === 'quote_only'
+        ? null
+        : row.price_amount != null && Number.isFinite(Number(row.price_amount))
+          ? Number(row.price_amount)
+          : null,
     priceCurrency: row.price_currency.trim() || 'VND',
     salePriceAmount: normalizePartnerSalePriceAmount(row.sale_price_amount),
     saleStartsAt: row.sale_starts_at,
     saleEndsAt: row.sale_ends_at,
     isClearance: row.is_clearance,
-    tieredPrices: row.tiered_prices === true,
+    tieredPrices: row.tiered_prices === true || cardTiers.length > 0,
+    industryKey: opts?.industryKey ?? null,
+    pricingMode: cardPricingMode,
+    unitLabel: cardUnitLabel,
     sizes: [],
     colors: [],
     brandName: null,

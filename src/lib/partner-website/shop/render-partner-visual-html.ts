@@ -40,6 +40,7 @@ import {
 } from '@/lib/partner-website/shop/build-partner-site-header-html'
 import { ensurePartnerSiteChromeKitInHtml } from '@/lib/partner-website/shop/partner-site-chrome-kit'
 import { bindPartnerShopSloganInHtml } from '@/lib/partner-website/shop/partner-site-shop-slogan'
+import { bindPartnerShopBusinessProfileInHtml } from '@/lib/partner-website/shop/bind-partner-business-profile-html'
 import { ensureSearchClusterInHtml } from '@/lib/partner-website/visual-editor/search-cluster-icons'
 import { ensureFeaturedCategoriesHostInHtml } from '@/lib/partner-website/visual-editor/featured-category-widgets'
 import { dedupeFlashSaleBlocksInHtml } from '@/lib/partner-website/visual-editor/product-grid-widgets'
@@ -168,7 +169,12 @@ function renderPartnerVisualDocument(html: string, input: PartnerVisualRenderInp
     title: wordmark,
     siteSlug: input.siteSlug,
   })
-  const withSlogan = bindPartnerShopSloganInHtml(withLogoSlot, input.theme, locale)
+  const withSlogan = bindPartnerShopBusinessProfileInHtml(
+    bindPartnerShopSloganInHtml(withLogoSlot, input.theme, locale),
+    input.theme,
+    locale,
+    input.pageKey || input.cmsSlug
+  )
   const liveCssHref = input.runtime === 'live' && Boolean(siteSlug)
   const withShopCss = liveCssHref
     ? injectPartnerShopLiveCssHref(withSlogan, { siteSlug, theme: input.theme })

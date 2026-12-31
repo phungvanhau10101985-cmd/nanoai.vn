@@ -1,5 +1,6 @@
 import type { WebLocale } from '@/lib/i18n/config'
 import { escapeAttr, escapeHtml } from '@/lib/packaging/mockup-share-html'
+import type { PartnerSiteBusinessProfile } from '@/lib/partner-website/shop/partner-site-business-profile'
 import { shopBrowserChromeColor } from '@/lib/partner-website/template/partner-website-theme-tokens'
 
 export type ShopVisualSeoPageKind = 'website' | 'article'
@@ -98,8 +99,10 @@ export function buildShopPublicOrganizationJsonLd(input: {
   url: string
   logoUrl?: string | null
   telephone?: string | null
+  businessProfile?: PartnerSiteBusinessProfile | null
 }): Record<string, unknown> {
-  const name = input.name.trim() || 'Shop'
+  const bp = input.businessProfile
+  const name = (bp?.displayName || input.name).trim() || 'Shop'
   const url = input.url.trim()
   const org: Record<string, unknown> = {
     '@context': 'https://schema.org',
@@ -107,24 +110,69 @@ export function buildShopPublicOrganizationJsonLd(input: {
     name,
     ...(url ? { url } : {}),
   }
+  if (bp?.legalCompanyName) org.legalName = bp.legalCompanyName
+  if (bp?.taxCode) org.taxID = bp.taxCode
+  if (bp?.foundedYear) org.foundingDate = bp.foundedYear
+  if (bp?.shortIntro) org.description = bp.shortIntro
+  if (bp?.contactEmail) org.email = bp.contactEmail
   const logo = input.logoUrl?.trim() || ''
   if (logo) org.logo = logo
-  const telephone = input.telephone?.trim() || ''
-  if (telephone) {
-    org.contactPoint = {
+  const salesPhone = (bp?.hotlineSales || input.telephone || '').trim()
+  const techPhone = (bp?.hotlineTechnical || '').trim()
+  const contactPoints: Array<Record<string, unknown>> = []
+  if (salesPhone) {
+    org.telephone = salesPhone
+    contactPoints.push({
       '@type': 'ContactPoint',
-      telephone,
-      contactType: 'customer service',
+      telephone: salesPhone,
+      contactType: 'sales',
       areaServed: 'VN',
       availableLanguage: ['Vietnamese', 'English'],
+    })
+  }
+  if (techPhone && techPhone !== salesPhone) {
+    contactPoints.push({
+      '@type': 'ContactPoint',
+      telephone: techPhone,
+      contactType: 'technical support',
+      areaServed: 'VN',
+      availableLanguage: ['Vietnamese', 'English'],
+    })
+  }
+  if (contactPoints.length === 1) org.contactPoint = contactPoints[0]
+  else if (contactPoints.length > 1) org.contactPoint = contactPoints
+
+  const addressText = (bp?.headquartersAddress || bp?.showroomAddress || '').trim()
+  if (addressText) {
+    org.address = {
+      '@type': 'PostalAddress',
+      streetAddress: addressText,
+      addressCountry: 'VN',
     }
   }
+  const sameAs = [
+    bp?.facebookPageUrl,
+    bp?.zaloUrl,
+    bp?.youtubeUrl,
+    bp?.tiktokUrl,
+    bp?.instagramUrl,
+    bp?.googleMapsUrl,
+  ]
+    .map((u) => (u || '').trim())
+    .filter(Boolean)
+  if (sameAs.length > 0) org.sameAs = sameAs
   return org
 }
 
 export function injectShopOrganizationJsonLd(
   html: string,
-  input: { name: string; url: string; logoUrl?: string | null; telephone?: string | null }
+  input: {
+    name: string
+    url: string
+    logoUrl?: string | null
+    telephone?: string | null
+    businessProfile?: PartnerSiteBusinessProfile | null
+  }
 ): string {
   if (!html.trim()) return html
   const json = JSON.stringify(buildShopPublicOrganizationJsonLd(input)).replace(/</g, '\\u003c')

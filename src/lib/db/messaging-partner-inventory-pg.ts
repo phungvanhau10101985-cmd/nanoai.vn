@@ -509,6 +509,8 @@ type PgInventoryCardRaw = {
   created_at: unknown
   updated_at: unknown
   tiered_prices?: boolean | null
+  pricing_mode?: string | null
+  unit_label?: string | null
 }
 
 function mapPgInventoryCardRow(r: PgInventoryCardRaw): PartnerInventoryShopCardRow {
@@ -541,6 +543,8 @@ function mapPgInventoryCardRow(r: PgInventoryCardRaw): PartnerInventoryShopCardR
     created_at: tsIsoReq(r.created_at),
     updated_at: tsIsoReq(r.updated_at),
     tiered_prices: r.tiered_prices === true,
+    pricing_mode: r.pricing_mode == null ? null : String(r.pricing_mode),
+    unit_label: r.unit_label == null ? null : String(r.unit_label),
   }
 }
 
@@ -653,8 +657,12 @@ const INVENTORY_CARD_SELECT = `select
   coalesce(mpi.rating_score, 0) as rating_score,
   mpi.created_at,
   mpi.updated_at,
+  mpi.pricing_mode,
+  mpi.unit_label,
   case
     when coalesce(mpi.is_clearance, false) then false
+    when jsonb_typeof(coalesce(mpi.price_tiers_json, '[]'::jsonb)) = 'array'
+      and jsonb_array_length(coalesce(mpi.price_tiers_json, '[]'::jsonb)) > 0 then true
     else (
       select count(distinct round((elem->>'price')::numeric)) > 1
       from jsonb_array_elements(

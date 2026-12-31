@@ -1,5 +1,6 @@
 import { classifyWidgetInboundIntent } from '@/lib/messaging/partner-ai-widget-intent-classifier'
 import type { PartnerAiRouteDecision } from '@/lib/messaging/partner-ai-intent-router'
+import { detectMachineryEngineeringIntent } from '@/lib/messaging/partner-ai-machinery-consult'
 
 /** Mỗi ngành một cửa nhận định. Không gom shop CNTT vào prompt bán hàng thời trang. */
 export type ShopIndustryIntentBranch = 'fashion' | 'it' | 'hotel' | 'food' | 'machinery' | 'other'
@@ -39,6 +40,16 @@ export async function classifyInboundForShopIndustry(input: {
   }
   if (branch === 'fashion') return classifyWidgetInboundIntent(payload)
   if (branch === 'food') return classifyWidgetInboundIntent(payload)
-  if (branch === 'machinery') return classifyWidgetInboundIntent(payload)
+  if (branch === 'machinery') {
+    const machIntent = detectMachineryEngineeringIntent(input.customerText)
+    if (machIntent === 'warranty_or_repair' || machIntent === 'b2b_rfq_quote') {
+      return {
+        intent: 'policy_or_order_support',
+        confidence: 0.96,
+        reason: `machinery_${machIntent}`,
+      } as unknown as PartnerAiRouteDecision
+    }
+    return classifyWidgetInboundIntent(payload)
+  }
   return classifyWidgetInboundIntent(payload)
 }

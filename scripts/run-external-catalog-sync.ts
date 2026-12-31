@@ -33,7 +33,7 @@ function parsePartnerId(argv: string[]): string {
 
 async function main() {
   console.log('[catalog-sync] start', new Date().toISOString())
-  const { isPgConfigured } = await import('../src/lib/db/pool')
+  const { getPgPool, isPgConfigured } = await import('../src/lib/db/pool')
   if (!isPgConfigured()) {
     console.error('[catalog-sync] DATABASE_URL is not configured.')
     process.exit(1)
@@ -52,14 +52,15 @@ async function main() {
       reportSource: 'cron',
     })
     console.log('[catalog-sync] partner', partnerId, JSON.stringify(outcome))
-    if (!outcome.ok) process.exit(1)
-    return
+    await getPgPool().end().catch(() => undefined)
+    process.exit(outcome.ok ? 0 : 1)
   }
 
   const result = await runDuePartnerExternalCatalogSyncJobs()
   console.log('[catalog-sync] done', JSON.stringify(result))
   const failed = result.results.some((r) => !r.outcome.ok)
-  if (failed) process.exit(1)
+  await getPgPool().end().catch(() => undefined)
+  process.exit(failed ? 1 : 0)
 }
 
 main().catch((e) => {

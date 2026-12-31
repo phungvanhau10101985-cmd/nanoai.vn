@@ -32,6 +32,9 @@ import {
   parseShopTemplateSampleColorParam,
 } from '@/lib/partner-website/template/shop-template-sample-color-picker'
 import { PartnerWebsiteLeadsPanel } from '@/components/partner-website/partner-website-leads-panel'
+import { PartnerWebsiteBusinessProfilePanel } from '@/components/partner-website/partner-website-business-profile-panel'
+import { PartnerWebsiteQuotationsPanel } from '@/components/partner-website/partner-website-quotations-panel'
+import { PartnerWebsiteWarrantyPanel } from '@/components/partner-website/partner-website-warranty-panel'
 import { PartnerWebsiteCategoriesPanel } from '@/components/partner-website/partner-website-categories-panel'
 import { PartnerWebsiteReviewsQaPanel } from '@/components/partner-website/partner-website-reviews-qa-panel'
 import { PartnerWebsitePromotionsPanel } from '@/components/partner-website/partner-website-promotions-panel'
@@ -609,9 +612,11 @@ export function PartnerWebsiteDashboardClient({
     const id =
       section === 'editor'
         ? 'partner-website-editor'
-        : section === 'landings'
-          ? 'partner-website-landings'
-          : 'partner-website-leads'
+        : section === 'profile'
+          ? 'partner-website-business-profile'
+          : section === 'landings'
+            ? 'partner-website-landings'
+            : 'partner-website-leads'
     scrollToPartnerWebsiteAdminSection(id)
   }, [])
 
@@ -622,6 +627,7 @@ export function PartnerWebsiteDashboardClient({
     const timer = window.setTimeout(() => {
       scrollToPartnerWebsiteAdminSection(hash)
       if (hash === 'partner-website-editor') setActiveSection('editor')
+      else if (hash === 'partner-website-business-profile') setActiveSection('profile')
       else if (hash === 'partner-website-landings') setActiveSection('landings')
       else if (hash === 'partner-website-leads') setActiveSection('leads')
     }, provisioning ? 400 : 80)
@@ -746,6 +752,7 @@ export function PartnerWebsiteDashboardClient({
                   publicUrl={publicUrl}
                   sections={{
                     editor: t.tenantNavEditor,
+                    profile: 'Hồ sơ Doanh nghiệp',
                     landings: t.tenantNavLandings,
                     leads: t.tenantNavLeads,
                     publicSite: t.tenantNavPublicSite,
@@ -1043,6 +1050,21 @@ export function PartnerWebsiteDashboardClient({
             )}
 
             {reviewsSlim ? null : (
+            <div className={sectionWrapClass('partner-website-business-profile')}>
+            <PartnerWebsiteBusinessProfilePanel
+              locale={locale}
+              partnerId={partnerId}
+              siteSlug={website?.siteSlug}
+              sectionId="partner-website-business-profile"
+              onToast={(message, variant) =>
+                toast({ title: message, variant: variant === 'destructive' ? 'destructive' : 'default' })
+              }
+              onWebsiteRefresh={handleWebsiteRefresh}
+            />
+            </div>
+            )}
+
+            {reviewsSlim ? null : (
             <div className={sectionWrapClass('partner-website-categories')}>
             <PartnerWebsiteCategoriesPanel
               locale={locale}
@@ -1158,6 +1180,30 @@ export function PartnerWebsiteDashboardClient({
               partnerId={partnerId}
               enabled
               sectionId="partner-website-leads"
+            />
+            </div>
+
+            <div className={sectionWrapClass('partner-website-quotations')}>
+            <PartnerWebsiteQuotationsPanel
+              locale={locale}
+              partnerId={partnerId}
+              siteSlug={website?.siteSlug}
+              sectionId="partner-website-quotations"
+              onToast={(message, variant) =>
+                toast({ title: message, variant: variant === 'destructive' ? 'destructive' : 'default' })
+              }
+            />
+            </div>
+
+            <div className={sectionWrapClass('partner-website-warranty')}>
+            <PartnerWebsiteWarrantyPanel
+              locale={locale}
+              partnerId={partnerId}
+              siteSlug={website?.siteSlug}
+              sectionId="partner-website-warranty"
+              onToast={(message, variant) =>
+                toast({ title: message, variant: variant === 'destructive' ? 'destructive' : 'default' })
+              }
             />
             </div>
             </>

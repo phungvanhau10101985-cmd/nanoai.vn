@@ -186,7 +186,12 @@ export async function PartnerSiteVisualHtmlScreen({
       ? fetchMessagingPartnerContactChannelsFromPg(shopCtx.partnerId).catch(() => null)
       : Promise.resolve(null),
   ])
-  const orgPhone = contactRaw ? normalizePartnerSiteContactChannels(contactRaw).phone || '' : ''
+  const businessProfile = shopCtx?.businessProfile ?? liveBrand.theme?.businessProfile ?? site.theme?.businessProfile ?? null
+  const bpCacheHash = businessProfile ? hashShopCachePayload(businessProfile) : 'bp0'
+  const mergedTheme = businessProfile ? { ...liveBrand.theme, businessProfile } : liveBrand.theme
+  const orgPhone =
+    businessProfile?.hotlineSales ||
+    (contactRaw ? normalizePartnerSiteContactChannels(contactRaw).phone || '' : '')
   const prepareShell = async (sourceHtml: string, sourceDevice: VisualDeviceVariant | null) => {
     const prepare = () => {
       const seoHtml = injectShopOrganizationJsonLd(withInfoPageAdvancedSeo(site, sourceHtml, infoSeo), {
@@ -194,6 +199,7 @@ export async function PartnerSiteVisualHtmlScreen({
         url: resolvePartnerSiteAbsoluteUrl(site.siteSlug, '/'),
         logoUrl: site.logoUrl,
         telephone: orgPhone || null,
+        businessProfile,
       })
       return preparePartnerVisualHtmlForPublic(seoHtml, {
         siteSlug: site.siteSlug,
@@ -201,7 +207,7 @@ export async function PartnerSiteVisualHtmlScreen({
         onCustomDomain,
         pageKey: infoSeo?.pageKey,
         cmsSlug: infoSeo?.cmsSlug,
-        theme: liveBrand.theme,
+        theme: mergedTheme,
         variant: sourceDevice || undefined,
         tracking,
       })
@@ -219,6 +225,7 @@ export async function PartnerSiteVisualHtmlScreen({
         'promo-home-1',
         'live-chrome-stamp-3',
         `org-phone-${orgPhone}`,
+        `bp-${bpCacheHash}`,
         PARTNER_SHOP_LIVE_HTML_CACHE_EXTRA,
         `sale-icon-${liveBrand.cacheToken}`,
         trackingCacheToken,

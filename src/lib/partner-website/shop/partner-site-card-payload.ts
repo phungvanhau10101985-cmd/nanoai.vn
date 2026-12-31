@@ -37,5 +37,7 @@ export function toPartnerSiteCardPayload(product: PartnerSiteShopProduct) {
     reviewsCount: product.reviewsCount ?? 0,
     questionsCount: product.questionsCount ?? 0,
     ratingScore: product.ratingScore ?? 0,
+    pricingMode: product.pricingMode ?? 'fixed',
+    unitLabel: product.unitLabel ?? null,
   }
 }

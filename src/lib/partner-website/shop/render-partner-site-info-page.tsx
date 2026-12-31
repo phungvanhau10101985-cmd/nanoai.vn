@@ -15,6 +15,7 @@ import { inventoryCardRowToShopProduct } from '@/lib/partner-website/shop/invent
 import { fetchPartnerInventoryActiveCardPageWithCountFromPg } from '@/lib/db/messaging-partner-inventory-pg'
 import { fetchPublishedPartnerStaticPageBySlugFromPg } from '@/lib/db/messaging-partner-static-pages-pg'
 import { splitStaticPageContentToParagraphs } from '@/lib/partner-website/pages/partner-static-page-types'
+import { interpolateBusinessProfileTokens } from '@/lib/partner-website/shop/partner-site-business-profile'
 import {
   buildPartnerInfoPageArticleJsonLd,
   buildPartnerInfoPageBreadcrumbJsonLd,
@@ -52,14 +53,18 @@ export async function buildPartnerSiteInfoMetadata(
   const override = shop ? await fetchPublishedPartnerStaticPageBySlugFromPg(shop.partnerId, pageKey) : null
   const siteName = shop?.site.title || 'Shop'
   const noIndex = override ? !override.seoIndex : pageKey === 'thank-you'
-  const title = override
+  const rawTitle = override
     ? override.seoTitle || `${siteName} — ${override.title}`
     : `${siteName} — ${block.title}`
-  const description = override
+  const rawDescription = override
     ? override.seoDescription ||
       splitStaticPageContentToParagraphs(override.content)[0] ||
       override.title
-    : block.paragraphs[0] || block.title
+    : shop?.businessProfile?.shortIntro && pageKey === 'about'
+      ? shop.businessProfile.shortIntro
+      : block.paragraphs[0] || block.title
+  const title = interpolateBusinessProfileTokens(rawTitle, shop?.businessProfile, siteName)
+  const description = interpolateBusinessProfileTokens(rawDescription, shop?.businessProfile, siteName)
 
   return buildPartnerSiteMetadata({
     siteSlug: slug,
@@ -181,6 +186,9 @@ export async function PartnerSiteInfoPageScreen({
         pageKey={pageKey}
         orderId={pageKey === 'thank-you' ? orderId : null}
         override={override ? { title: override.title, paragraphs: splitStaticPageContentToParagraphs(override.content) } : null}
+        businessProfile={shop.businessProfile}
+        industryKey={shop.industryKey}
+        shopName={shop.site.title}
       />
       {saleCatalog}
     </PartnerSiteShopShell>

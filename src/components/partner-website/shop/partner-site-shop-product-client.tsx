@@ -85,6 +85,12 @@ import {
   pdpProductInfoHtml,
 } from '@/lib/partner-website/shop/pdp-product-info-html'
 import {
+  buildPartnerRfqHref,
+  getMachineryPdpCopy,
+  renderMachineryAttachmentsHtml,
+  renderMachineryPdpB2bMetaHtml,
+} from '@/lib/partner-website/shop/partner-shop-tier-pricing'
+import {
   nextShopImageRetrySrc,
   rewritePdpHtmlImagesForPage,
   shopPdpDisplaySrc,
@@ -792,13 +798,15 @@ export function PartnerSiteShopProductClient({
             {t.pdpStickyHomeL2 ? <span>{t.pdpStickyHomeL2}</span> : null}
           </span>
         </Link>
-        <button type="button" className="is-try" onClick={() => openTryOn(tryOnCtx)}>
-          <IconTryOn />
-          <span className="pw-pdp-sticky-copy">
-            <span>{t.pdpStickyTryOnL1}</span>
-            {t.pdpStickyTryOnL2 ? <span>{t.pdpStickyTryOnL2}</span> : null}
-          </span>
-        </button>
+        {product.industryKey === 'machinery' ? null : (
+          <button type="button" className="is-try" onClick={() => openTryOn(tryOnCtx)}>
+            <IconTryOn />
+            <span className="pw-pdp-sticky-copy">
+              <span>{t.pdpStickyTryOnL1}</span>
+              {t.pdpStickyTryOnL2 ? <span>{t.pdpStickyTryOnL2}</span> : null}
+            </span>
+          </button>
+        )}
         <button
           type="button"
           className="is-fav"
@@ -1064,9 +1072,26 @@ export function PartnerSiteShopProductClient({
               ) : null}
               {birthdayBlock}
             </div>
+          ) : product.pricingMode === 'quote_only' ? (
+            <div className="pw-pdp-price-card">
+              <p className="pw-shop-price" data-pw-el={PW_EL.price} style={{ color: 'var(--pw-buy)' }}>
+                {getMachineryPdpCopy(locale).quoteOnlyPrice}
+              </p>
+              <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--pw-muted)' }}>
+                {getMachineryPdpCopy(locale).quoteOnlySub}
+              </p>
+            </div>
           ) : priceLabel ? (
             <div className="pw-pdp-price-card">
-              <p className="pw-shop-price" data-pw-el={PW_EL.price}>{fromPrefix}{unitPrice != null ? formatPartnerShopMoneyVnd(unitPrice) : priceLabel}</p>
+              <p className="pw-shop-price" data-pw-el={PW_EL.price}>
+                {fromPrefix}
+                {unitPrice != null ? formatPartnerShopMoneyVnd(unitPrice) : priceLabel}
+                {product.unitLabel ? (
+                  <span style={{ fontSize: '0.62em', fontWeight: 600, color: 'var(--pw-muted)', marginLeft: 4 }}>
+                    / {product.unitLabel}
+                  </span>
+                ) : null}
+              </p>
               {birthdayBlock}
             </div>
           ) : product.isClearance !== true && (product.birthdayOfferPercent || 0) > 0 ? (
@@ -1075,6 +1100,23 @@ export function PartnerSiteShopProductClient({
             </div>
           ) : null}
 
+          {product.industryKey === 'machinery' ? (
+            <div
+              dangerouslySetInnerHTML={{
+                __html: renderMachineryPdpB2bMetaHtml({
+                  locale,
+                  siteSlug,
+                  customDomain: custom,
+                  unitLabel: product.unitLabel,
+                  minOrderQty: product.minOrderQty,
+                  priceTiers: product.priceTiers,
+                  vatMode: product.vatMode,
+                  warrantyMonths: product.warrantyMonths,
+                  shippingProfile: product.shippingProfile,
+                }),
+              }}
+            />
+          ) : null}
           {offerLine ? <PartnerSitePdpOfferLine line={offerLine} /> : null}
           <PartnerSitePdpMerchantFacts facts={merchantFacts} />
 
@@ -1086,7 +1128,9 @@ export function PartnerSiteShopProductClient({
 
           {colorOptions.length ? (
             <div style={{ marginTop: 16 }} data-pw-el={PW_EL.variant} data-pw-pdp-option="color">
-              <p style={{ fontWeight: 700, margin: '0 0 8px', fontSize: 14 }}>{t.colorLabel}</p>
+              <p style={{ fontWeight: 700, margin: '0 0 8px', fontSize: 14 }}>
+                {product.industryKey === 'machinery' ? getMachineryPdpCopy(locale).configVariantLabel : t.colorLabel}
+              </p>
               <div className="pw-pdp-pills">
                 {colorOptions.map((c) => (
                   <button
@@ -1120,7 +1164,9 @@ export function PartnerSiteShopProductClient({
 
           {sizeOptions.length ? (
             <div style={{ marginTop: 16 }} data-pw-el={PW_EL.variant} data-pw-pdp-option="size">
-              <p style={{ fontWeight: 700, margin: '0 0 8px', fontSize: 14 }}>{t.sizeLabel}</p>
+              <p style={{ fontWeight: 700, margin: '0 0 8px', fontSize: 14 }}>
+                {product.industryKey === 'machinery' ? getMachineryPdpCopy(locale).specOptionLabel : t.sizeLabel}
+              </p>
               <div className="pw-pdp-pills">
                 {sizeOptions.map((s) => (
                   <button
@@ -1133,7 +1179,7 @@ export function PartnerSiteShopProductClient({
                   </button>
                 ))}
               </div>
-              {sizeGuideKind ? (
+              {sizeGuideKind && product.industryKey !== 'machinery' ? (
                 <button
                   type="button"
                   className="pw-shop-btn pw-shop-btn-outline"
@@ -1167,18 +1213,55 @@ export function PartnerSiteShopProductClient({
           </div>
 
           <div ref={buyActionsRef} className="pw-pdp-actions pw-pdp-actions-inline">
-            <button type="button" className="pw-shop-btn pw-shop-btn-cart" disabled={busy} onClick={() => onInlinePdpCart(false)} data-pw-el={PW_EL.cardCart} data-pw-add-cart data-pw-pdp-add-cart="1">
-              {t.addToCart}
-            </button>
-            <button type="button" className="pw-shop-btn pw-shop-btn-buy" disabled={busy} onClick={() => onInlinePdpCart(true)} data-pw-el={PW_EL.buy} data-pw-buy data-pw-pdp-buy-now="1">
-              {t.buyNow}
-            </button>
+            {product.pricingMode === 'quote_only' ? (
+              <Link
+                href={buildPartnerRfqHref({
+                  siteSlug,
+                  customDomain: custom,
+                  inventoryId: product.id,
+                  sku: product.sku,
+                  productName: product.name,
+                })}
+                className="pw-shop-btn pw-shop-btn-buy"
+                data-pw-el={PW_EL.buy}
+                data-pw-rfq-cta="1"
+              >
+                {getMachineryPdpCopy(locale).requestQuoteBtn}
+              </Link>
+            ) : (
+              <>
+                <button type="button" className="pw-shop-btn pw-shop-btn-cart" disabled={busy} onClick={() => onInlinePdpCart(false)} data-pw-el={PW_EL.cardCart} data-pw-add-cart data-pw-pdp-add-cart="1">
+                  {t.addToCart}
+                </button>
+                <button type="button" className="pw-shop-btn pw-shop-btn-buy" disabled={busy} onClick={() => onInlinePdpCart(true)} data-pw-el={PW_EL.buy} data-pw-buy data-pw-pdp-buy-now="1">
+                  {t.buyNow}
+                </button>
+                {product.pricingMode === 'hybrid' || (product.industryKey === 'machinery' && (product.priceTiers?.length || 0) > 0) ? (
+                  <Link
+                    href={buildPartnerRfqHref({
+                      siteSlug,
+                      customDomain: custom,
+                      inventoryId: product.id,
+                      sku: product.sku,
+                      productName: product.name,
+                    })}
+                    className="pw-shop-btn pw-shop-btn-outline"
+                    data-pw-el={PW_EL.cta}
+                    data-pw-rfq-cta="1"
+                  >
+                    {getMachineryPdpCopy(locale).requestBulkQuoteBtn}
+                  </Link>
+                ) : null}
+              </>
+            )}
             <button type="button" className="pw-shop-btn pw-shop-btn-outline" onClick={() => openConsult(consultCtx)} data-pw-el={PW_EL.cta}>
-              {t.consultChat}
+              {product.industryKey === 'machinery' ? getMachineryPdpCopy(locale).consultEngineerBtn : t.consultChat}
             </button>
-            <button type="button" className="pw-shop-btn pw-shop-btn-outline" onClick={() => openTryOn(tryOnCtx)} data-pw-el={PW_EL.cta}>
-              {t.tryOnLink}
-            </button>
+            {product.industryKey === 'machinery' ? null : (
+              <button type="button" className="pw-shop-btn pw-shop-btn-outline" onClick={() => openTryOn(tryOnCtx)} data-pw-el={PW_EL.cta}>
+                {t.tryOnLink}
+              </button>
+            )}
             <button
               type="button"
               className="pw-shop-btn pw-shop-btn-outline"
@@ -1237,6 +1320,13 @@ export function PartnerSiteShopProductClient({
               {t.pdpSpecsTab}
             </button>
           </div>
+          {product.attachments && product.attachments.length > 0 ? (
+            <div
+              dangerouslySetInnerHTML={{
+                __html: renderMachineryAttachmentsHtml(product.attachments, locale),
+              }}
+            />
+          ) : null}
           {pdpTab === 'description' ? (
             <div className="pw-pdp-tabpanel pw-pdp-tabpanel-desc" style={{ display: 'block' }}>
               {showDetailDescription && descHtml ? (

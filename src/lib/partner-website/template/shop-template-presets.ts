@@ -15,6 +15,7 @@ export type ShopTemplatePresetId =
   | 'commerce-minimal'
   | 'soft-neutral'
   | 'blank-white'
+  | 'industrial-pro'
 
 /** Short UI / chat code — user says `GD03`, agent opens that preset. */
 export type ShopTemplatePresetCode =
@@ -26,6 +27,7 @@ export type ShopTemplatePresetCode =
   | 'GD06'
   | 'GD07'
   | 'GD08'
+  | 'GD10'
 
 export function isShopTemplatePresetId(id: string | null | undefined): id is ShopTemplatePresetId {
   return (
@@ -36,7 +38,8 @@ export function isShopTemplatePresetId(id: string | null | undefined): id is Sho
     id === 'food-warm' ||
     id === 'commerce-minimal' ||
     id === 'soft-neutral' ||
-    id === 'blank-white'
+    id === 'blank-white' ||
+    id === 'industrial-pro'
   )
 }
 
@@ -50,7 +53,8 @@ export function isShopTemplatePresetCode(raw: string | null | undefined): raw is
     code === 'GD05' ||
     code === 'GD06' ||
     code === 'GD07' ||
-    code === 'GD08'
+    code === 'GD08' ||
+    code === 'GD10'
   )
 }
 
@@ -439,6 +443,45 @@ const SHOP_TEMPLATE_PRESET_SOURCES: ShopTemplatePreset[] = [
     },
     flags: BLANK_CANVAS_FLAGS,
   },
+  {
+    id: 'industrial-pro',
+    code: 'GD10',
+    templateId: 'industrial-pro',
+    label: {
+      vi: 'Cơ khí & Vật tư công nghiệp',
+      en: 'Machinery & Industrial Supplies',
+      zh: '机械与工业物料',
+      ja: '機械・工業資材',
+      ko: '기계 및 산업 자재',
+    },
+    description: {
+      vi: 'Chuyên ngành cơ khí, máy móc, dụng cụ & vật tư MRO: thông số kỹ thuật, giá sỉ bậc thang, báo giá B2B có VAT và cổng bảo hành điện tử Serial.',
+      en: 'Industrial machinery, tools & MRO supplies: technical specs, tiered wholesale pricing, B2B VAT quotations, and serial e-warranty.',
+      zh: '工业机械、五金工具与MRO耗材：技术参数、阶梯批发价、B2B含税报价单与序列号电子保修。',
+      ja: '工作機械・工具・工場消耗品（MRO）：技術仕様、数量別卸価格、法人PDF見積書、シリアル電子保証。',
+      ko: '공작기계·공구·산업자재(MRO): 기술 사양, 수량별 도매 단가, 기업용 VAT 견적서 및 시리얼 전자보증.',
+    },
+    swatch: { primary: '#0f172a', accent: '#ea580c', background: '#f8fafc' },
+    coverImageUrl:
+      'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=1200&q=80',
+    readyToUse: true,
+    theme: {
+      look: 'marketplace',
+      primaryColor: '#0f172a',
+      accentColor: '#ea580c',
+      buyButtonColor: '#ea580c',
+      cartButtonColor: '#0f172a',
+      backgroundColor: '#f8fafc',
+      textColor: '#0f172a',
+      mutedColor: '#475569',
+      surfaceColor: '#ffffff',
+      footerColor: '#ffffff',
+      borderColor: '#cbd5e1',
+      fontFamily:
+        '"Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
+    },
+    flags: COMMERCE_FULL_FLAGS,
+  },
 ]
 
 export const SHOP_TEMPLATE_PRESETS: ShopTemplatePreset[] = SHOP_TEMPLATE_PRESET_SOURCES.map((preset) => ({
@@ -476,6 +519,7 @@ export function suggestedShopTemplatePresetForIndustry(
   if (industryKey === 'hotel') return 'hospitality-stay'
   if (industryKey === 'fashion') return 'fashion-orange'
   if (industryKey === 'food') return 'food-warm'
-  if (industryKey === 'machinery' || industryKey === 'it') return 'commerce-blue'
+  if (industryKey === 'machinery') return 'industrial-pro'
+  if (industryKey === 'it') return 'commerce-blue'
   return 'commerce-blue'
 }

@@ -1,4 +1,5 @@
 import type { WebLocale } from '@/lib/i18n/config'
+import type { PartnerSiteBusinessProfile } from '@/lib/partner-website/shop/partner-site-business-profile'
 
 export type PartnerWebsiteRenderMode = 'legacy' | 'template'
 
@@ -96,6 +97,8 @@ export type PartnerWebsiteTheme = {
     href: string
     imageUrl?: string | null
   }
+  /** Hồ sơ Doanh nghiệp & Cá nhân hóa Website do Admin tự nhập (đồng bộ Sửa nhanh = Live). */
+  businessProfile?: PartnerSiteBusinessProfile | null
 }
 
 export type PartnerWebsiteSection = {

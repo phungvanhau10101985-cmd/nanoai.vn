@@ -5,6 +5,7 @@ import {
   needsImageEmbeddingSync,
 } from './partner-inventory-embedding'
 import { shouldContinuePartnerEmbedLoop } from './inventory-embed-backfill-cron'
+import { incrementalCatalogEndpoint } from './partner-inventory-external-catalog-sync'
 
 const MODEL = process.env.GEMINI_IMAGE_EMBED_MODEL?.trim() || 'gemini-embedding-2-preview'
 const DIMS = Math.max(
@@ -59,21 +60,39 @@ describe('inventory image embedding error cooldown and sync gating', () => {
     )
   })
 
-  it('needs sync for a brand-new skipped row without embedding', () => {
+  it('needs sync for a brand-new skipped or pending row without embedding', () => {
+    for (const status of ['skipped', 'pending', 'processing', 'failed', '']) {
+      assert.equal(
+        needsImageEmbeddingSync(
+          {
+            ...baseRow,
+            image_localization_status: status,
+            image_embedding_fingerprint: null,
+            image_embedding_model: null,
+            image_embedding_dims: null,
+            image_embedding_updated_at: null,
+            image_embedding_error: null,
+          },
+          false,
+          nowMs
+        ),
+        true
+      )
+    }
+  })
+
+  it('normalizes legacy /list/full URLs to incremental /api/v1/products for both 188.com.vn and vp8.vn', () => {
     assert.equal(
-      needsImageEmbeddingSync(
-        {
-          ...baseRow,
-          image_embedding_fingerprint: null,
-          image_embedding_model: null,
-          image_embedding_dims: null,
-          image_embedding_updated_at: null,
-          image_embedding_error: null,
-        },
-        false,
-        nowMs
-      ),
-      true
+      incrementalCatalogEndpoint('https://188.com.vn/api/v1/products/list/full')?.toString(),
+      'https://188.com.vn/api/v1/products'
+    )
+    assert.equal(
+      incrementalCatalogEndpoint('https://vp8.vn/api/v1/products/list/full/')?.toString(),
+      'https://vp8.vn/api/v1/products'
+    )
+    assert.equal(
+      incrementalCatalogEndpoint('https://www.vp8.vn/api/v1/products/list/full?limit=1000')?.toString(),
+      'https://www.vp8.vn/api/v1/products'
     )
   })
 })

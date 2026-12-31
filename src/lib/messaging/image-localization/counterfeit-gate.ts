@@ -192,14 +192,17 @@ export async function counterfeitInventoryIdSet(partnerId: string): Promise<Set<
   return new Set(rows.map((row) => row.id))
 }
 
-/** Hàng chưa kiểm sạch hoặc chưa bản địa hóa — không vào nguồn cấp dữ liệu. */
+/** Hàng chưa kiểm sạch hoặc chưa bản địa hóa — không vào nguồn cấp dữ liệu quảng cáo. */
 export async function distributionPendingInventoryIdSet(partnerId: string): Promise<Set<string>> {
-  const { inventoryVectorReadySql } = await import('@/lib/messaging/inventory-image-embedding-gate')
   const rows = await pgQuery<{ id: string }>(
     `select id::text as id
      from public.messaging_partner_inventory
      where partner_id = $1::uuid
-       and not (${inventoryVectorReadySql('')})`,
+       and not (
+         coalesce(counterfeit_risk->>'checked', '') in ('true', 'True')
+         and coalesce(counterfeit_risk->>'risk', 'false') not in ('true', 'True')
+         and coalesce(nullif(trim(image_localization_status), ''), 'pending') in ('localized', 'skipped')
+       )`,
     [partnerId]
   )
   return new Set(rows.map((row) => row.id))

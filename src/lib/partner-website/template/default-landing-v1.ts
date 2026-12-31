@@ -1,5 +1,9 @@
 import type { WebLocale } from '@/lib/i18n/config'
 import {
+  normalizePartnerSiteBusinessProfile,
+  partnerSiteBusinessProfileHasAnyData,
+} from '@/lib/partner-website/shop/partner-site-business-profile'
+import {
   DEFAULT_PARTNER_WEBSITE_THEME,
   type PartnerWebsitePage,
   type PartnerWebsiteTemplateSite,
@@ -729,6 +733,14 @@ export function normalizeTemplateTheme(raw: unknown, logoUrl?: string | null): P
       : {}),
     ...(typeof o.sloganProducts === 'string' && o.sloganProducts.trim()
       ? { sloganProducts: o.sloganProducts.trim().slice(0, 200) }
+      : {}),
+    ...(o.businessProfile && typeof o.businessProfile === 'object'
+      ? (() => {
+          const normalized = normalizePartnerSiteBusinessProfile(o.businessProfile)
+          return partnerSiteBusinessProfileHasAnyData(normalized)
+            ? { businessProfile: normalized }
+            : {}
+        })()
       : {}),
   }
 }

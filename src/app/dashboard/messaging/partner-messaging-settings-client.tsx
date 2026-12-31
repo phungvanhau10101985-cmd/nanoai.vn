@@ -136,6 +136,7 @@ import { SettingsDataRoleBox, SettingsDataRoleLegend } from '@/components/messag
 
 const INDUSTRY_OPTIONS = [
   { value: 'fashion', label: 'Mua sắm trực tuyến' },
+  { value: 'machinery', label: 'Cơ khí – Máy móc – Vật tư công nghiệp' },
   { value: 'hotel', label: 'Khach san' },
   { value: 'food', label: 'Quan an' },
   { value: 'it', label: 'Công nghệ thông tin' },
@@ -143,7 +144,7 @@ const INDUSTRY_OPTIONS = [
 ] as const
 
 function industrySelectValue(key: string): (typeof INDUSTRY_OPTIONS)[number]['value'] {
-  if (key === 'hotel' || key === 'food' || key === 'other' || key === 'it') return key
+  if (key === 'machinery' || key === 'hotel' || key === 'food' || key === 'other' || key === 'it') return key
   return 'fashion'
 }
 
@@ -225,7 +226,11 @@ function partnerCanAnyWebsite(p: MessagingPartnerDashboardRow | null | undefined
 function websiteSectionPerm(sectionId: string): PartnerStaffPermKey | null {
   switch (sectionId) {
     case 'partner-website-editor':
+    case 'partner-website-business-profile':
       return 'website_editor'
+    case 'partner-website-quotations':
+    case 'partner-website-warranty':
+      return 'orders'
     case 'partner-website-categories':
       return 'website_categories'
     case 'partner-website-reviews-qa':

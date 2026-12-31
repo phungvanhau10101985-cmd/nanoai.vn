@@ -31,7 +31,9 @@ import {
 } from '@/lib/partner-website/product-studio/product-studio-finalize'
 import { bootstrapSingleProductLandingForStudio } from '@/lib/partner-website/product-studio/product-studio-ladipage-bridge'
 import { ensurePartnerInventorySkuPrefix, listOtherShopInternalSkusForPrefix } from '@/lib/messaging/partner-inventory-sku-prefix-pg'
+import { syncPartnerInventoryEmbeddings } from '@/lib/messaging/partner-inventory-embedding'
 import { resolvePartnerImportSku, skuBlockKey } from '@/lib/messaging/partner-inventory-internal-sku'
+import { syncPartnerInventoryTextEmbeddings } from '@/lib/messaging/partner-inventory-text-embedding'
 import {
   studioPublishMissing,
   type ProductStudioJobPayload,
@@ -271,6 +273,19 @@ export async function publishProductStudioJob(
     await updateProductStudioJobPg({ partnerId, jobId, status: 'failed', errorMessage: 'catalog_patch_failed' })
     return { ok: false, error: 'catalog_patch_failed' }
   }
+
+  void syncPartnerInventoryEmbeddings(partnerId, {
+    inventoryIds: [inventoryId],
+    force: false,
+  }).catch((err) => {
+    console.warn('[product-studio] image embedding warmup failed', { partnerId, inventoryId, err })
+  })
+  void syncPartnerInventoryTextEmbeddings(partnerId, {
+    inventoryIds: [inventoryId],
+    force: false,
+  }).catch((err) => {
+    console.warn('[product-studio] text embedding warmup failed', { partnerId, inventoryId, err })
+  })
 
   const categoryId = classified.categoryId
   let categoryPath: string | null = null

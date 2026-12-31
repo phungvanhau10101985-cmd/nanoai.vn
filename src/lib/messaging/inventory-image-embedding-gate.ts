@@ -1,63 +1,43 @@
 /**
- * Kho shop SaaS: vector ảnh và tên chỉ tạo sau khi đã kiểm hàng giả sạch và bản địa hóa xong.
- * `localized` = đã xử lý. `skipped` = job đã xét và không còn ảnh để dịch.
- * pending / processing / failed / trống = chưa cho tạo vector.
+ * Kho shop SaaS & đồng bộ từ web đối tác: tạo vector ảnh và văn bản cho Shop nhắn tin ngay khi có sản phẩm,
+ * không chờ job bản địa hóa ảnh hay đánh giá hàng giả.
+ * Khi job bản địa hóa sau đó đổi ảnh chính, `applyImageLocProductResultFromPg` (`clearImageEmbedding=true`)
+ * vẫn tự xóa vector ảnh cũ để lần nhúng sau cập nhật theo ảnh đã dịch.
  */
-export function inventoryImageReadyForImageEmbedding(status: string | null | undefined): boolean {
-  const value = String(status ?? '').trim().toLowerCase()
-  return value === 'localized' || value === 'skipped'
+export function inventoryImageReadyForImageEmbedding(_status: string | null | undefined): boolean {
+  void _status
+  return true
 }
 
-export function inventoryCounterfeitCleared(flag: unknown): boolean {
-  if (!flag || typeof flag !== 'object' || Array.isArray(flag)) return false
-  const row = flag as { checked?: unknown; risk?: unknown }
-  const checked = row.checked === true || row.checked === 'true'
-  const risk = row.risk === true || row.risk === 'true'
-  return checked && !risk
+export function inventoryCounterfeitCleared(_flag: unknown): boolean {
+  void _flag
+  return true
 }
 
-export function inventoryReadyForVectors(input: {
+export function inventoryReadyForVectors(_input: {
   image_localization_status?: string | null
   counterfeit_risk?: unknown
 }): boolean {
-  return (
-    inventoryImageReadyForImageEmbedding(input.image_localization_status) &&
-    inventoryCounterfeitCleared(input.counterfeit_risk)
-  )
+  void _input
+  return true
 }
 
-/** SQL: đã kiểm sạch và đã bản địa hóa. `alias` rỗng = cột trần. */
-export function inventoryVectorReadySql(alias = 'mpi'): string {
-  const prefix = alias ? `${alias}.` : ''
-  return `coalesce(${prefix}counterfeit_risk->>'checked', '') in ('true', 'True')
-         and coalesce(${prefix}counterfeit_risk->>'risk', 'false') not in ('true', 'True')
-         and ${inventoryImageEmbedLocalizedSql(alias)}`
+/** SQL điều kiện sẵn sàng tạo vector cho Shop nhắn tin: đồng bộ ngay mọi sản phẩm không chờ bản địa hóa/hàng giả. */
+export function inventoryVectorReadySql(_alias = 'mpi'): string {
+  void _alias
+  return 'true'
 }
 
 export async function keepInventoryRowsReadyForVectors<T extends { id: string }>(
-  partnerId: string,
+  _partnerId: string,
   rows: T[]
 ): Promise<T[]> {
-  if (!rows.length) return rows
-  const { pgQuery } = await import('@/lib/db/pg-query')
-  try {
-    const ready = await pgQuery<{ id: string }>(
-      `select id::text as id
-       from public.messaging_partner_inventory
-       where partner_id = $1::uuid
-         and id = any($2::uuid[])
-         and ${inventoryVectorReadySql('')}`,
-      [partnerId, rows.map((row) => row.id)]
-    )
-    const ids = new Set(ready.map((row) => row.id))
-    return rows.filter((row) => ids.has(row.id))
-  } catch {
-    return []
-  }
+  void _partnerId
+  return rows
 }
 
-/** Cùng điều kiện với inventoryImageReadyForImageEmbedding. `alias` rỗng = cột trần trong CTE. */
-export function inventoryImageEmbedLocalizedSql(alias = 'mpi'): string {
-  const col = alias ? `${alias}.image_localization_status` : 'image_localization_status'
-  return `coalesce(nullif(trim(${col}), ''), 'pending') in ('localized', 'skipped')`
+/** Giữ chữ ký tương thích ngược cho các caller SQL. */
+export function inventoryImageEmbedLocalizedSql(_alias = 'mpi'): string {
+  void _alias
+  return 'true'
 }

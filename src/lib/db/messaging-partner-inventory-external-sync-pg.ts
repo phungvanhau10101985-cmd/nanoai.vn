@@ -309,3 +309,93 @@ export async function fetchPartnerIdsDueForExternalCatalogSyncFromPg(
     return []
   }
 }
+
+function normalizeComparableHost(rawHostOrUrl: string): string {
+  const trimmed = String(rawHostOrUrl ?? '').trim().toLowerCase()
+  if (!trimmed) return ''
+  let host = trimmed
+  if (trimmed.includes('://')) {
+    try {
+      host = new URL(trimmed).hostname.toLowerCase()
+    } catch {
+      return ''
+    }
+  } else {
+    host = trimmed.split('/')[0]?.split(':')[0] ?? ''
+  }
+  return host.replace(/^www\./, '')
+}
+
+/**
+ * Tìm tất cả shop trên NanoAI đang cấu hình `products_list_url` trỏ tới cùng domain nguồn
+ * (vd `188.com.vn` hoặc `vp8.vn`) để đồng bộ ngay khi nguồn báo có sản phẩm mới/cập nhật/xóa.
+ */
+export async function fetchPartnerIdsMatchingExternalSourceHostFromPg(
+  sourceHostOrUrl: string,
+  limit = 20
+): Promise<string[]> {
+  if (!isPgConfigured()) return []
+  const targetHost = normalizeComparableHost(sourceHostOrUrl)
+  if (!targetHost) return []
+  const lim = Math.max(1, Math.min(50, Math.floor(limit) || 20))
+  try {
+    const rows = await pgQuery<{ partner_id: string; products_list_url: string }>(
+      `select partner_id::text as partner_id,
+              coalesce(trim(products_list_url), '') as products_list_url
+       from public.messaging_partner_inventory_external_sync_settings
+       where coalesce(trim(products_list_url), '') <> ''
+       order by catalog_last_sync_at desc nulls last
+       limit 200`
+    )
+    const matched: string[] = []
+    for (const r of rows) {
+      const pid = String(r.partner_id ?? '').trim()
+      if (!pid) continue
+      if (normalizeComparableHost(r.products_list_url) === targetHost) {
+        matched.push(pid)
+        if (matched.length >= lim) break
+      }
+    }
+    return matched
+  } catch (e) {
+    const err = e as { code?: string }
+    if (err.code === '42P01') return []
+    console.warn('[fetchPartnerIdsMatchingExternalSourceHostFromPg]', e)
+    return []
+  }
+}
+
+/**
+ * Shop đã bật tự động đồng bộ kho khách — dùng cho vòng quét incremental nhẹ mỗi vài phút
+ * trong `nanoai-shop-cron-worker` để tự bắt kịp sản phẩm mới ngay cả khi tín hiệu webhook bị lỡ.
+ */
+export async function fetchPartnerIdsDueForIncrementalCatalogCatchupFromPg(
+  minAgeMinutes = 4,
+  limit = 8
+): Promise<string[]> {
+  if (!isPgConfigured()) return []
+  const ageMin = Math.max(1, Math.min(1440, Math.floor(minAgeMinutes) || 4))
+  const lim = Math.max(1, Math.min(30, Math.floor(limit) || 8))
+  try {
+    const rows = await pgQuery<{ partner_id: string }>(
+      `select partner_id::text as partner_id
+       from public.messaging_partner_inventory_external_sync_settings
+       where coalesce(catalog_auto_sync_enabled, false) = true
+         and coalesce(trim(products_list_url), '') <> ''
+         and (
+           coalesce(catalog_initial_sync_status, 'pending') <> 'completed'
+           or catalog_last_sync_at is null
+           or catalog_last_sync_at <= now() - ($1::int * interval '1 minute')
+         )
+       order by catalog_last_sync_at asc nulls first
+       limit $2`,
+      [ageMin, lim]
+    )
+    return rows.map((r) => String(r.partner_id ?? '').trim()).filter(Boolean)
+  } catch (e) {
+    const err = e as { code?: string }
+    if (err.code === '42P01' || err.code === '42703') return []
+    console.warn('[fetchPartnerIdsDueForIncrementalCatalogCatchupFromPg]', e)
+    return []
+  }
+}

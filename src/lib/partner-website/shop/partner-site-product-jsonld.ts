@@ -106,12 +106,54 @@ function productReviewNodes(reviews: PartnerProductJsonLdReview[] | null | undef
   return nodes
 }
 
+export type PartnerProductJsonLdProperty = {
+  name: string
+  value: string
+}
+
+/** Extract top engineering specifications from `product_info_json` for Google Product Rich Snippets. */
+export function extractMachineryJsonLdProperties(
+  productInfo: Record<string, unknown> | null | undefined
+): PartnerProductJsonLdProperty[] {
+  if (!productInfo || typeof productInfo !== 'object') return []
+  const specs =
+    productInfo.specifications && typeof productInfo.specifications === 'object'
+      ? (productInfo.specifications as Record<string, unknown>)
+      : productInfo
+  const labelMap: Record<string, string> = {
+    model: 'Model',
+    power_supply: 'Nguồn điện',
+    rated_power: 'Công suất',
+    working_pressure: 'Áp suất làm việc',
+    air_delivery: 'Lưu lượng khí',
+    working_area: 'Vùng gia công',
+    cutting_thickness: 'Độ dày cắt',
+    no_load_speed: 'Tốc độ không tải',
+    torque_range: 'Dải lực siết',
+    iso_code: 'Mã quy cách ISO',
+    dimensions_mm: 'Kích thước',
+    net_weight_kg: 'Trọng lượng',
+    warranty_months: 'Bảo hành (tháng)',
+  }
+  const out: PartnerProductJsonLdProperty[] = []
+  for (const [key, label] of Object.entries(labelMap)) {
+    const rawVal = specs[key]
+    if (rawVal == null) continue
+    const val = String(rawVal).trim()
+    if (!val || val === '0') continue
+    out.push({ name: label, value: val.slice(0, 120) })
+    if (out.length >= 10) break
+  }
+  return out
+}
+
 export function buildPartnerSiteProductJsonLd(input: {
   name: string
   description?: string | null
   images?: Array<string | null | undefined>
   url: string
   sku?: string | null
+  mpn?: string | null
   brandName?: string | null
   sellerName: string
   price: number | null
@@ -123,6 +165,7 @@ export function buildPartnerSiteProductJsonLd(input: {
   rating?: { average: number; total: number } | null
   /** Real reviews already shown on the PDP. Omitted when the product has none. */
   reviews?: PartnerProductJsonLdReview[] | null
+  additionalProperties?: PartnerProductJsonLdProperty[] | null
 }): Record<string, unknown> {
   const currency = String(input.priceCurrency || 'VND').trim() || 'VND'
   const description = partnerSiteProductPlainText(input.description, 5000)
@@ -141,7 +184,17 @@ export function buildPartnerSiteProductJsonLd(input: {
     clampSchemaString(input.brandName, PARTNER_PRODUCT_JSONLD_BRAND_MAX) ||
     clampSchemaString(sellerName, PARTNER_PRODUCT_JSONLD_BRAND_MAX)
   const sku = String(input.sku || '').trim()
-  const price = input.price != null && Number.isFinite(input.price) ? input.price : null
+  const mpn = String(input.mpn || '').trim()
+  const price =
+    input.price != null && Number.isFinite(input.price) && input.price > 0 ? input.price : null
+  const additionalProperty = (input.additionalProperties || [])
+    .filter((p) => p.name.trim() && p.value.trim())
+    .slice(0, 12)
+    .map((p) => ({
+      '@type': 'PropertyValue',
+      name: clampSchemaString(p.name, 80),
+      value: clampSchemaString(p.value, 160),
+    }))
   const shippingFee =
     input.shippingFeeAmount != null && Number.isFinite(input.shippingFeeAmount)
       ? Math.max(0, Math.round(input.shippingFeeAmount))
@@ -161,7 +214,9 @@ export function buildPartnerSiteProductJsonLd(input: {
     ...(images.length ? { image: images } : {}),
     url: input.url,
     ...(sku ? { sku } : {}),
+    ...(mpn ? { mpn } : {}),
     brand: { '@type': 'Brand', name: brand },
+    ...(additionalProperty.length ? { additionalProperty } : {}),
     ...(price != null
       ? {
           offers: {

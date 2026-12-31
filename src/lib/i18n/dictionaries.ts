@@ -2152,6 +2152,9 @@ export type Dictionary = {
     inventoryExternalSyncSaved: string
     inventoryExternalSyncLoadError: string
     inventoryExternalSyncPreset188: string
+    inventoryExternalSyncPresetSapo: string
+    inventoryExternalSyncSapoBadge: string
+    inventoryExternalSyncSapoHint: string
     inventoryExternalSyncRowRemarketing: string
     inventoryExternalSyncRowStockQty: string
     inventoryExternalSyncRowSlug: string
@@ -5933,7 +5936,7 @@ export const VI_DICTIONARY: Dictionary = {
     messagingWebsiteLink: 'Tạo web & landing',
     messagingOrdersLink: 'Đơn hàng',
     messagingProfitLink: 'Chi phí lợi nhuận',
-    messagingShipQueueLink: 'Hàng chờ gửi',
+    messagingShipQueueLink: 'Quản lý đơn đặt và gửi',
     messagingAnalyticsLink: 'Doanh thu',
     messagingSettingsPageTitle: 'Quản trị shop',
     settingsHeaderShopSelect: 'Chọn shop',
@@ -7247,6 +7250,10 @@ export const VI_DICTIONARY: Dictionary = {
     inventoryExternalSyncSaved: 'Đã lưu cấu hình so khớp kho khách.',
     inventoryExternalSyncLoadError: 'Không tải được cấu hình so khớp.',
     inventoryExternalSyncPreset188: 'Điền sẵn preset API kiểu 188',
+    inventoryExternalSyncPresetSapo: 'Cổng Sapo.vn (Feed)',
+    inventoryExternalSyncSapoBadge: 'Cổng Sapo.vn (Nguồn cấp dữ liệu)',
+    inventoryExternalSyncSapoHint:
+      'Hỗ trợ link nguồn cấp dữ liệu Sapo.vn: JSON cửa hàng (https://ten-shop.com/products.json hoặc https://ten-shop.com/collections/all/products.json) và link XML Google Products Feed / Facebook Product Feed từ Sapo (tự gom biến thể màu/size/ảnh).',
     inventoryExternalSyncRowRemarketing: 'Remarketing / content ID',
     inventoryExternalSyncRowStockQty: 'Số lượng tồn (stock_qty)',
     inventoryExternalSyncRowSlug: 'Slug (đoạn URL sản phẩm)',

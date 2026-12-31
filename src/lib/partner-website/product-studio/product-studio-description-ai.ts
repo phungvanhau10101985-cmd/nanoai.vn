@@ -20,21 +20,31 @@ export async function generateProductStudioDescription(
   payload: ProductStudioJobPayload,
   productName: string,
   locale: WebLocale,
-  brandName: string
+  brandName: string,
+  industryKey?: string | null
 ): Promise<string | null> {
   const lang = LOCALE_LANGUAGE_NAME[locale] ?? LOCALE_LANGUAGE_NAME.vi
+  const isMachinery =
+    industryKey === 'machinery' ||
+    /\b(máy\s+hàn|máy\s+nén|máy\s+cắt|máy\s+khoan|máy\s+mài|cnc|380v|220v|cờ\s+lê|vòng\s+bi|mũi\s+khoan|chip\s+tiện)\b/i.test(
+      productName
+    )
   const attrs = [
-    payload.material ? `material: ${payload.material}` : '',
-    payload.style ? `style: ${payload.style}` : '',
-    payload.gender ? `for: ${payload.gender}` : '',
-    payload.sizes?.length ? `sizes: ${payload.sizes.join(', ')}` : '',
-    payload.colors?.length ? `colors: ${payload.colors.map((c) => c.name).join(', ')}` : '',
+    payload.material ? `material/build: ${payload.material}` : '',
+    payload.style ? `power/spec: ${payload.style}` : '',
+    !isMachinery && payload.gender ? `for: ${payload.gender}` : '',
+    payload.sizes?.length ? `${isMachinery ? 'specifications' : 'sizes'}: ${payload.sizes.join(', ')}` : '',
+    payload.colors?.length
+      ? `${isMachinery ? 'configurations' : 'colors'}: ${payload.colors.map((c) => c.name).join(', ')}`
+      : '',
     payload.notes ? `admin note: ${payload.notes}` : '',
   ]
     .filter(Boolean)
     .join('\n')
 
-  const system = `You are an e-commerce copywriter for the online shop "${brandName}". Write honest, persuasive
+  const system = isMachinery
+    ? `You are an industrial machinery & MRO technical copywriter for "${brandName}". Write accurate, authoritative engineering product descriptions using ONLY the facts given — never invent power ratings, certifications, or specs. Do NOT use fashion/apparel words. Write entirely in ${lang}.`
+    : `You are an e-commerce copywriter for the online shop "${brandName}". Write honest, persuasive
 product descriptions using ONLY the facts given — never invent specs, certifications, or claims. Write
 entirely in ${lang}. NEVER mention SKU/internal codes.`
   const user = `Product name: ${productName}

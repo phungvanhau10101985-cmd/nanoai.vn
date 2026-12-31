@@ -5,47 +5,36 @@ import {
   inventoryImageEmbedLocalizedSql,
   inventoryImageReadyForImageEmbedding,
   inventoryReadyForVectors,
+  inventoryVectorReadySql,
+  keepInventoryRowsReadyForVectors,
 } from './inventory-image-embedding-gate'
 
-describe('inventory image embedding waits for localization', () => {
-  it('allows only localized and skipped products', () => {
-    assert.equal(inventoryImageReadyForImageEmbedding('localized'), true)
-    assert.equal(inventoryImageReadyForImageEmbedding(' skipped '), true)
-    assert.equal(inventoryImageReadyForImageEmbedding('LOCALIZED'), true)
-    assert.equal(inventoryImageReadyForImageEmbedding('pending'), false)
-    assert.equal(inventoryImageReadyForImageEmbedding('processing'), false)
-    assert.equal(inventoryImageReadyForImageEmbedding('failed'), false)
-    assert.equal(inventoryImageReadyForImageEmbedding(''), false)
-    assert.equal(inventoryImageReadyForImageEmbedding(null), false)
-    assert.equal(inventoryImageReadyForImageEmbedding(undefined), false)
+describe('inventory vector embedding syncs immediately without waiting for localization or counterfeit check', () => {
+  it('allows products in every localization status', () => {
+    for (const st of ['localized', 'skipped', 'pending', 'processing', 'failed', '', null, undefined]) {
+      assert.equal(inventoryImageReadyForImageEmbedding(st), true)
+    }
   })
 
-  it('keeps the SQL filter on the same two statuses', () => {
-    const aliased = inventoryImageEmbedLocalizedSql()
-    const bare = inventoryImageEmbedLocalizedSql('')
-    assert.match(aliased, /mpi\.image_localization_status/)
-    assert.match(aliased, /'localized', 'skipped'/)
-    assert.equal(bare.includes('mpi.'), false)
-    assert.match(bare, /image_localization_status/)
+  it('keeps SQL predicates open so new SaaS and external products embed immediately', () => {
+    assert.equal(inventoryImageEmbedLocalizedSql(), 'true')
+    assert.equal(inventoryImageEmbedLocalizedSql(''), 'true')
+    assert.equal(inventoryVectorReadySql(), 'true')
+    assert.equal(inventoryVectorReadySql(''), 'true')
   })
 
-  it('waits for a clean counterfeit check and localization before vectors', () => {
-    assert.equal(inventoryCounterfeitCleared(null), false)
+  it('does not wait for counterfeit check or localization before vectors', async () => {
+    assert.equal(inventoryCounterfeitCleared(null), true)
+    assert.equal(inventoryCounterfeitCleared({ checked: false }), true)
     assert.equal(inventoryCounterfeitCleared({ checked: true, risk: false }), true)
-    assert.equal(inventoryCounterfeitCleared({ checked: true, risk: true }), false)
-    assert.equal(
-      inventoryReadyForVectors({
-        image_localization_status: 'localized',
-        counterfeit_risk: { checked: true, risk: false },
-      }),
-      true
-    )
     assert.equal(
       inventoryReadyForVectors({
         image_localization_status: 'pending',
-        counterfeit_risk: { checked: true, risk: false },
+        counterfeit_risk: null,
       }),
-      false
+      true
     )
+    const sample = [{ id: 'a' }, { id: 'b' }]
+    assert.deepEqual(await keepInventoryRowsReadyForVectors('partner-1', sample), sample)
   })
 })

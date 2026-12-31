@@ -41,6 +41,8 @@ export default async function PartnerSiteCartPage({ params }: Props) {
       locale={shop.site.locale}
       chatPath={shop.site.chatPath}
       initialItems={initialItems}
+      industryKey={shop.industryKey}
+      businessProfile={shop.businessProfile}
     />
   )
 }

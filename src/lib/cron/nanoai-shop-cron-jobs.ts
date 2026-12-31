@@ -6,6 +6,7 @@ import {
   runInventoryEmbedBackfill,
   type InventoryEmbedBackfillOptions,
 } from '@/lib/messaging/inventory-embed-backfill-cron'
+import { runIncrementalExternalCatalogCatchupJobs } from '@/lib/messaging/partner-inventory-external-catalog-sync'
 import { runPartnerOrderFulfillmentCron } from '@/lib/messaging/fulfillment/order-fulfillment-service'
 import { tickOpenCounterfeitBatches } from '@/lib/messaging/image-localization/counterfeit-report'
 import { sweepImageLocProbes } from '@/lib/messaging/image-localization/probe-run'
@@ -147,6 +148,15 @@ export async function runReviewReminderCron() {
 
 export async function runInventoryEmbedCron(options?: InventoryEmbedBackfillOptions) {
   return runInventoryEmbedBackfill(options)
+}
+
+export async function runExternalCatalogCatchupCron() {
+  if (!isPgConfigured()) return dbSkipped()
+  return runIncrementalExternalCatalogCatchupJobs({
+    minAgeMinutes: 4,
+    partnersPerRun: 6,
+    timeBudgetMs: 120_000,
+  })
 }
 
 export async function runEmailDailyCron() {

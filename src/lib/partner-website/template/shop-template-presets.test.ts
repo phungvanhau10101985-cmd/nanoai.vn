@@ -12,16 +12,18 @@ import {
 import { getPartnerWebsiteCopy } from '@/lib/i18n/partner-website-copy'
 import { WEB_LOCALES } from '@/lib/i18n/config'
 
-test('every shop preset has a unique short code GD01–GD08', () => {
+test('every shop preset has a unique short code GD01–GD08 + GD10', () => {
   const codes = SHOP_TEMPLATE_PRESETS.map((p) => p.code)
-  assert.deepEqual(codes, ['GD01', 'GD02', 'GD03', 'GD04', 'GD05', 'GD06', 'GD07', 'GD08'])
+  assert.deepEqual(codes, ['GD01', 'GD02', 'GD03', 'GD04', 'GD05', 'GD06', 'GD07', 'GD08', 'GD10'])
   assert.equal(new Set(codes).size, codes.length)
   assert.equal(getShopTemplatePreset('fashion-marketplace').code, 'GD03')
   assert.equal(getShopTemplatePreset('fashion-orange').code, 'GD02')
   assert.equal(getShopTemplatePreset('blank-white').code, 'GD08')
+  assert.equal(getShopTemplatePreset('industrial-pro').code, 'GD10')
+  assert.equal(getShopTemplatePreset('GD10').id, 'industrial-pro')
   assert.equal(getShopTemplatePreset('GD09').id, 'commerce-blue')
   assert.equal(getShopTemplatePreset('industrial-machinery').id, 'commerce-blue')
-  assert.equal(suggestedShopTemplatePresetForIndustry('machinery'), 'commerce-blue')
+  assert.equal(suggestedShopTemplatePresetForIndustry('machinery'), 'industrial-pro')
   assert.equal(suggestedShopTemplatePresetForIndustry('it'), 'commerce-blue')
 })
 

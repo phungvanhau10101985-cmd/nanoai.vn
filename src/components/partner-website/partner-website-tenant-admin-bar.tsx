@@ -5,10 +5,11 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { ExternalLink } from 'lucide-react'
 
-export type PartnerWebsiteTenantSection = 'editor' | 'leads' | 'landings'
+export type PartnerWebsiteTenantSection = 'editor' | 'profile' | 'leads' | 'landings'
 
 type SectionLabels = {
   editor: string
+  profile?: string
   leads: string
   landings: string
   publicSite: string
@@ -39,6 +40,7 @@ export function PartnerWebsiteTenantAdminBar({
 }: Props) {
   const tabs: Array<{ key: PartnerWebsiteTenantSection; label: string }> = [
     { key: 'editor', label: sections.editor },
+    ...(sections.profile ? [{ key: 'profile' as const, label: sections.profile }] : []),
     { key: 'landings', label: sections.landings },
     { key: 'leads', label: sections.leads },
   ]

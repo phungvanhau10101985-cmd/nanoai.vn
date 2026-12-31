@@ -21,6 +21,13 @@ export function partnerShopFacetDefsForIndustry(
       { key: 'color', labelKey: 'colorLabel' },
     ]
   }
+  if (industryKey === 'machinery') {
+    return [
+      { key: 'style', labelKey: 'styleLabel' },
+      { key: 'size', labelKey: 'sizeLabel' },
+      { key: 'color', labelKey: 'colorLabel' },
+    ]
+  }
   return []
 }
 

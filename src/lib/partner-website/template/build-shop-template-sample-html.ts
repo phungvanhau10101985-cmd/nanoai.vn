@@ -22,6 +22,7 @@ import {
 import type { PartnerWebsitePage, PartnerWebsiteTheme } from '@/lib/partner-website/template/partner-website-template-types'
 import { rewriteThemeCssVarsInHtml } from '@/lib/partner-website/template/partner-website-theme-tokens'
 import { isMarketplaceTemplateId } from '@/lib/partner-website/shop/marketplace-shop-look-css'
+import { isIndustrialTemplateId } from '@/lib/partner-website/shop/build-industrial-shop-home-html'
 import { preparePartnerVisualHtmlForPublic } from '@/lib/partner-website/shop/render-partner-visual-html'
 
 function injectSampleProducts(pages: PartnerWebsitePage[], locale: WebLocale): PartnerWebsitePage[] {
@@ -76,7 +77,9 @@ export function buildShopTemplateSampleHtml(input: {
   const preset = getShopTemplatePreset(resolvedId)
   const originalTheme = { ...DEFAULT_PARTNER_WEBSITE_THEME, ...preset.theme }
   const theme = shopTemplateSampleThemeForPrimary(originalTheme, input.primaryColor)
-  const marketplace = isMarketplaceTemplateId(preset.templateId) || preset.theme.look === 'marketplace'
+  const industrial = isIndustrialTemplateId(preset.templateId)
+  const marketplace =
+    industrial || isMarketplaceTemplateId(preset.templateId) || preset.theme.look === 'marketplace'
   const brand = marketplace
     ? preset.label[input.locale] || preset.label.en
     : getShopTemplateSampleBrand(input.locale)

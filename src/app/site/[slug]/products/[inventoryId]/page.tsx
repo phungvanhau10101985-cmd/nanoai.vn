@@ -18,7 +18,11 @@ import { liveVisualHomeChromeShellProps } from '@/lib/partner-website/shop/live-
 import { getPartnerSiteShopCopy } from '@/lib/partner-website/shop/partner-site-shop-copy'
 import { resolvePartnerShopProductByKey } from '@/lib/partner-website/shop/resolve-partner-shop-product-by-key'
 import { buildPartnerSiteProductKey } from '@/lib/partner-website/shop/partner-site-product-slug'
-import { partnerSiteItFeatureHref, partnerSiteProductPath } from '@/lib/partner-website/shop/partner-site-shop-paths'
+import {
+  partnerSiteItFeatureHref,
+  partnerSiteProductPath,
+  partnerSiteProductsPath,
+} from '@/lib/partner-website/shop/partner-site-shop-paths'
 import { resolvePartnerSiteAbsoluteUrl } from '@/lib/partner-website/shop/partner-site-absolute-url'
 import { JsonLd } from '@/components/seo-json-ld'
 import {
@@ -38,6 +42,7 @@ import { resolvePartnerEffectiveUnitPrice } from '@/lib/partner-website/shop/par
 import { catalogFeedIsInStock } from '@/lib/messaging/catalog-feed-shared'
 import {
   buildPartnerSiteProductJsonLd,
+  extractMachineryJsonLdProperties,
   partnerSiteProductMetaDescription,
 } from '@/lib/partner-website/shop/partner-site-product-jsonld'
 import {
@@ -55,6 +60,9 @@ import {
   loadPartnerShopLiveBrandTheme,
   partnerShopLiveIconBust,
 } from '@/lib/partner-website/promotions/partner-sale-icon-live'
+import { pgQuery } from '@/lib/db/pg-query'
+import { getMachineryPdpCopy } from '@/lib/partner-website/shop/partner-shop-tier-pricing'
+import { formatPartnerShopMoneyVnd } from '@/lib/partner-website/shop/partner-shop-flash-sale'
 
 type Props = {
   params: Promise<{ slug: string; inventoryId: string }>
@@ -145,7 +153,10 @@ export default async function PartnerSiteProductDetailPage({ params, searchParam
           .then((guest) => guest?.emailNormalized ?? null)
           .catch(() => null)
       : Promise.resolve(null)
-  const mapped = inventoryRowToShopProduct(shop.site.siteSlug, row, { pdp: true })
+  const mapped = inventoryRowToShopProduct(shop.site.siteSlug, row, {
+    pdp: true,
+    industryKey: shop.industryKey,
+  })
   if (!mapped) notFound()
   let guestEmail: string | null = null
   const [faced, visualDoc, savedOutfit, ratingSummary, reviewSnippets, paymentSettings] = await Promise.all([
@@ -167,22 +178,73 @@ export default async function PartnerSiteProductDetailPage({ params, searchParam
   ])
   const product = faced[0]
   if (!product) notFound()
-  const outfitBind = outfitSuggestionsToBind(savedOutfit)
+  let outfitBind = outfitSuggestionsToBind(savedOutfit)
+  if (shop.industryKey === 'machinery') {
+    const compatSkus = product.compatibleSkus ?? []
+    if (compatSkus.length > 0) {
+      const compatRows = await pgQuery<{
+        id: string
+        name: string
+        sku: string | null
+        image_url: string
+        price_amount: number | null
+        price_hint: string | null
+        unit_label: string | null
+      }>(
+        `select id::text, name, sku, image_url, price_amount, price_hint, unit_label
+         from public.messaging_partner_inventory
+         where partner_id = $1::uuid and is_active = true and sku = any($2::text[])
+         limit 12`,
+        [shop.partnerId, compatSkus]
+      ).catch(() => [])
+      if (compatRows.length > 0) {
+        const machCopy = getMachineryPdpCopy(shop.site.locale)
+        outfitBind = {
+          title: machCopy.compatiblePartsTitle,
+          slots: [
+            {
+              id: 'compatible-parts',
+              label: machCopy.compatiblePartsTitle,
+              listingHref: partnerSiteProductsPath(shop.site.siteSlug),
+              items: compatRows.map((c) => ({
+                id: c.id,
+                name: c.name,
+                imageUrl: c.image_url,
+                priceHint:
+                  c.price_amount && Number(c.price_amount) > 0
+                    ? `${formatPartnerShopMoneyVnd(Number(c.price_amount))}${c.unit_label ? ` / ${c.unit_label}` : ''}`
+                    : c.price_hint || '',
+                detailPath: partnerSiteProductPath(shop.site.siteSlug, c.id, { name: c.name }),
+              })),
+            },
+          ],
+        }
+      } else {
+        outfitBind = { title: null, slots: [] }
+      }
+    } else {
+      outfitBind = { title: null, slots: [] }
+    }
+  }
   const inStock = catalogFeedIsInStock({ stock_qty: row.stock_qty ?? null })
   const shippingFeeAmount = paymentSettings ? paymentSettings.shipping_fee_amount : null
   const productUrl = resolvePartnerSiteAbsoluteUrl(shop.site.siteSlug, `/products/${canonicalKey}`)
-  const effectivePrice = resolvePartnerEffectiveUnitPrice({
-    priceAmount: product.priceAmount ?? row.price_amount,
-    salePriceAmount: product.salePriceAmount ?? row.sale_price_amount ?? null,
-    saleStartsAt: product.saleStartsAt ?? row.sale_starts_at ?? null,
-    saleEndsAt: product.saleEndsAt ?? row.sale_ends_at ?? null,
-  })
+  const effectivePrice =
+    product.pricingMode === 'quote_only'
+      ? null
+      : resolvePartnerEffectiveUnitPrice({
+          priceAmount: product.priceAmount ?? row.price_amount,
+          salePriceAmount: product.salePriceAmount ?? row.sale_price_amount ?? null,
+          saleStartsAt: product.saleStartsAt ?? row.sale_starts_at ?? null,
+          saleEndsAt: product.saleEndsAt ?? row.sale_ends_at ?? null,
+        })
   const productJsonLd = buildPartnerSiteProductJsonLd({
     name: product.name,
     description: product.description || inventoryShopDisplayDescription(row),
     images: [product.imageUrl, ...product.galleryImages],
     url: productUrl,
     sku: product.sku,
+    mpn: shop.industryKey === 'machinery' ? (product.remarketingId || product.sku) : undefined,
     brandName: (product.brandName || row.brand_name || '').trim(),
     sellerName: shop.site.partnerDisplayName || shop.site.title,
     price: effectivePrice,
@@ -192,6 +254,8 @@ export default async function PartnerSiteProductDetailPage({ params, searchParam
     returnPolicyUrl: resolvePartnerSiteAbsoluteUrl(shop.site.siteSlug, '/returns'),
     rating: ratingSummary,
     reviews: reviewSnippets,
+    additionalProperties:
+      shop.industryKey === 'machinery' ? extractMachineryJsonLdProperties(product.productInfo) : undefined,
   })
   const liveProduct = {
     ...product,

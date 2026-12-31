@@ -1,6 +1,8 @@
 import type { ComponentType } from 'react'
 import type { PartnerWebsiteCopy } from '@/lib/i18n/partner-website-copy'
 import {
+  Building2,
+  FileSpreadsheet,
   FolderTree,
   Globe,
   LayoutTemplate,
@@ -10,13 +12,17 @@ import {
   PartyPopper,
   Rocket,
   Search,
+  ShieldCheck,
   Ticket,
   Users,
 } from 'lucide-react'
 
 export const PARTNER_WEBSITE_ADMIN_SECTION_IDS = [
   'partner-website-editor',
+  'partner-website-business-profile',
   'partner-website-categories',
+  'partner-website-quotations',
+  'partner-website-warranty',
   'partner-website-reviews-qa',
   'partner-website-customers',
   'partner-website-static-pages',
@@ -38,7 +44,10 @@ export type PartnerWebsiteAdminNavItem = {
 
 const NAV_ICONS: Record<PartnerWebsiteAdminSectionId, ComponentType<{ className?: string }>> = {
   'partner-website-editor': Globe,
+  'partner-website-business-profile': Building2,
   'partner-website-categories': FolderTree,
+  'partner-website-quotations': FileSpreadsheet,
+  'partner-website-warranty': ShieldCheck,
   'partner-website-reviews-qa': MessageSquareQuote,
   'partner-website-customers': Users,
   'partner-website-static-pages': LayoutTemplate,
@@ -66,7 +75,10 @@ export function buildPartnerWebsiteAdminNavItems(
 ): PartnerWebsiteAdminNavItem[] {
   const labels: Record<PartnerWebsiteAdminSectionId, string> = {
     'partner-website-editor': mainWebsiteLabel,
+    'partner-website-business-profile': 'Hồ sơ Doanh nghiệp & Web',
     'partner-website-categories': t.categoriesTitle,
+    'partner-website-quotations': 'Báo giá B2B / RFQ',
+    'partner-website-warranty': 'Bảo hành Serial & QR',
     'partner-website-reviews-qa': t.reviewsAdminTitle,
     'partner-website-customers': t.customersTitle,
     'partner-website-static-pages': t.staticPagesTitle,

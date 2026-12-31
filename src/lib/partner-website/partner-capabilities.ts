@@ -219,6 +219,23 @@ export function industryCopyProfile(industryKey: PartnerIndustryKey): PartnerSit
       },
     }
   }
+  if (industryKey === 'machinery') {
+    return {
+      heroBadge: { vi: 'Thiết bị & Vật tư Chính hãng', en: 'Certified Machinery & MRO' },
+      heroCtaFallback: { vi: 'XEM DANH MỤC MÁY', en: 'BROWSE MACHINERY' },
+      secondaryCta: { vi: 'Yêu cầu báo giá', en: 'Request a Quote' },
+      categoriesFallback: {
+        vi: ['Máy gia công cơ khí', 'Máy hàn & Cắt', 'Dụng cụ điện & Cầm tay', 'Vật tư & Phụ tùng'],
+        en: ['Metalworking Machines', 'Welding & Cutting', 'Power & Hand Tools', 'MRO & Spare Parts'],
+      },
+      newArrivalsFallback: { vi: 'Máy móc & Thiết bị mới', en: 'NEW MACHINERY' },
+      bestSellersFallback: { vi: 'Vật tư & Thiết bị chủ lực', en: 'TOP EQUIPMENT & SUPPLIES' },
+      heroSubtitleFallback: {
+        vi: 'Đầy đủ CO/CQ, xuất hóa đơn VAT, bảo hành điện tử theo Serial & kỹ sư tư vấn 1-1',
+        en: 'CO/CQ certified, VAT invoice, serial e-warranty & 1-on-1 engineering support',
+      },
+    }
+  }
   if (industryKey === 'it') {
     return {
       heroBadge: { vi: 'Công nghệ thông tin', en: 'Information technology' },

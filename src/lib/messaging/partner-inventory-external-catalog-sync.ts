@@ -16,6 +16,11 @@ import {
   validateInventoryProductUrl,
 } from '@/lib/messaging/partner-inventory-excel'
 import type { InventoryExternalSyncMapKey } from '@/lib/messaging/partner-inventory-external-sync-defaults'
+import { DEFAULT_188_INVENTORY_FIELD_MAPPING } from '@/lib/messaging/partner-inventory-external-sync-defaults'
+import {
+  fetchSapoCatalogFeedProducts,
+  isSapoFeedCatalogUrl,
+} from '@/lib/messaging/partner-inventory-sapo-feed'
 import { applyPartnerInventoryCatalogPatchFromPg, fetchPartnerInventoryRemarketingKeysFromPg } from '@/lib/db/messaging-partner-inventory-pg'
 import { getPgPool } from '@/lib/db/pool'
 import {
@@ -24,16 +29,19 @@ import {
 } from '@/lib/db/messaging-partners-pg'
 import {
   fetchPartnerIdsDueForExternalCatalogSyncFromPg,
+  fetchPartnerIdsDueForIncrementalCatalogCatchupFromPg,
   fetchPartnerInventoryExternalSyncSettingsFromPg,
   updatePartnerExternalCatalogInitialSyncProgressFromPg,
   updatePartnerExternalCatalogSyncMetaFromPg,
 } from '@/lib/db/messaging-partner-inventory-external-sync-pg'
 import { DEFAULT_WEB_LOCALE, type WebLocale } from '@/lib/i18n/config'
+import { syncPartnerInventoryEmbeddings } from '@/lib/messaging/partner-inventory-embedding'
 import {
   notifyPartnerExternalCatalogSyncReport,
   type ExternalCatalogSyncReportStats,
 } from '@/lib/messaging/partner-inventory-external-catalog-sync-notify'
 import { linkImportedInventoryToCatalogCategoriesBatch } from '@/lib/messaging/partner-inventory-import-categories'
+import { syncPartnerInventoryTextEmbeddings } from '@/lib/messaging/partner-inventory-text-embedding'
 import { applyPartnerInventoryExternalCatalogGetBatch } from '@/lib/messaging/partner-inventory-upsert-batch'
 
 /**
@@ -323,11 +331,20 @@ function productRemarketingId(product: unknown, fieldMapping: Record<string, str
   return cellStr(raw.product_id ?? raw.id).slice(0, 500)
 }
 
-function incrementalCatalogEndpoint(listUrl: string): URL | null {
+const INCREMENTAL_LIST_FULL_HOSTS = new Set([
+  '188.com.vn',
+  'www.188.com.vn',
+  'vp8.vn',
+  'www.vp8.vn',
+])
+
+export function incrementalCatalogEndpoint(listUrl: string): URL | null {
   const base = assertPublicHttpsCatalogListUrl(listUrl)
   if (!base) return null
-  /** Chuyển cấu hình 188 cũ sang endpoint incremental mới, không ảnh hưởng URL API của shop khác. */
-  if (base.hostname.toLowerCase() === '188.com.vn' && base.pathname === '/api/v1/products/list/full') {
+  const host = base.hostname.toLowerCase()
+  const cleanPath = base.pathname.replace(/\/+$/, '')
+  /** Chuyển cấu hình 188 / vp8 cũ (`/list/full`) sang endpoint incremental `/api/v1/products`. */
+  if (INCREMENTAL_LIST_FULL_HOSTS.has(host) && cleanPath === '/api/v1/products/list/full') {
     base.pathname = '/api/v1/products'
     base.search = ''
   }
@@ -616,6 +633,8 @@ export async function runPartnerExternalCatalogSyncJob(params: {
   deferEmbeddings?: boolean
   reportLocale?: WebLocale
   reportSource?: 'manual' | 'cron'
+  /** Bỏ gửi thông báo/email cho các lần đẩy tự động tần suất cao (webhook / catch-up 5 phút). */
+  silentReport?: boolean
 }): Promise<ExternalCatalogSyncOutcome> {
   const partnerId = String(params.partnerId ?? '').trim()
   if (!partnerId) {
@@ -624,6 +643,7 @@ export async function runPartnerExternalCatalogSyncJob(params: {
 
   const reportLocale = params.reportLocale ?? DEFAULT_WEB_LOCALE
   const reportSource = params.reportSource ?? 'cron'
+  const silentReport = Boolean(params.silentReport)
   const stats: ExternalCatalogSyncReportStats = {
     fetched: 0,
     mappedRows: 0,
@@ -632,13 +652,13 @@ export async function runPartnerExternalCatalogSyncJob(params: {
   }
 
   const [ownerUserId, shopPack] = await Promise.all([
-    fetchMessagingPartnerOwnerUserIdFromPg(partnerId),
-    fetchMessagingPartnersByIdsFromPg([partnerId]),
+    silentReport ? Promise.resolve(null) : fetchMessagingPartnerOwnerUserIdFromPg(partnerId),
+    silentReport ? Promise.resolve(null) : fetchMessagingPartnersByIdsFromPg([partnerId]),
   ])
   const shopLabel = shopPack?.[0]?.display_name?.trim() || partnerId
 
   const sendReport = async (outcome: ExternalCatalogSyncOutcome) => {
-    if (!ownerUserId) return
+    if (silentReport || !ownerUserId) return
     try {
       await notifyPartnerExternalCatalogSyncReport({
         userId: ownerUserId,
@@ -666,22 +686,34 @@ export async function runPartnerExternalCatalogSyncJob(params: {
   }
 
   const fm = settings?.field_mapping ?? {}
+  const isSapoFeed = isSapoFeedCatalogUrl(listUrl)
+  const effectiveFm = isSapoFeed ? DEFAULT_188_INVENTORY_FIELD_MAPPING : fm
   const initialSync = settings?.catalog_initial_sync_status !== 'completed'
   /**
    * Full sync khởi tạo luôn bắt đầu từ epoch và resume bằng trang checkpoint.
    * Khi đã hoàn tất, API có thể trả item đúng mốc; UPSERT theo product_id vẫn idempotent.
    */
   const updatedSince = initialSync ? '1970-01-01T00:00:00Z' : lastSuccessfulSyncOrEpoch(settings?.catalog_last_sync_at)
-  const pulled = await fetchExternalCatalogIncrementalProducts(
-    listUrl,
-    updatedSince,
-    initialSync
-      ? {
-          startPage: settings?.catalog_initial_sync_next_page ?? 1,
-          maxPages: INITIAL_SYNC_PAGES_PER_RUN,
-        }
-      : undefined
-  )
+  const pulled = isSapoFeed
+    ? await fetchSapoCatalogFeedProducts(
+        listUrl,
+        initialSync
+          ? {
+              startPage: settings?.catalog_initial_sync_next_page ?? 1,
+              maxPages: INITIAL_SYNC_PAGES_PER_RUN,
+            }
+          : { startPage: 1, maxPages: INITIAL_SYNC_PAGES_PER_RUN }
+      )
+    : await fetchExternalCatalogIncrementalProducts(
+        listUrl,
+        updatedSince,
+        initialSync
+          ? {
+              startPage: settings?.catalog_initial_sync_next_page ?? 1,
+              maxPages: INITIAL_SYNC_PAGES_PER_RUN,
+            }
+          : undefined
+      )
   if (!pulled.ok) {
     const persistCode = pulled.code as ExternalCatalogSyncErrorCode
     await updatePartnerExternalCatalogSyncMetaFromPg(partnerId, {
@@ -716,11 +748,11 @@ export async function runPartnerExternalCatalogSyncJob(params: {
   const deletedRemarketingIds: string[] = []
   for (const raw of pulled.products) {
     if (productIsSoftDeleted(raw)) {
-      const remarketingId = productRemarketingId(raw, fm)
+      const remarketingId = productRemarketingId(raw, effectiveFm)
       if (remarketingId) deletedRemarketingIds.push(remarketingId)
       continue
     }
-    const row = mapProductToInventoryRow(raw, fm)
+    const row = mapProductToInventoryRow(raw, effectiveFm)
     if (row) rows.push(row)
   }
 
@@ -818,6 +850,16 @@ export async function runPartnerExternalCatalogSyncJob(params: {
     await updatePartnerExternalCatalogSyncMetaFromPg(partnerId, { success: true })
   }
 
+  if (batch.inserted > 0 && batch.embeddingsDeferred) {
+    const warmupLimit = Math.max(20, Math.min(200, batch.inserted))
+    void syncPartnerInventoryEmbeddings(partnerId, { force: false, limit: warmupLimit }).catch((err) => {
+      console.warn('[runPartnerExternalCatalogSyncJob] image embedding warmup failed', { partnerId, err })
+    })
+    void syncPartnerInventoryTextEmbeddings(partnerId, { force: false, limit: warmupLimit }).catch((err) => {
+      console.warn('[runPartnerExternalCatalogSyncJob] text embedding warmup failed', { partnerId, err })
+    })
+  }
+
   const out: ExternalCatalogSyncOutcome = {
     ok: true,
     fetched: pulled.products.length,
@@ -890,6 +932,118 @@ export async function runDuePartnerExternalCatalogSyncJobs(options?: {
   }
 }
 
+type ImmediateCatalogSyncGlobal = typeof globalThis & {
+  __nanoaiExternalCatalogRunningPartners?: Set<string>
+  __nanoaiExternalCatalogRerunPartners?: Set<string>
+}
+
+function immediateSyncSets(): { running: Set<string>; rerun: Set<string> } {
+  const g = globalThis as ImmediateCatalogSyncGlobal
+  if (!g.__nanoaiExternalCatalogRunningPartners) {
+    g.__nanoaiExternalCatalogRunningPartners = new Set<string>()
+  }
+  if (!g.__nanoaiExternalCatalogRerunPartners) {
+    g.__nanoaiExternalCatalogRerunPartners = new Set<string>()
+  }
+  return {
+    running: g.__nanoaiExternalCatalogRunningPartners,
+    rerun: g.__nanoaiExternalCatalogRerunPartners,
+  }
+}
+
+async function drainImmediateExternalCatalogSyncForPartner(partnerId: string): Promise<void> {
+  const { running, rerun } = immediateSyncSets()
+  try {
+    for (;;) {
+      rerun.delete(partnerId)
+      try {
+        await runPartnerExternalCatalogSyncJob({
+          partnerId,
+          deferEmbeddings: true,
+          reportSource: 'cron',
+          silentReport: true,
+        })
+      } catch (e) {
+        console.warn('[drainImmediateExternalCatalogSyncForPartner] failed', { partnerId, e })
+      }
+      if (!rerun.has(partnerId)) break
+    }
+  } finally {
+    running.delete(partnerId)
+  }
+}
+
+/**
+ * Xếp hàng đồng bộ gia tăng tức thời cho một hoặc nhiều shop (gộp chống chồng job trên cùng `partnerId`).
+ */
+export function enqueueImmediateExternalCatalogSync(partnerIds: string[]): string[] {
+  const { running, rerun } = immediateSyncSets()
+  const accepted: string[] = []
+  const seen = new Set<string>()
+  for (const raw of partnerIds) {
+    const pid = String(raw ?? '').trim()
+    if (!pid || seen.has(pid)) continue
+    seen.add(pid)
+    accepted.push(pid)
+    if (running.has(pid)) {
+      rerun.add(pid)
+      continue
+    }
+    running.add(pid)
+    void drainImmediateExternalCatalogSyncForPartner(pid)
+  }
+  return accepted
+}
+
+/**
+ * Vòng quét bù incremental nhẹ mỗi 5 phút (không gửi mail định kỳ khi không có lỗi/spam) để tự kéo
+ * sản phẩm mới từ 188.com.vn / vp8.vn / web khách ngay cả khi webhook bị lỡ.
+ */
+export async function runIncrementalExternalCatalogCatchupJobs(options?: {
+  minAgeMinutes?: number
+  partnersPerRun?: number
+  timeBudgetMs?: number
+}): Promise<DueExternalCatalogSyncRunResult> {
+  const minAgeMinutes = Math.max(1, Math.min(1440, Math.floor(options?.minAgeMinutes ?? 4) || 4))
+  const partnersPerRun = Math.max(1, Math.min(20, Math.floor(options?.partnersPerRun ?? 6) || 6))
+  const timeBudgetMs = Math.max(15_000, Math.floor(options?.timeBudgetMs ?? 120_000) || 120_000)
+  const partnerIds = await fetchPartnerIdsDueForIncrementalCatalogCatchupFromPg(
+    minAgeMinutes,
+    partnersPerRun
+  )
+  const { running } = immediateSyncSets()
+  const results: Array<{ partnerId: string; outcome: ExternalCatalogSyncOutcome }> = []
+  const startedAt = Date.now()
+  let skippedForBudget = 0
+
+  for (const partnerId of partnerIds) {
+    if (running.has(partnerId)) continue
+    if (Date.now() - startedAt > timeBudgetMs) {
+      skippedForBudget += 1
+      continue
+    }
+    running.add(partnerId)
+    try {
+      const outcome = await runPartnerExternalCatalogSyncJob({
+        partnerId,
+        deferEmbeddings: true,
+        reportSource: 'cron',
+        silentReport: true,
+      })
+      results.push({ partnerId, outcome })
+    } finally {
+      running.delete(partnerId)
+    }
+  }
+
+  return {
+    ok: true,
+    partners_run: results.length,
+    partners_deferred_next_run: skippedForBudget,
+    results,
+  }
+}
+
 function chunked<T>(items: T[], size: number): T[][] {
   if (items.length === 0) return []
   const out: T[][] = []
@@ -915,7 +1069,11 @@ export async function runPartnerExternalCatalogFieldFillJob(params: {
   if (!listUrl) return { ok: false, code: 'MISSING_LIST_URL' }
 
   const fm = settings?.field_mapping ?? {}
-  const pulled = await fetchExternalCatalogIncrementalProducts(listUrl, '1970-01-01T00:00:00Z')
+  const isSapoFeed = isSapoFeedCatalogUrl(listUrl)
+  const effectiveFm = isSapoFeed ? DEFAULT_188_INVENTORY_FIELD_MAPPING : fm
+  const pulled = isSapoFeed
+    ? await fetchSapoCatalogFeedProducts(listUrl)
+    : await fetchExternalCatalogIncrementalProducts(listUrl, '1970-01-01T00:00:00Z')
   if (!pulled.ok) {
     return { ok: false, code: pulled.code as ExternalCatalogSyncErrorCode, detail: pulled.detail }
   }
@@ -947,7 +1105,7 @@ export async function runPartnerExternalCatalogFieldFillJob(params: {
       skipped += 1
       continue
     }
-    const row = mapProductToInventoryRow(raw, fm)
+    const row = mapProductToInventoryRow(raw, effectiveFm)
     const rk = inventoryRemarketingMatchKey(row?.remarketing_id)
     const inventoryId = rk ? existing.get(rk) : undefined
     if (!row?.catalog || !inventoryId) {

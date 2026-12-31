@@ -26,6 +26,7 @@ import {
   partnerSiteProductsPath,
   partnerSiteStorefrontProductHref,
 } from '@/lib/partner-website/shop/partner-site-shop-paths'
+import { partnerSiteHref } from '@/lib/messaging/partner-custom-domain-site-path'
 import {
   partnerOrderPayableTotal,
   pickDepositLandingOrder,
@@ -84,6 +85,8 @@ type Props = {
   locale: WebLocale
   chatPath: string
   initialItems?: SiteCartLine[] | null
+  industryKey?: string | null
+  businessProfile?: import('@/lib/partner-website/shop/partner-site-business-profile').PartnerSiteBusinessProfile | null
 }
 
 type OrderSnapshot = {
@@ -487,7 +490,14 @@ function CartMoneyRow({
   )
 }
 
-export function PartnerSiteShopCartClient({ siteSlug, partnerSlug, locale, chatPath, initialItems = null }: Props) {
+export function PartnerSiteShopCartClient({ siteSlug, partnerSlug, locale, chatPath, initialItems = null, industryKey = null, businessProfile = null }: Props) {
+  const [vatInvoiceRequested, setVatInvoiceRequested] = useState(false)
+  const [vatCompanyName, setVatCompanyName] = useState('')
+  const [vatTaxCode, setVatTaxCode] = useState('')
+  const [vatCompanyAddress, setVatCompanyAddress] = useState('')
+  const [vatInvoiceEmail, setVatInvoiceEmail] = useState('')
+  const [freightDeliveryMode, setFreightDeliveryMode] = useState('standard')
+  const [freightCarrierNote, setFreightCarrierNote] = useState('')
   const t = getPartnerSiteShopCopy(locale)
   const saleT = CART_SALE_COPY[locale] ?? CART_SALE_COPY.en
   const siteSaleT = partnerSiteSaleCopy(locale)
@@ -1182,6 +1192,21 @@ export function PartnerSiteShopCartClient({ siteSlug, partnerSlug, locale, chatP
             ...(ewalletAvailable ? { paymentMethod } : {}),
             useAffiliateWallet,
             affiliateReferralCode: readStoredAffiliateReferralCode(siteSlug) || undefined,
+            vatInvoiceRequested,
+            ...(vatInvoiceRequested
+              ? {
+                  vatCompanyName: vatCompanyName.trim(),
+                  vatTaxCode: vatTaxCode.trim(),
+                  vatCompanyAddress: vatCompanyAddress.trim(),
+                  vatInvoiceEmail: vatInvoiceEmail.trim(),
+                }
+              : {}),
+            ...(industryKey === 'machinery'
+              ? {
+                  freightDeliveryMode,
+                  freightCarrierNote: freightCarrierNote.trim(),
+                }
+              : {}),
           },
           items: selectedItems.map((item) => ({
             card: item.card as PartnerAiProductCard,
@@ -2009,6 +2034,105 @@ export function PartnerSiteShopCartClient({ siteSlug, partnerSlug, locale, chatP
               {t.checkoutNote}
               <textarea rows={2} value={orderNote} onChange={(e) => setOrderNote(e.target.value)} data-pw-el={PW_EL.field} />
             </label>
+            {(businessProfile ? businessProfile.heavyFreightEnabled : industryKey === 'machinery') ? (
+              <div style={{ margin: '10px 0', padding: '12px', borderRadius: 8, border: '1px solid var(--pw-border,#cbd5e1)', background: 'var(--pw-surface,#f8fafc)' }}>
+                <label style={{ display: 'grid', gap: 5, fontSize: 13.5, fontWeight: 700 }}>
+                  {locale === 'vi' ? 'Phương thức vận chuyển & Giao nhận' : 'Delivery & Heavy Freight Method'}
+                  <select
+                    value={freightDeliveryMode}
+                    onChange={(e) => setFreightDeliveryMode(e.target.value)}
+                    style={{ padding: '8px 10px', borderRadius: 6, border: '1px solid var(--pw-border,#cbd5e1)' }}
+                  >
+                    <option value="standard">{locale === 'vi' ? 'Giao chuyển phát tiêu chuẩn tận nơi' : 'Standard Parcel Delivery'}</option>
+                    <option value="customer_coach">{locale === 'vi' ? 'Gửi Nhà xe / Chành xe theo chỉ định' : 'Customer Designated Freight / Coach'}</option>
+                    <option value="truck_freight">{locale === 'vi' ? 'Vận tải xe tải hàng nặng / Máy công nghiệp' : 'Heavy Truck Freight'}</option>
+                    <option value="onsite_install">{locale === 'vi' ? 'Giao máy & Kỹ thuật lắp đặt bàn giao tận xưởng' : 'Deliver & Onsite Engineer Setup'}</option>
+                    <option value="pickup">{locale === 'vi' ? 'Nhận trực tiếp tại Kho / Showroom' : 'Warehouse / Showroom Pickup'}</option>
+                  </select>
+                </label>
+                {freightDeliveryMode === 'pickup' && (businessProfile?.warehousePickupAddress || businessProfile?.showroomAddress || businessProfile?.headquartersAddress) ? (
+                  <p style={{ margin: '8px 0 0', fontSize: 12.5, color: 'var(--pw-text,#0f172a)', lineHeight: 1.45 }}>
+                    📍 <strong>Địa chỉ nhận hàng tại kho:</strong>{' '}
+                    {businessProfile.warehousePickupAddress || businessProfile.showroomAddress || businessProfile.headquartersAddress}
+                    {businessProfile.hotlineSales ? ` · ĐT: ${businessProfile.hotlineSales}` : ''}
+                  </p>
+                ) : null}
+                {freightDeliveryMode === 'customer_coach' || freightDeliveryMode === 'truck_freight' || freightDeliveryMode === 'onsite_install' ? (
+                  <input
+                    value={freightCarrierNote}
+                    onChange={(e) => setFreightCarrierNote(e.target.value)}
+                    placeholder={
+                      locale === 'vi'
+                        ? 'Tên nhà xe / Bến xe / SĐT nhà xe hoặc ghi chú xe nâng hạ hàng...'
+                        : 'Carrier name / phone or forklift unloading note...'
+                    }
+                    style={{ marginTop: 8, width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid var(--pw-border,#cbd5e1)', fontSize: 13 }}
+                  />
+                ) : null}
+                {businessProfile?.shippingPolicySummary ? (
+                  <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--pw-muted,#64748b)' }}>
+                    {businessProfile.shippingPolicySummary}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+            {(businessProfile ? businessProfile.vatInvoiceEnabled : true) ? (
+            <div style={{ margin: '10px 0', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--pw-border,#cbd5e1)' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, fontWeight: 700, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={vatInvoiceRequested}
+                  onChange={(e) => setVatInvoiceRequested(e.target.checked)}
+                />
+                <span>{locale === 'vi' ? 'Yêu cầu xuất hóa đơn công ty (GTGT / VAT)' : 'Request Corporate VAT Invoice'}</span>
+              </label>
+              {businessProfile?.vatPolicyNote ? (
+                <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--pw-muted,#64748b)' }}>
+                  {businessProfile.vatPolicyNote}
+                </p>
+              ) : null}
+              {vatInvoiceRequested ? (
+                <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
+                  <input
+                    value={vatCompanyName}
+                    onChange={(e) => setVatCompanyName(e.target.value)}
+                    placeholder={locale === 'vi' ? 'Tên công ty / Đơn vị *' : 'Company legal name *'}
+                    style={{ padding: '8px 10px', borderRadius: 6, border: '1px solid var(--pw-border,#cbd5e1)', fontSize: 13 }}
+                  />
+                  <input
+                    value={vatTaxCode}
+                    onChange={(e) => setVatTaxCode(e.target.value)}
+                    placeholder={locale === 'vi' ? 'Mã số thuế (MST) *' : 'Tax ID / VAT code *'}
+                    style={{ padding: '8px 10px', borderRadius: 6, border: '1px solid var(--pw-border,#cbd5e1)', fontSize: 13 }}
+                  />
+                  <input
+                    value={vatCompanyAddress}
+                    onChange={(e) => setVatCompanyAddress(e.target.value)}
+                    placeholder={locale === 'vi' ? 'Địa chỉ đăng ký kinh doanh' : 'Registered company address'}
+                    style={{ padding: '8px 10px', borderRadius: 6, border: '1px solid var(--pw-border,#cbd5e1)', fontSize: 13 }}
+                  />
+                  <input
+                    type="email"
+                    value={vatInvoiceEmail}
+                    onChange={(e) => setVatInvoiceEmail(e.target.value)}
+                    placeholder={locale === 'vi' ? 'Email nhận hóa đơn điện tử' : 'E-invoice email'}
+                    style={{ padding: '8px 10px', borderRadius: 6, border: '1px solid var(--pw-border,#cbd5e1)', fontSize: 13 }}
+                  />
+                </div>
+              ) : null}
+            </div>
+            ) : null}
+            {industryKey === 'machinery' && selectedItems.length > 0 ? (
+              <div style={{ marginBottom: 10 }}>
+                <Link
+                  href={`${partnerSiteHref(siteSlug, '/rfq', customDomain)}?from=cart`}
+                  className="pw-shop-btn pw-shop-btn-outline"
+                  style={{ display: 'block', width: '100%', textAlign: 'center', fontWeight: 700, borderColor: 'var(--pw-primary,#0f172a)', color: 'var(--pw-primary,#0f172a)' }}
+                >
+                  {locale === 'vi' ? '📄 Xuất / Xin Báo giá Công ty (PDF A4 có VAT) cho Giỏ hàng này' : '📄 Request Official PDF Quotation (with VAT) for Cart'}
+                </Link>
+              </div>
+            ) : null}
             <div className="pw-shop-cart-actions pw-shop-cart-stack">
               <Link
                 href={partnerSiteHomePath(siteSlug, { customDomain })}

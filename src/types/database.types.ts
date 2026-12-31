@@ -228,6 +228,7 @@ export interface Database {
           shop_order_seq: number
           allow_auto_create_categories: boolean
           isolation_ack_json: unknown
+          business_profile_json?: unknown
           created_at: string
           updated_at: string
         }
@@ -259,6 +260,7 @@ export interface Database {
           shop_order_seq?: number
           allow_auto_create_categories?: boolean
           isolation_ack_json?: unknown
+          business_profile_json?: unknown
           created_at?: string
           updated_at?: string
         }
@@ -290,6 +292,7 @@ export interface Database {
           shop_order_seq?: number
           allow_auto_create_categories?: boolean
           isolation_ack_json?: unknown
+          business_profile_json?: unknown
           created_at?: string
           updated_at?: string
         }
@@ -1088,6 +1091,19 @@ export interface Database {
           image_localized_at?: string | null
           image_localization_error?: string | null
           image_consult_context?: Json | null
+          pricing_mode?: 'fixed' | 'quote_only' | 'hybrid'
+          unit_label?: string | null
+          min_order_qty?: number
+          order_step_qty?: number
+          price_tiers_json?: Json | null
+          vat_mode?: string | null
+          warranty_months?: number | null
+          warranty_terms?: string | null
+          maintenance_interval_days?: number | null
+          shipping_profile?: 'standard' | 'heavy_freight'
+          power_spec?: string | null
+          attachments_json?: Json | null
+          compatible_skus_json?: Json | null
           created_at: string
           updated_at: string
         }
@@ -1184,6 +1200,19 @@ export interface Database {
           image_localized_at?: string | null
           image_localization_error?: string | null
           image_consult_context?: Json | null
+          pricing_mode?: 'fixed' | 'quote_only' | 'hybrid'
+          unit_label?: string | null
+          min_order_qty?: number
+          order_step_qty?: number
+          price_tiers_json?: Json | null
+          vat_mode?: string | null
+          warranty_months?: number | null
+          warranty_terms?: string | null
+          maintenance_interval_days?: number | null
+          shipping_profile?: 'standard' | 'heavy_freight'
+          power_spec?: string | null
+          attachments_json?: Json | null
+          compatible_skus_json?: Json | null
           created_at?: string
           updated_at?: string
         }
@@ -1280,9 +1309,254 @@ export interface Database {
           image_localized_at?: string | null
           image_localization_error?: string | null
           image_consult_context?: Json | null
+          pricing_mode?: 'fixed' | 'quote_only' | 'hybrid'
+          unit_label?: string | null
+          min_order_qty?: number
+          order_step_qty?: number
+          price_tiers_json?: Json | null
+          vat_mode?: string | null
+          warranty_months?: number | null
+          warranty_terms?: string | null
+          maintenance_interval_days?: number | null
+          shipping_profile?: 'standard' | 'heavy_freight'
+          power_spec?: string | null
+          attachments_json?: Json | null
+          compatible_skus_json?: Json | null
           created_at?: string
           updated_at?: string
         }
+        Relationships: []
+      }
+      messaging_partner_quotations: {
+        Row: {
+          id: string
+          partner_id: string
+          quote_number: string
+          public_token: string
+          status: string
+          source: string
+          customer_name: string
+          customer_phone: string
+          customer_email: string
+          company_name: string
+          company_tax_code: string
+          company_address: string
+          customer_note: string
+          admin_note: string
+          currency: string
+          subtotal_amount: number
+          discount_amount: number
+          vat_percent: number
+          vat_amount: number
+          shipping_fee_amount: number
+          total_amount: number
+          deposit_percent: number
+          payment_terms: string
+          delivery_terms: string
+          warranty_terms: string
+          valid_until: string | null
+          converted_order_id: string | null
+          attachment_urls_json: Json
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          partner_id: string
+          quote_number: string
+          public_token: string
+          status?: string
+          source?: string
+          customer_name?: string
+          customer_phone?: string
+          customer_email?: string
+          company_name?: string
+          company_tax_code?: string
+          company_address?: string
+          customer_note?: string
+          admin_note?: string
+          currency?: string
+          subtotal_amount?: number
+          discount_amount?: number
+          vat_percent?: number
+          vat_amount?: number
+          shipping_fee_amount?: number
+          total_amount?: number
+          deposit_percent?: number
+          payment_terms?: string
+          delivery_terms?: string
+          warranty_terms?: string
+          valid_until?: string | null
+          converted_order_id?: string | null
+          attachment_urls_json?: Json
+          created_at?: string
+          updated_at?: string
+        }
+        Update: Partial<Database['public']['Tables']['messaging_partner_quotations']['Insert']>
+        Relationships: []
+      }
+      messaging_partner_quotation_items: {
+        Row: {
+          id: string
+          quotation_id: string
+          partner_id: string
+          inventory_id: string | null
+          sort_order: number
+          sku: string
+          product_name: string
+          spec_summary: string
+          unit_label: string
+          image_url: string
+          quantity: number
+          unit_price: number
+          discount_amount: number
+          line_total: number
+          warranty_months: number | null
+          note: string
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          quotation_id: string
+          partner_id: string
+          inventory_id?: string | null
+          sort_order?: number
+          sku?: string
+          product_name: string
+          spec_summary?: string
+          unit_label?: string
+          image_url?: string
+          quantity?: number
+          unit_price?: number
+          discount_amount?: number
+          line_total?: number
+          warranty_months?: number | null
+          note?: string
+          created_at?: string
+        }
+        Update: Partial<Database['public']['Tables']['messaging_partner_quotation_items']['Insert']>
+        Relationships: []
+      }
+      messaging_partner_warranty_cards: {
+        Row: {
+          id: string
+          partner_id: string
+          order_id: string | null
+          inventory_id: string | null
+          serial_number: string
+          qr_lookup_token: string
+          product_name: string
+          sku: string
+          model_code: string
+          image_url: string
+          customer_name: string
+          customer_phone: string
+          customer_phone_digits: string
+          customer_email: string
+          order_code: string
+          warranty_months: number
+          warranty_terms: string
+          maintenance_interval_days: number | null
+          status: string
+          purchased_at: string | null
+          activated_at: string | null
+          expires_at: string | null
+          next_maintenance_at: string | null
+          last_maintenance_notified_at: string | null
+          notes: string
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          partner_id: string
+          order_id?: string | null
+          inventory_id?: string | null
+          serial_number: string
+          qr_lookup_token: string
+          product_name: string
+          sku?: string
+          model_code?: string
+          image_url?: string
+          customer_name?: string
+          customer_phone?: string
+          customer_phone_digits?: string
+          customer_email?: string
+          order_code?: string
+          warranty_months?: number
+          warranty_terms?: string
+          maintenance_interval_days?: number | null
+          status?: string
+          purchased_at?: string | null
+          activated_at?: string | null
+          expires_at?: string | null
+          next_maintenance_at?: string | null
+          last_maintenance_notified_at?: string | null
+          notes?: string
+          created_at?: string
+          updated_at?: string
+        }
+        Update: Partial<Database['public']['Tables']['messaging_partner_warranty_cards']['Insert']>
+        Relationships: []
+      }
+      messaging_partner_warranty_tickets: {
+        Row: {
+          id: string
+          partner_id: string
+          warranty_card_id: string | null
+          ticket_code: string
+          customer_name: string
+          customer_phone: string
+          customer_phone_digits: string
+          customer_email: string
+          customer_address: string
+          product_name: string
+          serial_number: string
+          service_type: string
+          receive_mode: string
+          status: string
+          issue_description: string
+          media_urls_json: Json
+          diagnosis_note: string
+          resolution_note: string
+          replaced_parts_note: string
+          estimated_cost_amount: number
+          technician_name: string
+          return_tracking_code: string
+          timeline_json: Json
+          resolved_at: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          partner_id: string
+          warranty_card_id?: string | null
+          ticket_code: string
+          customer_name: string
+          customer_phone: string
+          customer_phone_digits?: string
+          customer_email?: string
+          customer_address?: string
+          product_name: string
+          serial_number?: string
+          service_type?: string
+          receive_mode?: string
+          status?: string
+          issue_description: string
+          media_urls_json?: Json
+          diagnosis_note?: string
+          resolution_note?: string
+          replaced_parts_note?: string
+          estimated_cost_amount?: number
+          technician_name?: string
+          return_tracking_code?: string
+          timeline_json?: Json
+          resolved_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: Partial<Database['public']['Tables']['messaging_partner_warranty_tickets']['Insert']>
         Relationships: []
       }
       messaging_partner_source_stock_worker_state: {

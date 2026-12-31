@@ -18,6 +18,7 @@ import {
 import { stripInternalOrderSource } from '@/lib/messaging/partner-order-notify-ui'
 import { runMetaPurchaseAfterOrderComplete } from '@/lib/tracking/meta-purchase-after-order'
 import { loadOrderCatalogContentItems } from '@/lib/partner-website/shop/order-catalog-content'
+import { updatePartnerOrdersB2bCheckoutFieldsFromPg } from '@/lib/db/messaging-partner-quotations-pg'
 import { isPgConfigured } from '@/lib/db/pool'
 import {
   ensurePartnerCustomerAddressesSeededFromPg,
@@ -229,6 +230,13 @@ export async function PATCH(request: NextRequest, ctx: { params: Promise<{ slug:
       paymentMethod?: string
       useAffiliateWallet?: boolean
       affiliateReferralCode?: string
+      vatInvoiceRequested?: boolean
+      vatCompanyName?: string
+      vatTaxCode?: string
+      vatCompanyAddress?: string
+      vatInvoiceEmail?: string
+      freightDeliveryMode?: string
+      freightCarrierNote?: string
     }
   } | null
   const action = body?.action
@@ -317,6 +325,17 @@ export async function PATCH(request: NextRequest, ctx: { params: Promise<{ slug:
       },
     })
     if ('error' in done) return NextResponse.json({ error: done.error }, { status: 400 })
+    await updatePartnerOrdersB2bCheckoutFieldsFromPg({
+      partnerId: partner.partnerId,
+      orderIds: done.orders.map((o) => o.id),
+      vatInvoiceRequested: f.vatInvoiceRequested === true,
+      vatCompanyName: String(f.vatCompanyName ?? ''),
+      vatTaxCode: String(f.vatTaxCode ?? ''),
+      vatCompanyAddress: String(f.vatCompanyAddress ?? ''),
+      vatInvoiceEmail: String(f.vatInvoiceEmail ?? ''),
+      freightDeliveryMode: String(f.freightDeliveryMode ?? ''),
+      freightCarrierNote: String(f.freightCarrierNote ?? ''),
+    })
     await rememberChatCheckoutAddress({
       request,
       partnerId: partner.partnerId,

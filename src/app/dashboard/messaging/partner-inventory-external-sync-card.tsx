@@ -24,6 +24,7 @@ import type {
   ExternalCatalogSyncErrorCode,
   ExternalCatalogSyncOutcome,
 } from '@/lib/messaging/partner-inventory-external-catalog-sync'
+import { isSapoFeedCatalogUrl } from '@/lib/messaging/partner-inventory-sapo-feed-url'
 
 type AiT = Dictionary['partnerMessagingAi']
 
@@ -231,6 +232,15 @@ export function PartnerInventoryExternalSyncCard({
     setFields({ ...DEFAULT_188_INVENTORY_FIELD_MAPPING })
   }
 
+  const applySapoPreset = () => {
+    setFields({ ...DEFAULT_188_INVENTORY_FIELD_MAPPING })
+    if (!listUrl.trim() || !isSapoFeedCatalogUrl(listUrl)) {
+      setListUrl('https://ten-shop.com/products.json')
+    }
+  }
+
+  const isSapoFeedActive = isSapoFeedCatalogUrl(listUrl)
+
   /** Không bọc save trong startTransition(async): React không theo dõi promise → nút «…» kẹt mãi. */
   const save = () => {
     if (saving || loading) return
@@ -356,15 +366,28 @@ export function PartnerInventoryExternalSyncCard({
       </div>
 
       <div className="space-y-1">
-        <Label className="text-xs">{t.inventoryExternalSyncListUrlLabel}</Label>
+        <div className="flex flex-wrap items-center gap-2">
+          <Label className="text-xs">{t.inventoryExternalSyncListUrlLabel}</Label>
+          {isSapoFeedActive ? (
+            <Badge
+              variant="outline"
+              className="text-[10px] font-medium px-1.5 py-0 h-5 border-emerald-600/40 text-emerald-700 dark:text-emerald-300"
+            >
+              {t.inventoryExternalSyncSapoBadge}
+            </Badge>
+          ) : null}
+        </div>
         <Input
           value={listUrl}
           onChange={(e) => setListUrl(e.target.value)}
-          placeholder="https://…/api/v1/products/"
+          placeholder="https://…/api/v1/products/ hoặc https://ten-shop.com/products.json"
           disabled={disabled}
           className="font-mono text-xs h-8"
         />
         <p className="text-[10px] text-muted-foreground">{t.inventoryExternalSyncListUrlHint}</p>
+        <p className="text-[10px] leading-relaxed text-muted-foreground rounded border border-emerald-600/20 bg-background/60 px-2 py-1">
+          {t.inventoryExternalSyncSapoHint}
+        </p>
       </div>
 
       <div className="space-y-2 rounded-md border border-border/50 bg-muted/20 px-2.5 py-2">
@@ -492,6 +515,9 @@ export function PartnerInventoryExternalSyncCard({
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="secondary" size="sm" onClick={apply188Preset} disabled={disabled}>
           {t.inventoryExternalSyncPreset188}
+        </Button>
+        <Button type="button" variant="outline" size="sm" onClick={applySapoPreset} disabled={disabled}>
+          {t.inventoryExternalSyncPresetSapo}
         </Button>
         <Button type="button" size="sm" onClick={save} disabled={disabled}>
           {saving ? t.inventoryExternalSyncSaveRunning : t.inventoryExternalSyncSave}

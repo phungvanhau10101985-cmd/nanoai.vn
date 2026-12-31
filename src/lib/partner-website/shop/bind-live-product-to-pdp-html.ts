@@ -70,6 +70,14 @@ import {
   replacePdpReviewQaSampleInners,
   stampPdpReviewQaCounts,
 } from '@/lib/partner-website/shop/partner-site-pdp-review-qa'
+import {
+  applyMachineryIndustryPdpTransform,
+  type PartnerPriceTier,
+  type PartnerPricingMode,
+  type PartnerShippingProfile,
+  type PartnerTechnicalAttachment,
+  type PartnerVatMode,
+} from '@/lib/partner-website/shop/partner-shop-tier-pricing'
 
 export type LivePdpBindColor = {
   name: string
@@ -181,6 +189,19 @@ export type LivePdpBindProduct = {
   breadcrumb?: LivePdpBindCrumb[] | null
   categoryId?: string | null
   categoryPath?: string | null
+  industryKey?: string | null
+  pricingMode?: PartnerPricingMode | null
+  unitLabel?: string | null
+  minOrderQty?: number | null
+  orderStepQty?: number | null
+  priceTiers?: PartnerPriceTier[] | null
+  vatMode?: PartnerVatMode | null
+  warrantyMonths?: number | null
+  warrantyTerms?: string | null
+  shippingProfile?: PartnerShippingProfile | null
+  powerSpec?: string | null
+  attachments?: PartnerTechnicalAttachment[] | null
+  compatibleSkus?: string[] | null
 }
 
 function escAttr(value: string): string {
@@ -1946,6 +1967,11 @@ export function bindLiveProductToPdpHtml(
   })
   out = fillPdpReviewQaSamples(out, product, locale)
   out = bindIndustrialPdpExtras(out, product)
+  out = applyMachineryIndustryPdpTransform(out, product, {
+    locale,
+    siteSlug,
+    customDomain: Boolean(opts?.customDomain),
+  })
   out = stampTryOnContextInHtml(out, product)
   const device = pdpHtmlDeviceOf(out, opts?.device)
   if (device) out = deferOffDevicePdpGalleryMedia(out, device)

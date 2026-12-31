@@ -3834,6 +3834,7 @@ export async function upsertPartnerInventoryItem(
     })
     if (!ok) return { error: 'Failed to update inventory item.' }
     await syncPartnerInventoryEmbeddings(partnerId, { inventoryIds: [itemId], force: false })
+    await syncPartnerInventoryTextEmbeddings(partnerId, { inventoryIds: [itemId], force: false })
   } else {
     const newId = await insertPartnerInventoryDashboardItemFromPg(partnerId, {
       ...shared,

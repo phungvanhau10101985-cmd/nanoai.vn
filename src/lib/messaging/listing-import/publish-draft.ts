@@ -6,6 +6,8 @@ import {
 } from '@/lib/db/messaging-partner-listing-import-pg'
 import { isListingDraftPublishReady, getListingDraftPublishBlockers } from '@/lib/messaging/listing-import/listing-draft-publish-validation'
 import { productDataToInventoryExcelInsert } from '@/lib/messaging/listing-import/product-data-to-inventory'
+import { syncPartnerInventoryEmbeddings } from '@/lib/messaging/partner-inventory-embedding'
+import { syncPartnerInventoryTextEmbeddings } from '@/lib/messaging/partner-inventory-text-embedding'
 import { upsertPartnerInventoryBatch } from '@/lib/messaging/partner-inventory-upsert-batch'
 import {
   CATEGORY_AUTO_CREATE_DISABLED,
@@ -68,6 +70,18 @@ export async function publishListingImportDraft(input: {
     productData: pd,
     message: 'Đã đăng lên kho.',
     finished: true,
+  })
+  void syncPartnerInventoryEmbeddings(input.partnerId, {
+    inventoryIds: [inventoryId],
+    force: false,
+  }).catch((err) => {
+    console.warn('[publishListingImportDraft] image embedding warmup failed', err)
+  })
+  void syncPartnerInventoryTextEmbeddings(input.partnerId, {
+    inventoryIds: [inventoryId],
+    force: false,
+  }).catch((err) => {
+    console.warn('[publishListingImportDraft] text embedding warmup failed', err)
   })
   return {
     success: true,
