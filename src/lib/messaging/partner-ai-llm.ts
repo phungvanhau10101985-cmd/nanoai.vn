@@ -42,6 +42,7 @@ import {
   resolveOrderPhoneAsk,
   type OrderPhoneAsk,
 } from '@/lib/messaging/partner-ai-order-phone-ask'
+import { buyOnWebContext, type BuyOnWebContext } from '@/lib/messaging/partner-ai-buy-on-web'
 import { inboundTextSaysOrderPlaced, orderPlacedPromptNote } from '@/lib/messaging/partner-ai-order-placed'
 import { findLatestBoundOrderSnapshot } from '@/lib/messaging/partner-ai-bound-order'
 import { placedOrderPromptNote, threadOrderIssue } from '@/lib/messaging/partner-ai-placed-order-care'
@@ -1005,6 +1006,8 @@ export async function buildPartnerAiContext(
   /** Khách đã báo không liên lạc được số shop: không đọc lại số đó. */
   shopUnreachable?: boolean
   shopPolicy?: ShopPolicyContext | null
+  /** Chỉ khách bấm nút mua trên thẻ. Null khi shop bán trong chat, khách đã có đơn hoặc chưa muốn mua. */
+  buyOnWeb?: BuyOnWebContext | null
   /** Ngày gửi, size, giá nhân viên đã nói với khách trong chat này. */
   staffWords?: StaffWords | null
   fitProductSizes: string[] | null
@@ -2225,6 +2228,15 @@ Dưới đây là **toàn bộ dữ liệu kho** của **một** sản phẩm �
     inboundTextSaysOrderPlaced(latestCustomerMessage)
   const shopUnreachable = isFashionPartner && shopReportedUnreachable(chronological)
   const talkedOrder = isFashionPartner ? findLatestBoundOrderSnapshot(chronological.slice(-16)) : null
+  const buyOnWeb = isFashionPartner
+    ? buyOnWebContext({
+        ordersOnWeb: shopOrdersOnWeb(settings),
+        hasOrder: Boolean(talkedOrder || orderRequest || orderPlaced || shopUnreachable),
+        text: latestCustomerMessage,
+        lines: chronological,
+        policyCard: depositRow ? partnerAiProductCardFromInventoryRow(depositRow) : null,
+      })
+    : null
   const shopPolicy = isFashionPartner
     ? await resolveShopPolicyContext({
         text: latestCustomerMessage,
@@ -2426,6 +2438,7 @@ ${salesConversionStageBlock}`
     shopUnreachable,
     shopPolicy,
     staffWords,
+    buyOnWeb,
     fitProductSizes,
   }
 }

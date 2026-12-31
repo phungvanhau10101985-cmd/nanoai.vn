@@ -1,4 +1,5 @@
 import { formatVnd } from '@/lib/messaging/partner-ai-deposit-amount'
+import { parseShopWebMember, type ShopWebMember } from '@/lib/messaging/partner-ai-web-member'
 
 /**
  * Giá đang bán trên web của shop: đợt giảm giá chung và hàng thanh lý trong kho.
@@ -99,6 +100,11 @@ async function getJson(url: string, ttlMs: number): Promise<unknown> {
 export async function fetchShopWebSale(base: string): Promise<{ reached: boolean; sale: ShopWebSale | null }> {
   const raw = await getJson(`${base}/sale-calendar/current`, SALE_TTL_MS)
   return { reached: record(raw) !== null, sale: parseShopWebSale(raw) }
+}
+
+/** Các hạng khách hàng thân quen có giảm giá. Web không có hoặc không trả lời thì null. */
+export async function fetchShopWebMember(base: string): Promise<ShopWebMember | null> {
+  return parseShopWebMember(await getJson(`${base}/loyalty/tiers`, SALE_TTL_MS))
 }
 
 /** null khi web không trả lời, mảng rỗng khi web không còn chiếc nào. */

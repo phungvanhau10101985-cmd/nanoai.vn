@@ -75,6 +75,7 @@ import {
   shopLeadDaysFromGuidance,
   withShopLeadDays,
 } from '@/lib/messaging/partner-ai-shop-answer-rules'
+import { inboundAsksDiscount } from '@/lib/messaging/partner-ai-web-member'
 import { inboundTextAsksShopZalo, shopZaloAskReply } from '@/lib/messaging/partner-ai-shop-policy'
 import { holdForStaff } from '@/lib/messaging/partner-ai-staff-hold-run'
 import { sayStaffShipping, staffShippingForOrder, staffWordsFromChat } from '@/lib/messaging/partner-ai-staff-words'
@@ -419,7 +420,8 @@ async function resolveShopOwnerAnswer(input: {
   const stuck =
     classifyHumanZaloHandoff({ inbound: input.probe }) === 'checkout_stuck' ||
     inboundTextLooksLikeCannotOrderOnWebIntent(input.probe)
-  if (!stuck && inboundTextAsksShopZalo(input.probe)) {
+  /** «đặt qua Zalo có được giảm không» là hỏi giảm giá, AI trả lời. */
+  if (!stuck && inboundTextAsksShopZalo(input.probe) && !inboundAsksDiscount(input.probe)) {
     const { zalo_personal_url: zaloPersonalUrl } = await fetchMessagingPartnerShopTrackingExtrasFromPg(input.partnerId)
     const href =
       resolvePartnerShopZaloClickUrl({ zaloOpen: 'personal', zaloPersonalUrl }) ||

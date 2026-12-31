@@ -9,8 +9,10 @@ import {
   promisePromptNote,
   shopPolicyTopics,
 } from '@/lib/messaging/partner-ai-shop-policy'
+import { inboundAsksDiscount, shopToldMember, webOfferPromptNote } from '@/lib/messaging/partner-ai-web-member'
 import {
   fetchShopWebClearance,
+  fetchShopWebMember,
   fetchShopWebSale,
   salePriceOn,
   shopWebApiBase,
@@ -29,6 +31,8 @@ export type ShopPolicyContext = {
   /** Mẫu đang nói là hàng thanh lý trong kho, được nói «có sẵn». */
   readyStock: boolean
   staffTold: boolean
+  /** Web đang giảm giá hoặc khách hỏi giảm giá: nhắc ưu đãi chỉ có khi đặt trên web. */
+  webOffer: boolean
   /** Giá thanh lý trên web, để thẻ mẫu hiện đúng giá khách phải trả. */
   webPrice: { sku: string; price: number } | null
 }
@@ -85,8 +89,10 @@ export async function resolveShopPolicyContext(input: {
   const sku = input.row?.sku?.trim() || ''
   const clearance = Boolean(input.row && sku.includes('/') && clearanceOnlySize({ name: input.row.name, sku, is_clearance: input.row.is_clearance }) !== null)
   const wantsFast = Boolean(sku) && !clearance && !input.hasOrder && (topics.has('urgent') || topics.has('in_stock'))
-  const [web, items] = await Promise.all([
+  const asksDiscount = inboundAsksDiscount(input.text)
+  const [web, member, items] = await Promise.all([
     base ? fetchShopWebSale(base) : null,
+    base ? fetchShopWebMember(base) : null,
     base && (clearance || wantsFast) ? fetchShopWebClearance(base, sku) : null,
   ])
   const listed = singleVndPrice(input.row?.price_hint)
@@ -95,7 +101,7 @@ export async function resolveShopPolicyContext(input: {
     linksIn(guidanceSentences(input.guidance).filter((line) => /thanh\s+lý|kho\s+sale/iu.test(line)).join(' '))[0] ?? null
   const notes: string[] = []
   let links: string[] = []
-  let volatile = topics.size > 0
+  let volatile = topics.size > 0 || asksDiscount
   let price = listed
 
   if (clearance) {
@@ -131,6 +137,13 @@ export async function resolveShopPolicyContext(input: {
     }
   }
 
+  /** Khách hỏi giảm giá, hoặc đang nhắc tới đợt giảm của web mà trong chat chưa nói về khách hàng thân quen. */
+  const told = shopToldMember(input.recentShopBodies)
+  const saleShown = !clearance && Boolean(web?.sale) && (topics.has('sale') || (shopWebSaleIsActive(web?.sale, now) && Boolean(input.row)))
+  if (base && (asksDiscount || (saleShown && !told))) {
+    notes.push(webOfferPromptNote({ member, asked: asksDiscount, told }))
+  }
+
   const policy = buildShopPolicyNote({
     text: input.text,
     guidance: input.guidance,
@@ -153,6 +166,7 @@ export async function resolveShopPolicyContext(input: {
     volatile,
     readyStock: clearance,
     staffTold: input.staffTold,
+    webOffer: Boolean(base) && (asksDiscount || (!clearance && shopWebSaleIsActive(web?.sale, now))),
     webPrice: clearance && price ? { sku, price } : null,
   }
 }

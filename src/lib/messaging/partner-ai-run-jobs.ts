@@ -34,6 +34,8 @@ import { dropUnreachableShopDial } from '@/lib/messaging/partner-ai-shop-unreach
 import { zaloContactFromShopGuidance } from '@/lib/messaging/partner-ai-phone-lead'
 import { withShopWebPrice } from '@/lib/messaging/partner-ai-shop-policy-run'
 import { failOrRetryPartnerAiJob, isRetriedPartnerAiJob } from '@/lib/messaging/partner-ai-job-retry'
+import { withPhoneOrderOfferNote } from '@/lib/messaging/partner-ai-web-member'
+import { withBuyOnWebLine } from '@/lib/messaging/partner-ai-buy-on-web'
 import { withTriggerInTail } from '@/lib/messaging/partner-ai-inbound-tail'
 import { releaseStaffHold } from '@/lib/messaging/partner-ai-staff-hold-run'
 import { fixStaffShippingReply } from '@/lib/messaging/partner-ai-staff-words'
@@ -397,6 +399,7 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         shopUnreachable,
         shopPolicy,
         staffWords,
+        buyOnWeb,
         fitProductSizes,
       } = await buildPartnerAiContext(
         job.partner_id,
@@ -729,10 +732,20 @@ async function runMessagingPartnerAiJobBatchUsingPg(
             const cachedMessage = isFashionPartner
               ? rewriteReadyStockClaim(cachedClean, settings.product_consultation_context)
               : cachedClean
+            const cachedBody =
+              cacheUiLocale === 'vi'
+                ? withBuyOnWebLine({
+                    context: buyOnWeb,
+                    intent: partnerAiRouteIntent,
+                    text: inboundForAi,
+                    message: cachedMessage,
+                    cards: productsWithVideoCached,
+                  }).message
+                : cachedMessage
             const dCache = await deliverAutomatedPartnerMessage({
               conversation: conv,
               settings,
-              body: enforceConfiguredGenderAddressing(cachedMessage, configuredGender),
+              body: enforceConfiguredGenderAddressing(cachedBody, configuredGender),
               rawPayload: rawCached,
               materialDetailFollowup: null,
               realUseFollowup: null,
@@ -908,7 +921,10 @@ async function runMessagingPartnerAiJobBatchUsingPg(
       parsed = {
         ...parsed,
         message: dropUnreachableShopDial(
-          finalizeOrderPlacedReply(phoneAsk.message, Boolean(orderPlaced)),
+          finalizeOrderPlacedReply(
+            shopPolicy?.webOffer ? withPhoneOrderOfferNote(phoneAsk.message) : phoneAsk.message,
+            Boolean(orderPlaced)
+          ),
           Boolean(shopUnreachable),
           zaloContactFromShopGuidance(settings.product_consultation_context).dial
         ),
@@ -943,9 +959,19 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         staffWords?.price?.amount && staffPriceSku && !similarCatalogVersusLastConsulted
           ? { sku: staffPriceSku, price: staffWords.price.amount }
           : null
+      const toBuy =
+        cacheUiLocale === 'vi'
+          ? withBuyOnWebLine({
+              context: buyOnWeb,
+              intent: partnerAiRouteIntent,
+              text: inboundForAi,
+              message: parsed.message,
+              cards: parsed.products,
+            })
+          : { message: parsed.message, cards: parsed.products }
       const productsWithVideo = await enrichPartnerAiProductCardsWithInventoryVideoFromPg(
         job.partner_id,
-        withShopWebPrice(parsed.products, shopPolicy?.webPrice ?? staffPriceCard)
+        withShopWebPrice(toBuy.cards, shopPolicy?.webPrice ?? staffPriceCard)
       )
       const rawLlm = {
         source: 'ai_llm',
@@ -982,7 +1008,7 @@ async function runMessagingPartnerAiJobBatchUsingPg(
       const d2 = await deliverAutomatedPartnerMessage({
         conversation: conv,
         settings,
-        body: enforceConfiguredGenderAddressing(parsed.message, configuredGender),
+        body: enforceConfiguredGenderAddressing(toBuy.message, configuredGender),
         rawPayload: rawLlm,
         materialDetailFollowup,
         realUseFollowup,
