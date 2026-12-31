@@ -1,28 +1,11 @@
 import { randomBytes } from 'node:crypto'
 import { isPgConfigured } from '@/lib/db/pool'
 import { pgQuery, pgQueryOne } from '@/lib/db/pg-query'
+import { PARTNER_WARRANTY_TICKET_STEPS, type PartnerWarrantyTicketStatus } from '@/lib/messaging/partner-warranty-ticket-steps'
 
 export type PartnerWarrantyCardStatus = 'ready_to_activate' | 'active' | 'expired' | 'voided'
 
-export type PartnerWarrantyTicketStatus =
-  | 'received'
-  | 'diagnosing'
-  | 'awaiting_approval'
-  | 'repairing'
-  | 'tested_ok'
-  | 'returning'
-  | 'completed'
-  | 'cancelled'
-
-export const PARTNER_WARRANTY_TICKET_STEPS: readonly PartnerWarrantyTicketStatus[] = [
-  'received',
-  'diagnosing',
-  'awaiting_approval',
-  'repairing',
-  'tested_ok',
-  'returning',
-  'completed',
-] as const
+export { PARTNER_WARRANTY_TICKET_STEPS, type PartnerWarrantyTicketStatus }
 
 export type PartnerWarrantyTimelineEntry = {
   status: PartnerWarrantyTicketStatus

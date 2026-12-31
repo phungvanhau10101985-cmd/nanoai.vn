@@ -1,12 +1,11 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import type { PartnerWarrantyCardRow, PartnerWarrantyTicketRow } from '@/lib/db/messaging-partner-warranty-pg'
 import {
   PARTNER_WARRANTY_TICKET_STEPS,
-  type PartnerWarrantyCardRow,
-  type PartnerWarrantyTicketRow,
   type PartnerWarrantyTicketStatus,
-} from '@/lib/db/messaging-partner-warranty-pg'
+} from '@/lib/messaging/partner-warranty-ticket-steps'
 import type { WebLocale } from '@/lib/i18n/config'
 import type { PartnerSiteBusinessProfile } from '@/lib/partner-website/shop/partner-site-business-profile'
 
