@@ -43,7 +43,25 @@ import {
   type OrderPhoneAsk,
 } from '@/lib/messaging/partner-ai-order-phone-ask'
 import { inboundTextSaysOrderPlaced, orderPlacedPromptNote } from '@/lib/messaging/partner-ai-order-placed'
+import { findLatestBoundOrderSnapshot } from '@/lib/messaging/partner-ai-bound-order'
+import { placedOrderPromptNote, threadOrderIssue } from '@/lib/messaging/partner-ai-placed-order-care'
+import { resolveShopPolicyContext, type ShopPolicyContext } from '@/lib/messaging/partner-ai-shop-policy-run'
+import { staffWordsFromChat, staffWordsPromptNote, type StaffWords } from '@/lib/messaging/partner-ai-staff-words'
 import { shopReportedUnreachable, shopUnreachablePromptNote } from '@/lib/messaging/partner-ai-shop-unreachable'
+import {
+  holdFitQuestionPromptNote,
+  pageSkuFromLandingUrl,
+  phoneLeadReachedStaff,
+  shouldHoldFitQuestion,
+  threadHasOtherProductHints,
+  threadProductPromptNote,
+} from '@/lib/messaging/partner-ai-thread-product'
+import { statedLetterSize, tidyFashionList } from '@/lib/messaging/partner-ai-product-list'
+import {
+  closestPhotoPromptNote,
+  photoKindPromptNote,
+  shapeMatchPromptNote,
+} from '@/lib/messaging/partner-ai-shop-photo'
 import { zaloContactFromShopGuidance } from '@/lib/messaging/partner-ai-phone-lead'
 import {
   customerSizeChoice,
@@ -52,7 +70,7 @@ import {
 } from '@/lib/messaging/partner-ai-customer-order-choice'
 import { shopOrdersOnWeb, webCheckoutRouterLines } from '@/lib/messaging/partner-ai-web-checkout'
 import { buildDepositContext, type DepositContext } from '@/lib/messaging/partner-ai-deposit-amount'
-import { inboundTextAsksProductMeasure, shopAnswerRulesPromptNote } from '@/lib/messaging/partner-ai-shop-answer-rules'
+import { inboundTextAsksProductMeasure, productOriginFromRow, shopAnswerRulesPromptNote } from '@/lib/messaging/partner-ai-shop-answer-rules'
 import {
   customerAddressPromptNote,
   noReturnSizesPromptNote,
@@ -923,7 +941,7 @@ export async function buildPartnerAiContext(
   settings: SettingsRow,
   latestCustomerMessage: string,
   triggerRawPayload?: Json | null,
-  localeOpts?: { channel?: string | null; uiLocale?: string | null }
+  localeOpts?: { channel?: string | null; uiLocale?: string | null; landingSourceUrl?: string | null }
 ): Promise<{
   system: string
   user: string
@@ -970,6 +988,8 @@ export async function buildPartnerAiContext(
   knownCustomerFit: KnownCustomerFitInfo | null
   /** Shop vừa hỏi khách hay mặc size gì — không hỏi lại. */
   usualSizeAlreadyAsked?: boolean
+  /** Đã xin số đo cho mẫu này, khách đang hỏi việc khác. */
+  holdFitQuestion?: boolean
   /** Cách gọi khách trong cuộc chat, dùng khi khách chưa khai giới tính. */
   threadCustomerAddress?: CustomerAddress | null
   /** Khách hỏi giặt, vệ sinh: phần dữ liệu mẫu có ghi. Không hỏi thì null. */
@@ -984,6 +1004,9 @@ export async function buildPartnerAiContext(
   orderPlaced?: boolean
   /** Khách đã báo không liên lạc được số shop: không đọc lại số đó. */
   shopUnreachable?: boolean
+  shopPolicy?: ShopPolicyContext | null
+  /** Ngày gửi, size, giá nhân viên đã nói với khách trong chat này. */
+  staffWords?: StaffWords | null
   fitProductSizes: string[] | null
 }> {
   const effectiveLocaleOpts = await resolvePartnerAiLocaleOpts(conversationId, localeOpts)
@@ -1332,7 +1355,27 @@ export async function buildPartnerAiContext(
         triggerRawPayload,
         heuristicClarifyShoppingIntent
       ))
+  const staffHasCustomerPhone =
+    isFashionPartner &&
+    (orderRequestContext(triggerRawPayload, chronological)?.emailed === true ||
+      phoneLeadReachedStaff([triggerRawPayload, ...chronological.map((m) => m.raw_payload)]))
+  /** Chưa rõ mẫu nào hoặc khách tạm dừng: vẫn cần đúng chính sách, giá giảm và giờ làm việc của shop. */
+  const shopPolicyWithoutProduct = () =>
+    isFashionPartner
+      ? resolveShopPolicyContext({
+          text: latestCustomerMessage,
+          guidance: settings.product_consultation_context,
+          lookupUrl: settings.shipping_lookup_url,
+          row: null,
+          deposit: null,
+          recentShopBodies: chronological.filter((m) => m.direction === 'outbound').map((m) => m.body),
+          buying: false,
+          hasOrder: Boolean(findLatestBoundOrderSnapshot(chronological.slice(-16))),
+          staffTold: staffHasCustomerPhone,
+        })
+      : Promise.resolve(null)
   if (useClarifyShoppingBranch) {
+    const shopPolicy = await shopPolicyWithoutProduct()
     const washCare: WashCareContext | null =
       isFashionPartner && inboundTextAsksWashCare(latestCustomerMessage) ? buildWashCareContext([], latestCustomerMessage) : null
     const transcriptBlock = formatPartnerAiTranscriptLines(chronological)
@@ -1349,7 +1392,9 @@ export async function buildPartnerAiContext(
 ${humanShopFactsBlock}`,
       user: `${guestProfileBlockForAi ? `${clarifyUser}\n\n${guestProfileBlockForAi}\n` : clarifyUser}${
         isFashionPartner ? footLengthWithoutProductPrompt(latestCustomerMessage) : ''
-      }${washCarePromptNote(washCare)}`,
+      }${washCarePromptNote(washCare)}${
+        isFashionPartner ? threadProductPromptNote(triggerRawPayload) + photoKindPromptNote(triggerRawPayload) : ''
+      }${shopPolicy?.promptNote ?? ''}`,
       materialDetailFollowup: null,
       materialDetailImageRequest: null,
       realUseFollowup: null,
@@ -1374,6 +1419,7 @@ ${humanShopFactsBlock}`,
       deterministicSizeRecommendation: null,
       knownCustomerFit: null,
       washCare,
+      shopPolicy,
       fitProductSizes: null,
     }
   }
@@ -1388,6 +1434,7 @@ ${humanShopFactsBlock}`,
     !agreesToBuy &&
     (partnerAiRouteIntent === 'pause_or_close' || partnerAiInboundLooksLikePauseConversation(latestCustomerMessage))
   ) {
+    const shopPolicy = await shopPolicyWithoutProduct()
     const transcriptBlock = formatPartnerAiTranscriptLines(chronological)
     const pauseUser = buildPartnerAiPauseConversationUser(
       effectiveLocaleOpts,
@@ -1397,7 +1444,7 @@ ${humanShopFactsBlock}`,
     return {
       system: `${buildPartnerAiPauseConversationSystem(settings, effectiveLocaleOpts)}
 ${humanShopFactsBlock}`,
-      user: guestProfileBlockForAi ? `${pauseUser}\n\n${guestProfileBlockForAi}\n` : pauseUser,
+      user: `${guestProfileBlockForAi ? `${pauseUser}\n\n${guestProfileBlockForAi}\n` : pauseUser}${shopPolicy?.promptNote ?? ''}`,
       materialDetailFollowup: null,
       materialDetailImageRequest: null,
       realUseFollowup: null,
@@ -1421,6 +1468,7 @@ ${humanShopFactsBlock}`,
       itFeatureLinkRows: null,
       deterministicSizeRecommendation: null,
       knownCustomerFit: null,
+      shopPolicy,
       fitProductSizes: null,
     }
   }
@@ -1710,6 +1758,7 @@ ${humanShopFactsBlock}`,
   /** Gợi ý mẫu khác theo vector kho (không gọi LLM) — bỏ dòng neo, chỉ dòng build được thẻ. */
   let similarAlternativesTemplateInventoryRows: InvRow[] | null = null
   let newProductSearchTemplateInventoryRows: InvRow[] | null = null
+  const listTidyBy = { text: latestCustomerMessage, size: statedLetterSize(latestCustomerMessage) }
   /** Neo mẫu gốc: vector ảnh (ưu tiên) hoặc SP khách chọn / vừa tư vấn khi vector không gán id. */
   const anchorIdForSimilarTemplate =
     similarCatalogAnchorRowId ??
@@ -1725,7 +1774,7 @@ ${humanShopFactsBlock}`,
     !realUseFollowup
   ) {
     const altRows: InvRow[] = []
-    for (const r of invForContext) {
+    for (const r of isFashionPartner ? tidyFashionList(invForContext, listTidyBy) : invForContext) {
       if (r.id === anchorIdForSimilarTemplate) continue
       if (partnerAiProductCardFromInventoryRow(r)) {
         altRows.push(r)
@@ -1745,7 +1794,7 @@ ${humanShopFactsBlock}`,
     invForContext.length > 0
   ) {
     const rows: InvRow[] = []
-    for (const row of invForContext) {
+    for (const row of isFashionPartner ? tidyFashionList(invForContext, listTidyBy) : invForContext) {
       if (partnerAiProductCardFromInventoryRow(row)) {
         rows.push(row)
         if (rows.length >= PARTNER_AI_PRODUCT_CARDS_MAX) break
@@ -2095,12 +2144,27 @@ Dưới đây là **toàn bộ dữ liệu kho** của **một** sản phẩm �
   const usualSizeAlreadyAsked = recentShopAskedUsualSize(
     chronological.filter((m) => m.direction === 'outbound').map((m) => m.body)
   )
+  /** Mẫu này đã xin số đo rồi mà khách hỏi việc khác: không xin lại. */
+  const holdFitQuestion =
+    isFashionPartner && sizeRow && isPgConfigured()
+      ? shouldHoldFitQuestion({
+          lines: (await fetchCustomerCareTranscriptLinesFromPg(conversationId, 40)) ?? [],
+          row: sizeRow,
+          customerText: latestCustomerMessage,
+          purchase: partnerAiRouteIntent === 'purchase_or_order',
+        })
+      : false
   const chosenSize = customerSizeChoice(latestCustomerMessage, fitProductSizes, resolvedSizeRecommendation)
+  /** Nhân viên đã nói ngày gửi, size hay giá: AI nói theo, máy không tính đè lên. */
+  const staffWords =
+    isFashionPartner && isPgConfigured()
+      ? staffWordsFromChat((await fetchCustomerCareTranscriptLinesFromPg(conversationId, 60)) ?? [], sizeRow?.sku ?? null)
+      : null
   const deterministicSizeRecommendation =
-    chosenSize && resolvedSizeRecommendation
+    (chosenSize || staffWords?.size?.advises) && resolvedSizeRecommendation
       ? releaseSizeForCustomerChoice(resolvedSizeRecommendation)
       : resolvedSizeRecommendation &&
-    (usualSizeAlreadyAsked || inboundTextAsksProductMeasure(latestCustomerMessage))
+    (usualSizeAlreadyAsked || holdFitQuestion || inboundTextAsksProductMeasure(latestCustomerMessage))
       ? { ...resolvedSizeRecommendation, askUsualSize: false }
       : resolvedSizeRecommendation
   const threadCustomerAddress = isFashionPartner
@@ -2118,10 +2182,15 @@ Dưới đây là **toàn bộ dữ liệu kho** của **một** sản phẩm �
   if (isFashionPartner && partnerAiRouteIntent === 'policy_or_order_support' && isPgConfigured()) {
     try {
       const named = await fetchInventoryRowsByExplicitSku(partnerId, latestCustomerMessage)
-      const viewed = named.length ? named : await fetchInventoryRowsFromPageContextSku(partnerId, triggerRawPayload)
+      const paged = await fetchInventoryRowsFromPageContextSku(partnerId, triggerRawPayload)
+      /** Mã hàng thanh lý «A2902/40/1» đọc từ câu chữ chỉ ra mã gốc, nên lấy theo trang. */
+      const viewed = named.length && !paged[0]?.sku?.includes('/') ? named : paged
+      /** Hỏi giá, cọc, giao hàng ngay khi mới mở trang một mẫu: chưa có mẫu nào trong chat thì lấy mẫu ở trang. */
+      const pageSku = threadHasOtherProductHints(chronological) ? null : pageSkuFromLandingUrl(localeOpts?.landingSourceUrl)
       depositRow = viewed.length
         ? viewed.length === 1 ? viewed[0] : null
-        : await fetchLastConsultedInventoryRowFromConversationPg(partnerId, conversationId)
+        : (await fetchLastConsultedInventoryRowFromConversationPg(partnerId, conversationId)) ??
+          (pageSku ? await fetchPartnerInventoryRowByComparableSkuFromPg(partnerId, pageSku) : null)
     } catch (e) {
       console.warn('[partner-ai-llm] deposit product', e)
     }
@@ -2133,6 +2202,7 @@ Dưới đây là **toàn bộ dữ liệu kho** của **một** sản phẩm �
         customerBodies: [...chronological.filter((m) => m.direction === 'inbound').map((m) => m.body), latestCustomerMessage],
       })
     : null
+  if (deposit && staffWords?.price?.amount) deposit.prices = [{ price: staffWords.price.amount, labels: [] }]
   const orderRequest = isFashionPartner ? orderRequestContext(triggerRawPayload, chronological) : null
   const orderPhoneAsk = await resolveOrderPhoneAsk({
     conversationId,
@@ -2154,6 +2224,20 @@ Dưới đây là **toàn bộ dữ liệu kho** của **một** sản phẩm �
     (partnerAiRouteIntent === 'purchase_or_order' || partnerAiRouteIntent === 'follow_up_current_product') &&
     inboundTextSaysOrderPlaced(latestCustomerMessage)
   const shopUnreachable = isFashionPartner && shopReportedUnreachable(chronological)
+  const talkedOrder = isFashionPartner ? findLatestBoundOrderSnapshot(chronological.slice(-16)) : null
+  const shopPolicy = isFashionPartner
+    ? await resolveShopPolicyContext({
+        text: latestCustomerMessage,
+        guidance: settings.product_consultation_context,
+        lookupUrl: settings.shipping_lookup_url,
+        row: sizeRow ?? (partnerAiRouteIntent === 'policy_or_order_support' ? depositRow : null),
+        deposit,
+        recentShopBodies: chronological.filter((m) => m.direction === 'outbound').map((m) => m.body),
+        buying: partnerAiRouteIntent === 'purchase_or_order',
+        hasOrder: Boolean(talkedOrder),
+        staffTold: staffHasCustomerPhone,
+      })
+    : null
   const shopAnswerRulesNote = isFashionPartner
     ? shopAnswerRulesPromptNote({
         text: latestCustomerMessage,
@@ -2162,19 +2246,33 @@ Dưới đây là **toàn bộ dữ liệu kho** của **một** sản phẩm �
         asksRealPhoto: !specificAnglePhotoRequest && customerMessageAsksAboutRealUsePhoto(latestCustomerMessage),
         deposit,
         alwaysDeposit: partnerAiRouteIntent === 'policy_or_order_support',
+        origin: productOriginFromRow((sizeRow ?? depositRow)?.product_info_json),
+        readyStock: shopPolicy?.readyStock,
       }) +
       washCarePromptNote(washCare) +
+      (shopPolicy?.promptNote ?? '') +
       noReturnSizesPromptNote(fitProductSizes) +
       orderRequestPromptNote(orderRequest) +
       (orderPhoneAsk
         ? orderPhoneAskPromptNote(orderPhoneAsk)
         : missingOrderPhonePromptNote(latestCustomerMessage, partnerAiRouteIntent === 'purchase_or_order', orderRequest)) +
       orderPlacedPromptNote(orderPlaced) +
+      holdFitQuestionPromptNote(holdFitQuestion) +
       shopUnreachablePromptNote(shopUnreachable) +
+      closestPhotoPromptNote(triggerRawPayload) +
+      shapeMatchPromptNote(triggerRawPayload) +
+      photoKindPromptNote(triggerRawPayload) +
+      placedOrderPromptNote(
+        talkedOrder,
+        threadOrderIssue(chronological.slice(-16).map((m) => m.raw_payload), talkedOrder?.order_code ?? null)
+      ) +
+      staffWordsPromptNote(staffWords) +
       (guestProfileGenderForInventorySearch ? '' : customerAddressPromptNote(threadCustomerAddress))
     : ''
   const deterministicSizeBlock = chosenSize
     ? customerSizeChoicePrompt(chosenSize)
+    : staffWords?.size?.advises
+    ? ''
     : deterministicSizeRecommendation
     ? fashionSizeRecommendationPrompt(deterministicSizeRecommendation, knownCustomerFit)
     : isFashionPartner && !sizeRow
@@ -2318,6 +2416,7 @@ ${salesConversionStageBlock}`
     deterministicSizeRecommendation,
     knownCustomerFit,
     usualSizeAlreadyAsked,
+    holdFitQuestion,
     threadCustomerAddress,
     washCare,
     deposit,
@@ -2325,6 +2424,8 @@ ${salesConversionStageBlock}`
     orderPhoneAsk,
     orderPlaced,
     shopUnreachable,
+    shopPolicy,
+    staffWords,
     fitProductSizes,
   }
 }

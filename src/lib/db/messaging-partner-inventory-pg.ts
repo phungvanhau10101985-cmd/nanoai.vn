@@ -3076,17 +3076,46 @@ export async function fetchPartnerInventoryRowByProductUrlNormKeyFromPg(
   return null
 }
 
+function normalizeComparableSkuToken(raw: string | null | undefined): string {
+  return String(raw ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s._-]+/g, '')
+    .replace(/[^a-z0-9]/g, '')
+}
+
+/** Khớp SKU truy vấn với SKU chính, mảng `variant_skus` (Sapo/đa biến thể) hoặc mã gốc bỏ hậu tố số (`m220-1` → `m220`). */
+export function comparableSkuMatchesVariantOrBase(
+  rowSku: string | null | undefined,
+  variantSkus: string[] | null | undefined,
+  querySku: string
+): boolean {
+  const norm = normalizeComparableSkuToken(querySku)
+  if (!norm) return false
+  const rowNorm = normalizeComparableSkuToken(rowSku)
+  if (rowNorm && rowNorm === norm) return true
+  if (Array.isArray(variantSkus)) {
+    for (const v of variantSkus) {
+      if (normalizeComparableSkuToken(v) === norm) return true
+    }
+  }
+  if (norm.length >= 3) {
+    const trimmedRow = String(rowSku ?? '').trim()
+    if (/[-_/][0-9]+$/.test(trimmedRow)) {
+      const baseNorm = normalizeComparableSkuToken(trimmedRow.replace(/[-_/][0-9]+$/, ''))
+      if (baseNorm && baseNorm === norm) return true
+    }
+  }
+  return false
+}
+
 /** Khớp SKU đã chuẩn hoá (bỏ khoảng trắng, dấu gạch…) — dùng với mã trên thẻ sản phẩm AI. */
 export async function fetchPartnerInventoryRowByComparableSkuFromPg(
   partnerId: string,
   skuRaw: string
 ): Promise<MessagingPartnerInventoryRow | null> {
   if (!isPgConfigured()) return null
-  const norm = String(skuRaw ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/[\s._-]+/g, '')
-    .replace(/[^a-z0-9]/g, '')
+  const norm = normalizeComparableSkuToken(skuRaw)
   if (!norm) return null
   try {
     const rows = await runInventorySelectWithStockQtyFallback(
@@ -3096,8 +3125,36 @@ export async function fetchPartnerInventoryRowByComparableSkuFromPg(
        limit 1`,
       [partnerId, norm]
     )
-    const row = rows[0] ?? null
-    return row ? mapPgInventoryRow(row) : null
+    if (rows[0]) return mapPgInventoryRow(rows[0])
+
+    const fallbackVariantExpr = `exists (
+      select 1
+        from jsonb_array_elements_text(
+          coalesce(
+            case when jsonb_typeof(mpi.product_info_json->'variant_skus') = 'array' then mpi.product_info_json->'variant_skus' end,
+            case when jsonb_typeof(mpi.catalog_json->'product_info'->'variant_skus') = 'array' then mpi.catalog_json->'product_info'->'variant_skus' end,
+            '[]'::jsonb
+          )
+        ) as vs(val)
+       where regexp_replace(lower(trim(vs.val)), '[^a-z0-9]', '', 'g') = $2
+    )`
+    const fallbackRows = await runInventorySelectWithStockQtyFallback(
+      `where mpi.partner_id = $1::uuid
+         and coalesce(mpi.is_active, true)
+         and (
+           ${fallbackVariantExpr}
+           or (
+             length($2) >= 3
+             and trim(coalesce(mpi.sku, '')) ~ '[-_/][0-9]+$'
+             and regexp_replace(lower(regexp_replace(trim(coalesce(mpi.sku, '')), '[-_/][0-9]+$', '')), '[^a-z0-9]', '', 'g') = $2
+           )
+         )
+       order by case when ${fallbackVariantExpr} then 0 else 1 end, mpi.sort_order asc
+       limit 1`,
+      [partnerId, norm]
+    )
+    const fallbackRow = fallbackRows[0] ?? null
+    return fallbackRow ? mapPgInventoryRow(fallbackRow) : null
   } catch (e) {
     console.warn('[fetchPartnerInventoryRowByComparableSkuFromPg]', e)
     return null

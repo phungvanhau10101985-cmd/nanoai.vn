@@ -13,8 +13,13 @@ import {
   automatedReplyNextChunkDelayMs,
   splitAutomatedReplyIntoChunks,
 } from '@/lib/messaging/partner-ai-split-reply'
+import { withHandoffPhoneAsk } from '@/lib/messaging/partner-ai-handoff-phone'
+import { withShopReopenTime } from '@/lib/messaging/partner-ai-shop-hours-run'
 import { withPartnerAiReplyContinuation } from '@/lib/messaging/partner-ai-typing-continuation'
-import { maybeEmailCustomerOfflineShopReply } from '@/lib/messaging/partner-reply-offline-customer-email'
+import {
+  maybeEmailCustomerOfflineShopReply,
+  resolveCustomerEmailForConversation,
+} from '@/lib/messaging/partner-reply-offline-customer-email'
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -92,14 +97,25 @@ export async function deliverAutomatedPartnerMessage(params: {
   const {
     conversation,
     settings,
-    body,
-    rawPayload,
     materialDetailFollowup,
     realUseFollowup,
     shouldContinue,
   } = params
+  if (!params.body.trim()) return { error: 'Empty body' }
+  const reopened = await withShopReopenTime({
+    conversationId: conversation.id,
+    body: params.body,
+    rawPayload: params.rawPayload,
+    guidance: settings.product_consultation_context,
+  })
+  const { body, rawPayload } = await withHandoffPhoneAsk({
+    partnerId: conversation.partner_id,
+    conversationId: conversation.id,
+    ...reopened,
+    guidance: settings.product_consultation_context,
+    email: () => resolveCustomerEmailForConversation(conversation),
+  })
   const base = body.trim()
-  if (!base) return { error: 'Empty body' }
 
   const split = splitAutomatedReplyIntoChunks(base)
   if (split.length === 0) return { error: 'Empty body' }

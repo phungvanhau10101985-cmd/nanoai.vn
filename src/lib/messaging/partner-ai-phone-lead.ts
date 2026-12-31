@@ -168,7 +168,7 @@ function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
-async function listShopAdminEmails(partnerId: string): Promise<string[]> {
+export async function listShopAdminEmails(partnerId: string): Promise<string[]> {
   const ids = await listMessagingPartnerNotifyUserIdsFromPg(partnerId)
   const ownerId = await fetchMessagingPartnerOwnerUserIdFromPg(partnerId)
   const userIds = [...new Set([...(ownerId ? [ownerId] : []), ...ids])]
@@ -415,6 +415,57 @@ export async function emailShopAdminsUnreachable(input: {
     return result.sent
   } catch (e) {
     console.warn('[shop-unreachable] admin email', e instanceof Error ? e.message : e)
+    return false
+  }
+}
+
+/** Báo shop một việc trên đơn đã đặt cần nhân viên xử lý. Trả true khi có ít nhất một mail gửi được. */
+export async function emailShopAdminsOrderIssue(input: {
+  partnerId: string
+  conversationId: string
+  messageId: string
+  /** Việc gì, dùng cho tiêu đề và khoá chống trùng. */
+  kind: string
+  title: string
+  facts: string[]
+  phones: string[]
+  /** Các tin gần nhất của khách, cũ trước mới sau. */
+  customerLines: string[]
+  /** Việc phải làm trước khi hàng gửi đi hoặc bưu tá giao lại: gửi ngay, không chờ gộp. */
+  urgent: boolean
+}): Promise<boolean> {
+  if (!isSmtpConfigured()) return false
+  const dedupeKey = `order_issue:${input.kind}:${input.messageId}`
+  try {
+    if (await shopAdminEmailWasResentPg(dedupeKey)) return true
+    const recipients = await listShopAdminEmails(input.partnerId)
+    if (!recipients.length) return false
+    const partners = await fetchMessagingPartnersByIdsFromPg([input.partnerId])
+    const shopName = partnerShopEmailBrandName(partners?.[0])
+    const mail = composeShopChatEmail({
+      shopName,
+      partnerId: input.partnerId,
+      conversationId: input.conversationId,
+      intro: [`${input.title}.`, ...input.facts, `Số khách: ${input.phones.length ? input.phones.join(', ') : 'xem số trên đơn'}`],
+      customerLines: input.customerLines,
+      outro: ['Trợ lý đã hẹn nhân viên trả lời khách trong giờ hành chính.'],
+    })
+    const result = await deliverShopAdminEmail({
+      partnerId: input.partnerId,
+      conversationId: input.conversationId,
+      messageId: input.messageId,
+      groupKey: shopEmailGroup('order_help', input.conversationId),
+      dedupeKey,
+      timing: input.urgent ? 'now' : undefined,
+      recipients,
+      fromName: shopName,
+      subject: shopEmailSubject(shopName, input.title),
+      ...mail,
+      sentMark: ['order_issue_emailed'],
+    })
+    return result.sent
+  } catch (e) {
+    console.warn('[order-issue] admin email', e instanceof Error ? e.message : e)
     return false
   }
 }

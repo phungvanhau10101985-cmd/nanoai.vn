@@ -96,7 +96,7 @@ test('hỏi nguồn hàng thì nói thẳng hàng đặt từ Trung Quốc', () 
   }
   assert.equal(
     buildShopOwnerAnswer({ text: 'hàng order à', guidance: GUIDANCE })?.body,
-    'Dạ mẫu này bên em nhận đặt, hàng nhập từ Trung Quốc về, 6–12 ngày tới tay, được xem hàng trước khi nhận ạ.'
+    'Dạ mẫu này bên em nhận đặt, hàng gửi từ kho ở Trung Quốc về, 6–12 ngày tới tay, được xem hàng trước khi nhận ạ.'
   )
   assert.equal(classifyShopOwnerAnswer('họa tiết kiểu trung quốc đẹp nhỉ'), null)
   assert.equal(classifyShopOwnerAnswer('Thành phần vải thực tế. Độ dày và xuất xứ.'), null)
@@ -142,8 +142,8 @@ const HIT: PartnerShippingLookupHit = {
 }
 const LEAD = { min: 6, max: 12 }
 
-test('đơn quá 12 ngày: xin lỗi, chỉ nói đã báo nhân viên khi mail gửi được', () => {
-  const timing = activeOrderTiming(HIT, LEAD, Date.parse('2026-12-29T03:00:00Z'))
+test('đơn quá 12 ngày làm việc: xin lỗi, chỉ nói đã báo nhân viên khi mail gửi được', () => {
+  const timing = activeOrderTiming(HIT, LEAD, Date.parse('2026-12-31T03:00:00Z'))
   assert.equal(timing?.orderedLabel, '16/12')
   assert.equal(timing?.late, true)
   assert.match(formatOrderTimingLine(timing!, { shopNotified: true }), /xin lỗi.*đã báo nhân viên/)
@@ -152,14 +152,23 @@ test('đơn quá 12 ngày: xin lỗi, chỉ nói đã báo nhân viên khi mail 
   assert.match(failed, /0912345678/)
 })
 
+test('ngày làm việc: bỏ chủ nhật và ngày lễ cố định, đơn 16/12 tới 31/12 mới quá hạn', () => {
+  const late = (iso: string) => activeOrderTiming(HIT, LEAD, Date.parse(iso))?.late
+  assert.equal(late('2026-12-29T03:00:00Z'), false)
+  assert.equal(late('2026-12-30T03:00:00Z'), false)
+  assert.equal(late('2026-12-31T03:00:00Z'), true)
+  /** Đặt 28/12, nghỉ 1/1 và chủ nhật 3/1, 10/1. */
+  assert.equal(activeOrderTiming({ ...HIT, createdAt: '2026-12-28T03:00:00Z' }, LEAD, Date.parse('2026-12-29T03:00:00Z'))?.windowLabel, '5/1–12/1')
+})
+
 test('đơn chưa quá hạn: tính khoảng nhận hàng từ ngày đặt', () => {
   const now = Date.parse('2026-12-28T03:00:00Z')
   const timing = activeOrderTiming({ ...HIT, createdAt: '2026-12-21T13:21:00Z' }, LEAD, now)
   assert.equal(timing?.late, false)
   const line = formatOrderTimingLine(timing!)
-  assert.match(line, /ngày 21\/12.*6–12 ngày.*27\/12–2\/1/)
+  assert.match(line, /ngày 21\/12.*6–12 ngày làm việc.*28\/12–5\/1/)
   const reply = formatShippingLookupCustomerReply(HIT, 'vi', line)
-  assert.match(reply, /27\/12–2\/1/)
+  assert.match(reply, /28\/12–5\/1/)
   assert.doesNotMatch(reply, /8–12/)
   assert.match(formatOrderWaitReply(HIT, line), /^Dạ đơn DH9005 hiện ở bước «Đang xử lý» ạ\./)
 })

@@ -174,6 +174,7 @@ import {
   browserCanPreviewChatImage,
   guestChatSameOriginImageSrc,
 } from '@/lib/messaging/guest-chat-image-src'
+import { guestOpeningGreeting, showsOpeningGreeting } from '@/lib/messaging/guest-opening-greeting'
 import { nextShopImageRetrySrc, shopPdpPageSrc } from '@/lib/partner-website/shop/inventory-shop-detail'
 import { PARTNER_SITE_CUSTOMER_TOKEN_QUERY_KEY } from '@/lib/messaging/partner-site-customer-auth-constants'
 
@@ -1783,6 +1784,7 @@ export function PartnerGuestChatClient({
   ga4InitialViewItem,
   initialEmbedUi = false,
   initialGuestInIframe = false,
+  openingGreeting = false,
 }: {
   slug: string
   shopDisplayName: string
@@ -1818,6 +1820,8 @@ export function PartnerGuestChatClient({
   /** `?embed=1` hoặc request iframe — paint khung chat, không flash chrome NanoAI. */
   initialEmbedUi?: boolean
   initialGuestInIframe?: boolean
+  /** Shop thời trang, trang tiếng Việt: chào khách khi chat còn trống. */
+  openingGreeting?: boolean
 }) {
   const { toast, dismiss } = useToast()
   const guestChatKeyboardInset = useVisualViewportBottomInset()
@@ -6044,7 +6048,7 @@ export function PartnerGuestChatClient({
     }
   }, [authHeaders, cartOpen, checkoutQuoteLines, orderAddress, orderFormOpen, orderProvince, slug])
 
-  const guestMessagesForDisplay = useMemo(() => {
+  const guestMessagesWithBirthday = useMemo(() => {
     if (
       authMode !== 'account' ||
       birthdayPromoDiscountPct == null ||
@@ -6082,6 +6086,27 @@ export function PartnerGuestChatClient({
     t.birthdayPromoChatGreeting,
     mergeGuestMessages,
   ])
+
+  /** Chat còn trống lúc mở thì shop chào trước; chỉ hiện trên màn hình, không gửi lên server. */
+  const [openedEmpty, setOpenedEmpty] = useState<{ at: number; body: string } | null>(null)
+  const openingCheckedRef = useRef(false)
+  useEffect(() => {
+    if (!openingGreeting || !hasLoadedOnce || openingCheckedRef.current) return
+    openingCheckedRef.current = true
+    if (messages.length === 0) setOpenedEmpty({ at: Date.now(), body: guestOpeningGreeting(pageContextRef.current?.sku) })
+  }, [openingGreeting, hasLoadedOnce, messages.length])
+
+  const guestMessagesForDisplay = useMemo(() => {
+    if (!openedEmpty || !showsOpeningGreeting(openedEmpty.at, messages)) return guestMessagesWithBirthday
+    const greet: GuestMsg = {
+      id: `__local_opening_greet_${slug}`,
+      direction: 'outbound',
+      body: openedEmpty.body,
+      created_at: new Date(openedEmpty.at).toISOString(),
+      raw_payload: { source: 'opening_greeting' } as Json,
+    }
+    return [greet, ...guestMessagesWithBirthday]
+  }, [openedEmpty, messages, guestMessagesWithBirthday, slug])
 
   /** Xen kẽ nền tin shop — phải gọi trước mọi `return` có điều kiện (Rules of Hooks). */
   const shopOutboundStripeById = useMemo(() => {

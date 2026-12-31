@@ -40,6 +40,10 @@ export type PartnerShippingLookupHit = {
   sourcePlatform?: string
   /** Ngày đặt đơn (ISO) nếu nguồn tra cứu có trả. */
   createdAt?: string
+  /** Bước hiện tại trên lịch trình của web shop, vd. `at_customs`. */
+  currentStepKey?: string
+  /** Tiền cọc đơn này theo web shop. */
+  depositAmount?: number
   shipmentEvents?: Array<{ stepKey: string; title: string; status: string; scheduledAt: string | null; completedAt: string | null }>
   httpStatus: number
 }
@@ -216,6 +220,10 @@ function parseHit(payload: Record<string, unknown>, httpStatus: number): Partner
       tracedAt: str(row.traced_at, 40),
     })
   }
+  const timeline =
+    payload.shop_timeline && typeof payload.shop_timeline === 'object' && !Array.isArray(payload.shop_timeline)
+      ? (payload.shop_timeline as Record<string, unknown>)
+      : null
   return {
     query: str(payload.query, 80),
     queryType: str(payload.query_type, 32),
@@ -237,6 +245,8 @@ function parseHit(payload: Record<string, unknown>, httpStatus: number): Partner
     ),
     emsEvents,
     createdAt: str(order?.created_at, 40),
+    currentStepKey: str(timeline?.current_step_key, 40),
+    depositAmount: Math.max(0, Math.round(Number(order?.deposit_amount) || 0)),
     httpStatus,
   }
 }

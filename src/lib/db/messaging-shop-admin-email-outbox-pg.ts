@@ -161,7 +161,7 @@ export async function openShopAdminEmailWindowPg(groupKey: string, minutes: numb
 /** Thư vừa đi thẳng: ghi dấu để biết có cần gộp thư sau, và bỏ các thư cùng việc còn chờ vì thư này mới hơn. */
 export async function recordShopAdminEmailSentPg(input: {
   partnerId: string
-  conversationId: string
+  conversationId: string | null
   groupKey: string
   dedupeKey: string
   toEmail: string

@@ -478,6 +478,14 @@ export async function fetchInventoryRowsByExplicitSku(
       merged.set(row.id, row)
     }
   }
+  if (merged.size === 0) {
+    const fallbackRows = await Promise.all(
+      explicit.map((tok) => fetchPartnerInventoryRowByComparableSkuFromPg(partnerId, tok))
+    )
+    for (const row of fallbackRows) {
+      if (row) merged.set(row.id, row)
+    }
+  }
   return Array.from(merged.values()).sort((a, b) => a.sort_order - b.sort_order)
 }
 

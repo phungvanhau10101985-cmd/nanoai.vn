@@ -66,7 +66,8 @@ const DELIVER_DEPS: DeliverDeps = {
 
 export type ShopAdminEmail = {
   partnerId: string
-  conversationId: string
+  /** Thư gom nhiều khách thì null. */
+  conversationId: string | null
   /** Tin khách đã gây ra email này, để đặt dấu khi thư đi. */
   messageId: string | null
   /** Cùng khách, cùng việc thì cùng nhóm để gộp. */

@@ -46,6 +46,11 @@ const ASKS_REAL_USE_RE =
 const ASKS_SPECIFIC_ANGLE_RE =
   /(bên\s+trong|ngăn\s+trong|lót\s+trong|mặt\s+trước|đằng\s+trước|mặt\s+sau|đằng\s+sau|mặt\s+hông|hai\s+bên|đáy\s+túi|góc\s+cạnh|chi\s+tiết\s+khóa|chi\s+tiết\s+đường\s+may|interior|inside|front\s*view|back\s*view|side\s*view|bottom\s*view|zipper\s*detail|stitch(?:ing)?\s*detail)/i
 
+/** «bên trong muốn mặc áo vest», «áo sơ mi bên trong là mẫu nào»: hỏi phối đồ, hỏi mẫu, không xin ảnh. */
+const INSIDE_NOT_PHOTO_RE =
+  /(?:bên|phía)\s+trong(?=[^.?!]*(?:mặc|phối|khoác|lồng|là\s+(?:mẫu|áo|quần|mã|cái|gì)))|(?:mặc|phối|khoác|lồng)[^.?!]*(?:bên|phía)\s+trong/iu
+const ASKS_TO_SEE_RE = /ảnh|hình|xem|chụp|quay|video|clip|photo|picture/iu
+
 /** Khách hỏi có ảnh thực tế / mặc thử / dùng thật không. */
 export function customerMessageAsksAboutRealUsePhoto(body: string): boolean {
   const t = body.replace(/^📷\s*/u, '').trim()
@@ -61,6 +66,7 @@ export function customerMessageAsksAboutRealUsePhoto(body: string): boolean {
 export function customerMessageAsksSpecificPhotoAngleDetail(body: string): boolean {
   const t = body.replace(/^📷\s*/u, '').trim()
   if (t.length < 2) return false
+  if (INSIDE_NOT_PHOTO_RE.test(t) && !ASKS_TO_SEE_RE.test(t)) return false
   return ASKS_SPECIFIC_ANGLE_RE.test(t)
 }
 

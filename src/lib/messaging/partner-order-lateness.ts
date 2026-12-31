@@ -16,6 +16,23 @@ function vnDayIndex(ms: number): number {
   return Math.floor((ms + VN_OFFSET_MS) / DAY_MS)
 }
 
+/** Ngày nghỉ cố định. Tết âm lịch mỗi năm mỗi khác nên chưa tính. */
+export const FIXED_HOLIDAYS = new Set(['1/1', '30/4', '1/5', '2/9'])
+
+/** Shop làm việc thứ 2 đến thứ 7 (ghi trên trang chính sách giao hàng). */
+function isWorkingDay(dayIndex: number): boolean {
+  return new Date(dayIndex * DAY_MS).getUTCDay() !== 0 && !FIXED_HOLIDAYS.has(dayLabel(dayIndex))
+}
+
+function addWorkingDays(dayIndex: number, count: number): number {
+  let day = dayIndex
+  for (let left = count; left > 0; ) {
+    day += 1
+    if (isWorkingDay(day)) left -= 1
+  }
+  return day
+}
+
 function dayLabel(dayIndex: number): string {
   const d = new Date(dayIndex * DAY_MS)
   return `${d.getUTCDate()}/${d.getUTCMonth() + 1}`
@@ -40,12 +57,13 @@ export function activeOrderTiming(
   if (orderLooksFinished(blob)) return null
   if (/waiting_deposit|chờ\s*(?:đặt\s*)?cọc|unpaid|pending_payment/iu.test(`${blob} ${hit.paymentStatusLabel}`)) return null
   const ordered = vnDayIndex(createdMs)
-  const daysSinceOrder = vnDayIndex(nowMs) - ordered
+  const today = vnDayIndex(nowMs)
+  const lastDay = addWorkingDays(ordered, lead.max)
   return {
     orderedLabel: dayLabel(ordered),
-    windowLabel: `${dayLabel(ordered + lead.min)}–${dayLabel(ordered + lead.max)}`,
-    daysSinceOrder,
-    late: daysSinceOrder > lead.max,
+    windowLabel: `${dayLabel(addWorkingDays(ordered, lead.min))}–${dayLabel(lastDay)}`,
+    daysSinceOrder: today - ordered,
+    late: today > lastDay,
     lead,
   }
 }
@@ -57,9 +75,9 @@ export function formatOrderTimingLine(
 ): string {
   const { lead } = timing
   if (!timing.late) {
-    return `Đơn đặt ngày ${timing.orderedLabel}, hàng thường về trong ${lead.min}–${lead.max} ngày tính từ ngày đặt, tức khoảng ${timing.windowLabel} ạ.`
+    return `Đơn đặt ngày ${timing.orderedLabel}, hàng thường về trong ${lead.min}–${lead.max} ngày làm việc tính từ ngày đặt, tức khoảng ${timing.windowLabel} ạ.`
   }
-  const apology = `Đơn đặt ngày ${timing.orderedLabel}, đến nay ${timing.daysSinceOrder} ngày, đã quá ${lead.min}–${lead.max} ngày thường lệ. Em xin lỗi chị vì đơn bị chậm ạ.`
+  const apology = `Đơn đặt ngày ${timing.orderedLabel}, đến nay ${timing.daysSinceOrder} ngày, đã quá ${lead.min}–${lead.max} ngày làm việc thường lệ. Em xin lỗi chị vì đơn bị chậm ạ.`
   if (opts?.shopNotified) {
     return `${apology} Em đã báo nhân viên shop kiểm tra đơn này, nhân viên sẽ báo lại chị trong giờ hành chính.`
   }

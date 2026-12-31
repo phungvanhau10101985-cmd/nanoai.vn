@@ -12,6 +12,7 @@ import {
   previousInboundHasCustomerUploadedImage,
 } from './guest-chat-image'
 import { inboundTextSwitchesOffBoundOrder } from './partner-ai-bound-order'
+import { comparableSkuMatchesVariantOrBase } from '@/lib/db/messaging-partner-inventory-pg'
 
 const shopPolicyCtx = [
   'outbound: Dạ anh, về chính sách của shop: hàng sai hình thì được trả lại cọc. Trường hợp không vừa size thì shop hỗ trợ đổi size 1 lần.',
@@ -154,4 +155,51 @@ test('ask sku of this photo after guest image', () => {
     inboundTextSwitchesOffBoundOrder('[Customer image: https://cdn.example/a.jpg]', bound),
     true
   )
+})
+
+test('web product detail page screenshot with Tư vấn/Chọn size/MUA NGAY stays product_consult', () => {
+  const chamChamPdpOcr = [
+    'Mã M220: Đầm trung niên dài tay thương hiệu quốc tế dành cho nữ',
+    '760.000₫ 1.060.000₫',
+    'Chọn màu',
+    'Chọn size S M L XL 2XL 3XL',
+    'CHO VÀO GIỎ HÀNG',
+    'Tư vấn nhắn tin Thử đồ AI',
+    'Tình trạng: Còn hàng',
+    'Mã sản phẩm: M220-1',
+    'Sản xuất: NHẬP KHẨU',
+    'Đánh giá sản phẩm 5/5',
+    'Mã SP: m220-1',
+    'MUA NGAY',
+  ].join('\n')
+  assert.equal(
+    classifyAfterSalesImage({ caption: '', ocrText: chamChamPdpOcr, conversationContext: '' }),
+    'product_consult'
+  )
+  assert.equal(
+    classifyAfterSalesImage({
+      caption: '',
+      ocrText: 'Mua ngay Tư vấn size XL',
+      conversationContext: '',
+    }),
+    'order_chat_screenshot'
+  )
+  assert.equal(
+    classifyAfterSalesImage({
+      caption: '',
+      ocrText: 'Bạn đang chat với shop\nChọn size L\nMUA NGAY',
+      conversationContext: '',
+    }),
+    'order_chat_screenshot'
+  )
+})
+
+test('comparableSkuMatchesVariantOrBase matches exact, Sapo variant_skus, and base code without partial prefix false hits', () => {
+  const variants = ['m220-1', 'm220-2', 'm220-7', 'm220-12']
+  assert.equal(comparableSkuMatchesVariantOrBase('m220-1', variants, 'M220-1'), true)
+  assert.equal(comparableSkuMatchesVariantOrBase('m220-1', variants, 'M220-7'), true)
+  assert.equal(comparableSkuMatchesVariantOrBase('m220-1', variants, 'm220-12'), true)
+  assert.equal(comparableSkuMatchesVariantOrBase('m220-1', variants, 'M220'), true)
+  assert.equal(comparableSkuMatchesVariantOrBase('m220-1', variants, 'M22'), false)
+  assert.equal(comparableSkuMatchesVariantOrBase('m220-1', variants, 'M390'), false)
 })

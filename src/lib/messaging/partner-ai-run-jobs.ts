@@ -14,6 +14,7 @@ import {
   partnerAiJobIsStillProcessingPg,
   updatePartnerAiJobStatusPg,
 } from '@/lib/db/messaging-partner-ai-jobs-pg'
+import { withPausedAiWrite } from '@/lib/ai/ai-run-alert'
 import { isPgConfigured } from '@/lib/db/pool'
 import { latestInboundTextForPartnerAi } from '@/lib/messaging/guest-chat-image'
 import { sanitizeFashionSizeWeightMessageForCustomer } from '@/lib/messaging/fashion-size-weight-units'
@@ -22,12 +23,21 @@ import {
   sanitizeFashionFitQuestionForBag,
   stripAlreadyKnownFitQuestions,
 } from '@/lib/messaging/partner-ai-fit-question'
+import { customerAnswersFitPartly, dropHeldFitQuestion } from '@/lib/messaging/partner-ai-thread-product'
 import { finalizeProductMeasureReply } from '@/lib/messaging/partner-ai-shop-answer-rules'
 import { finalizeOrderRequestReply } from '@/lib/messaging/partner-ai-order-request'
 import { finalizeOrderPhoneAsk } from '@/lib/messaging/partner-ai-order-phone-ask'
+import { planProductListReply } from '@/lib/messaging/partner-ai-product-list-run'
+import { photoMatchedByShape, shapeMatchOpening } from '@/lib/messaging/partner-ai-shop-photo'
 import { finalizeOrderPlacedReply } from '@/lib/messaging/partner-ai-order-placed'
 import { dropUnreachableShopDial } from '@/lib/messaging/partner-ai-shop-unreachable'
 import { zaloContactFromShopGuidance } from '@/lib/messaging/partner-ai-phone-lead'
+import { withShopWebPrice } from '@/lib/messaging/partner-ai-shop-policy-run'
+import { failOrRetryPartnerAiJob, isRetriedPartnerAiJob } from '@/lib/messaging/partner-ai-job-retry'
+import { withTriggerInTail } from '@/lib/messaging/partner-ai-inbound-tail'
+import { releaseStaffHold } from '@/lib/messaging/partner-ai-staff-hold-run'
+import { fixStaffShippingReply } from '@/lib/messaging/partner-ai-staff-words'
+import { appendMissingLinks, dropUnfoundedPromises } from '@/lib/messaging/partner-ai-shop-policy'
 import { kickShopAdminEmailRetry } from '@/lib/messaging/partner-shop-admin-email'
 import { rewriteInChatOrderClaim } from '@/lib/messaging/partner-ai-web-checkout'
 import { finalizeDepositReply } from '@/lib/messaging/partner-ai-deposit-amount'
@@ -43,6 +53,7 @@ import {
 } from '@/lib/messaging/fashion-size-recommendation'
 import {
   customerRequiresCombinationLock,
+  inboundTextLooksLikeShopPolicyAsk,
   inventoryTextHasCombinationLock,
   sanitizePolicyReplyFacts,
 } from '@/lib/messaging/partner-ai-purchase-intent'
@@ -195,7 +206,11 @@ async function runMessagingPartnerAiJobBatchUsingPg(
       const allowProductCardTailOverride = partnerAiIntentAllowsProductContext(
         triggerRoute?.intent ?? null
       )
-      const inboundTail = await fetchInboundTailForPartnerAiJobPg(job.conversation_id, triggerAt)
+      const inboundTail = withTriggerInTail(await fetchInboundTailForPartnerAiJobPg(job.conversation_id, triggerAt), {
+        id: job.trigger_message_id,
+        body: triggerFull.body,
+        raw_payload: triggerFull.raw_payload,
+      })
       if (inboundTail && inboundTail.length > 0) {
         let latestProductCardConsultTail: (typeof inboundTail)[number] | null = null
         for (let i = inboundTail.length - 1; i >= 0; i--) {
@@ -266,10 +281,85 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         skipped += 1
         continue
       }
+      /** Nhường nhân viên đủ 10 phút mà chưa ai trả lời: cho tin đi lại đúng luồng từ đầu. */
+      if (
+        await releaseStaffHold(
+          { partnerId: job.partner_id, conversationId: job.conversation_id, messageId: job.trigger_message_id },
+          triggerFull.raw_payload
+        )
+      ) {
+        await setPartnerAiJobStatus(job.id, { status: 'done', error: null })
+        completed += 1
+        continue
+      }
       const convUiLoc = normalizeWebLocale(uiLocaleFromConversationMetadata(conv.metadata))
       const configuredGender = await fetchGuestGenderForPartnerConsultCachePg(conv.linked_user_id)
 
       const cacheUiLocale: WebLocale = convUiLoc ?? DEFAULT_WEB_LOCALE
+
+      const listRoute = parsePartnerAiRouteDecision(effectiveTriggerRawPayloadForAi)
+      const productList =
+        cacheUiLocale === 'vi' &&
+        !hasVisionRepickSelection(effectiveTriggerRawPayloadForAi) &&
+        !rawPayloadIsProductCardConsult(effectiveTriggerRawPayloadForAi)
+          ? await planProductListReply({
+              partnerId: job.partner_id,
+              conversationId: job.conversation_id,
+              messageId: job.trigger_message_id,
+              text: inboundForAi,
+              rawPayload: effectiveTriggerRawPayloadForAi,
+              intent: listRoute?.intent ?? null,
+              profileGender: configuredGender,
+            })
+          : null
+      if (productList && listRoute) {
+        if ((await partnerAiJobIsStillProcessingPg(job.id)) === false) {
+          skipped += 1
+          continue
+        }
+        const similar = listRoute.intent === 'similar_alternatives'
+        const listBody = rewriteReadyStockClaim(
+          rewriteInChatOrderClaim(productList.message, settings),
+          settings.product_consultation_context
+        )
+        const dList = await deliverAutomatedPartnerMessage({
+          conversation: conv,
+          settings,
+          body: configuredGender
+            ? enforceConfiguredGenderAddressing(listBody, configuredGender)
+            : applyCustomerAddress(listBody, productList.address),
+          rawPayload: {
+            source: similar ? 'similar_catalog_template' : 'product_search_template',
+            trigger_message_id: job.trigger_message_id,
+            model: null,
+            usage: null,
+            ai_product_cards: await enrichPartnerAiProductCardsWithInventoryVideoFromPg(
+              job.partner_id,
+              productList.rows
+                .map((row) => partnerAiProductCardFromInventoryRow(row))
+                .filter((c): c is PartnerAiProductCard => Boolean(c))
+            ),
+            product_list: productList.note,
+            partner_ai_route_intent: listRoute.intent,
+            partner_ai_sales_stage: listRoute.salesStage,
+            partner_ai_cta_strategy: listRoute.ctaStrategy,
+            partner_ai_pipeline_branch: similar ? 'similar_alternatives_catalog' : 'new_product_search_template',
+          } as unknown as Json,
+          materialDetailFollowup: null,
+          realUseFollowup: null,
+          shouldContinue: async () => (await partnerAiJobIsStillProcessingPg(job.id)) !== false,
+        })
+        if (dList.cancelled) {
+          skipped += 1
+        } else if (dList.error) {
+          await failOrRetryPartnerAiJob(job, dList.error)
+          failed += 1
+        } else {
+          await setPartnerAiJobStatus(job.id, { status: 'done', error: null })
+          completed += 1
+        }
+        continue
+      }
 
       const {
         system,
@@ -297,6 +387,7 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         deterministicSizeRecommendation,
         knownCustomerFit,
         usualSizeAlreadyAsked,
+        holdFitQuestion,
         threadCustomerAddress,
         washCare,
         deposit,
@@ -304,6 +395,8 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         orderPhoneAsk,
         orderPlaced,
         shopUnreachable,
+        shopPolicy,
+        staffWords,
         fitProductSizes,
       } = await buildPartnerAiContext(
         job.partner_id,
@@ -314,6 +407,7 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         {
           channel: conv.channel as string | null | undefined,
           uiLocale: convUiLoc,
+          landingSourceUrl: triggerFull.landing_source_url,
         }
       )
 
@@ -411,7 +505,7 @@ async function runMessagingPartnerAiJobBatchUsingPg(
           realUseFollowup: null,
         })
         if (dFeature.error) {
-          await setPartnerAiJobStatus(job.id, { status: 'failed', error: dFeature.error })
+          await failOrRetryPartnerAiJob(job, dFeature.error)
           failed += 1
         } else {
           await setPartnerAiJobStatus(job.id, { status: 'done', error: null })
@@ -460,7 +554,7 @@ async function runMessagingPartnerAiJobBatchUsingPg(
           realUseFollowup: null,
         })
         if (dTpl.error) {
-          await setPartnerAiJobStatus(job.id, { status: 'failed', error: dTpl.error })
+          await failOrRetryPartnerAiJob(job, dTpl.error)
           failed += 1
         } else {
           await setPartnerAiJobStatus(job.id, { status: 'done', error: null })
@@ -519,7 +613,7 @@ async function runMessagingPartnerAiJobBatchUsingPg(
           realUseFollowup: null,
         })
         if (dTpl.error) {
-          await setPartnerAiJobStatus(job.id, { status: 'failed', error: dTpl.error })
+          await failOrRetryPartnerAiJob(job, dTpl.error)
           failed += 1
         } else {
           await setPartnerAiJobStatus(job.id, { status: 'done', error: null })
@@ -568,7 +662,7 @@ async function runMessagingPartnerAiJobBatchUsingPg(
           realUseFollowup: null,
         })
         if (dTpl.error) {
-          await setPartnerAiJobStatus(job.id, { status: 'failed', error: dTpl.error })
+          await failOrRetryPartnerAiJob(job, dTpl.error)
           failed += 1
         } else {
           await setPartnerAiJobStatus(job.id, { status: 'done', error: null })
@@ -581,6 +675,8 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         partnerAiRouteIntent === 'card_consult_isolated' &&
         inboundAnchoredConsultRow &&
         configuredGender &&
+        !shopPolicy?.volatile &&
+        !staffWords &&
         !deterministicSizeRecommendation &&
         !materialDetailFollowup &&
         !realUseFollowup
@@ -645,7 +741,7 @@ async function runMessagingPartnerAiJobBatchUsingPg(
             if (dCache.cancelled) {
               skipped += 1
             } else if (dCache.error) {
-              await setPartnerAiJobStatus(job.id, { status: 'failed', error: dCache.error })
+              await failOrRetryPartnerAiJob(job, dCache.error)
               failed += 1
             } else {
               await setPartnerAiJobStatus(job.id, { status: 'done', error: null })
@@ -667,13 +763,16 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         feature: 'messaging-partner-ai-job',
         userId: conv.linked_user_id ?? null,
       }
-      let llm = await deepseekPartnerChat(system, user, llmTelemetry)
+      /** Lượt thử lại phải gọi AI thật, kể cả khi các lượt gọi khác đang tạm dừng vì lần lỗi trước. */
+      let llm = isRetriedPartnerAiJob(job)
+        ? await withPausedAiWrite(() => deepseekPartnerChat(system, user, llmTelemetry))
+        : await deepseekPartnerChat(system, user, llmTelemetry)
       if (llm.error && isTransientPartnerLlmError(llm.error)) {
         await new Promise((resolve) => setTimeout(resolve, 1500))
         llm = await deepseekPartnerChat(system, user, llmTelemetry)
       }
       if (llm.error || !llm.text) {
-        await setPartnerAiJobStatus(job.id, { status: 'failed', error: llm.error || 'empty llm' })
+        await failOrRetryPartnerAiJob(job, llm.error || 'empty llm')
         failed += 1
         continue
       }
@@ -758,11 +857,15 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         )
         const finalized = finalizeFashionSizeCustomerMessage(sanitized, deterministicSizeRecommendation)
         if (!isFashionPartner) return finalized
-        const stripped = stripAlreadyKnownFitQuestions(finalized, fitQuestionGuardRow, knownCustomerFit, {
-          sizes: fitProductSizes,
-        })
+        const stripped = dropHeldFitQuestion(
+          stripAlreadyKnownFitQuestions(finalized, fitQuestionGuardRow, knownCustomerFit, {
+            sizes: fitProductSizes,
+          }),
+          fitQuestionGuardRow,
+          Boolean(holdFitQuestion)
+        )
         const measured = finalizeProductMeasureReply({
-          message: usualSizeAlreadyAsked ? dropRepeatedUsualSizeQuestion(stripped, inboundForAi) : stripped,
+          message: usualSizeAlreadyAsked && !customerAnswersFitPartly(inboundForAi) ? dropRepeatedUsualSizeQuestion(stripped, inboundForAi) : stripped,
           customerText: inboundForAi,
           guidance: settings.product_consultation_context,
           row: fitQuestionGuardRow,
@@ -776,7 +879,13 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         })
         const consistent = finalizeOrderRequestReply({
           message: appendNoReturnSizeNotice(
-            rewriteReadyStockClaim(depositChecked, settings.product_consultation_context),
+            rewriteReadyStockClaim(
+              dropUnfoundedPromises(depositChecked, {
+                guidance: settings.product_consultation_context,
+                staffTold: shopPolicy?.staffTold === true,
+              }),
+              shopPolicy?.readyStock ? null : settings.product_consultation_context
+            ),
             fitProductSizes
           ),
           context: orderRequest,
@@ -805,9 +914,38 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         ),
         products: orderPlaced ? [] : parsed.products,
       }
+      if (
+        cacheUiLocale === 'vi' &&
+        partnerAiRouteIntent === 'policy_or_order_support' &&
+        !inboundTextLooksLikeShopPolicyAsk(inboundForAi)
+      ) {
+        parsed = { ...parsed, message: fixStaffShippingReply(parsed.message, staffWords) }
+      }
+      if (cacheUiLocale === 'vi') {
+        parsed = { ...parsed, message: appendMissingLinks(parsed.message, shopPolicy?.links) }
+      }
+      /** Mẫu nhận ra bằng hình, chưa có mã hay tên trên ảnh: nói tên mẫu và hỏi lại cho chắc. */
+      const shapeRow = inboundAnchoredConsultRow ?? lastConsultedRow
+      if (
+        isFashionPartner &&
+        cacheUiLocale === 'vi' &&
+        shapeRow &&
+        !clarifyShoppingIntent &&
+        partnerAiRouteIntent !== 'policy_or_order_support' &&
+        !similarCatalogVersusLastConsulted &&
+        photoMatchedByShape(effectiveTriggerRawPayloadForAi)
+      ) {
+        const opening = shapeMatchOpening(shapeRow.name, shapeRow.sku)
+        if (opening) parsed = { ...parsed, message: `${opening}\n\n${parsed.message}` }
+      }
+      const staffPriceSku = (inboundAnchoredConsultRow ?? lastConsultedRow)?.sku
+      const staffPriceCard =
+        staffWords?.price?.amount && staffPriceSku && !similarCatalogVersusLastConsulted
+          ? { sku: staffPriceSku, price: staffWords.price.amount }
+          : null
       const productsWithVideo = await enrichPartnerAiProductCardsWithInventoryVideoFromPg(
         job.partner_id,
-        parsed.products
+        withShopWebPrice(parsed.products, shopPolicy?.webPrice ?? staffPriceCard)
       )
       const rawLlm = {
         source: 'ai_llm',
@@ -853,7 +991,7 @@ async function runMessagingPartnerAiJobBatchUsingPg(
       if (d2.cancelled) {
         skipped += 1
       } else if (d2.error) {
-        await setPartnerAiJobStatus(job.id, { status: 'failed', error: d2.error })
+        await failOrRetryPartnerAiJob(job, d2.error)
         failed += 1
       } else {
         if (materialDetailImageRequest) {
@@ -900,6 +1038,8 @@ async function runMessagingPartnerAiJobBatchUsingPg(
           partnerAiRouteIntent === 'card_consult_isolated' &&
           inboundAnchoredConsultRow &&
           configuredGender &&
+          !shopPolicy?.volatile &&
+          !staffWords &&
           !materialDetailFollowup &&
           !realUseFollowup &&
           productsWithVideo.length > 0
@@ -916,7 +1056,7 @@ async function runMessagingPartnerAiJobBatchUsingPg(
       }
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'unknown'
-      await setPartnerAiJobStatus(job.id, { status: 'failed', error: msg })
+      await failOrRetryPartnerAiJob(job, msg)
       failed += 1
     }
   }

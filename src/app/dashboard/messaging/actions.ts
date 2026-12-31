@@ -2492,7 +2492,7 @@ export async function sendPartnerReply(
     const mime = mimeFromGuestImagePath(imgPath)
     imagePublicUrl = await partnerOrPlatformPublicUrl(partnerId, imgPath)
     rawPayload = partnerMediaPayloadToJson(buildPartnerMediaPayload(imagePublicUrl, imgPath, mime))
-    body = trimmed ? `≡ƒô╖ ${trimmed}` : '≡ƒô╖'
+    body = trimmed ? `📷 ${trimmed}` : '📷'
   } else {
     body = trimmed
   }
@@ -2530,7 +2530,7 @@ export async function sendPartnerReply(
       trimmed && imagePublicUrl
         ? `${trimmed}\n${imagePublicUrl}`
         : imagePublicUrl
-          ? `≡ƒô╖\n${imagePublicUrl}`
+          ? `📷\n${imagePublicUrl}`
           : trimmed
     const sent = await sendZaloOaText(externalId, zaloBody, zaloToken)
     if ('error' in sent) return { error: sent.error }

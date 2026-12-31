@@ -324,9 +324,22 @@ function looksLikeOrderCodePaymentScreen(ocr: string): boolean {
   return code.length > 0 && compact.length <= code.length + 6 && compact.includes(code)
 }
 
+/** Ảnh chụp trang chi tiết sản phẩm web shop (có nút Giỏ hàng / Chọn màu / Chọn size / Thử đồ AI / Mã SP) không phải ảnh chat đơn hậu mãi. */
+function ocrLooksLikeWebProductDetailPage(ocr: string): boolean {
+  const hasOrderOrChatCue =
+    /chị\s*đặt\s*áo|chi\s*dat\s*ao|bạn\s*đang\s*chat\s*với|ban\s*dang\s*chat\s*voi|đã\s*đặt\s*đơn|da\s*dat\s*don|mã\s*đơn|ma\s*don|\b(?:dh|đh)\s*[-_]?\s*\d{2,}\b|đổi\s*size|doi\s*size|không\s*vừa|khong\s*vua/i.test(
+      ocr
+    )
+  if (hasOrderOrChatCue) return false
+  return /(?:cho\s*vào\s*giỏ|thêm\s*vào\s*giỏ|thử\s*đồ\s*ai|chọn\s*màu|chọn\s*size|tình\s*trạng\s*:\s*còn\s*hàng|đánh\s*giá\s*sản\s*phẩm|mã\s*sản\s*phẩm\s*:|mã\s*sp\s*:)/i.test(
+    ocr
+  )
+}
+
 function looksLikeOrderChatScreenshot(ocr: string): boolean {
   if (/chị\s*đặt\s*áo|chi\s*dat\s*ao|đặt\s*áo\s*trên\s*size/i.test(ocr)) return true
   if (/bạn\s*đang\s*chat\s*với|ban\s*dang\s*chat\s*voi/i.test(ocr) && /size/i.test(ocr)) return true
+  if (ocrLooksLikeWebProductDetailPage(ocr)) return false
   return /mua\s*ngay/i.test(ocr) && /tư\s*vấn|tu\s*van/i.test(ocr) && /size/i.test(ocr)
 }
 
@@ -794,7 +807,7 @@ async function fetchConversationContextText(
   return { conversationId, context }
 }
 
-async function ocrImageFullText(imageUrl: string): Promise<string> {
+export async function ocrImageFullText(imageUrl: string): Promise<string> {
   if (!process.env.GOOGLE_API_KEY?.trim()) return ''
   const resp = await fetch(imageUrl)
   if (!resp.ok) return ''

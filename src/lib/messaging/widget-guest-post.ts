@@ -19,6 +19,7 @@ import {
 } from '@/lib/messaging/partner-inventory-ai-search'
 import { productCodesFromImageSignalText } from '@/lib/messaging/partner-ai-photo-item-consult'
 import {
+  fetchCustomerCareConversationByIdPg,
   fetchLastOutboundCustomerCareMessageBodyPg,
   fetchOutboundPayloadsAndBodiesNewestFirstPg,
   mergeConversationUiLocaleFromPg,
@@ -27,7 +28,12 @@ import {
   touchGuestViewerLastSeenFromPg,
 } from '@/lib/db/customer-care-pg'
 import { normalizeWebLocale } from '@/lib/i18n/config'
-import { fetchMessagingPartnerAiEnabledFromPg } from '@/lib/db/messaging-partner-ai-settings-pg'
+import {
+  fetchMessagingPartnerAiEnabledFromPg,
+  fetchMessagingPartnerAiSettingsFullFromPg,
+} from '@/lib/db/messaging-partner-ai-settings-pg'
+import { holdForStaff } from '@/lib/messaging/partner-ai-staff-hold-run'
+import { resolveAwaitedDepositProof } from '@/lib/messaging/partner-ai-placed-order-care-run'
 import {
   fetchPartnerInventoryPriceHintsByIdsFromPg,
   fetchPartnerInventoryRowByComparableSkuFromPg,
@@ -53,11 +59,27 @@ import { inboundTextLooksLikePurchasePickListIntent } from '@/lib/messaging/part
 import { shouldLockTopVisionMatch } from '@/lib/messaging/partner-ai-photo-item-consult'
 import {
   detectAfterSalesGuestImage,
+  ocrImageFullText,
   sendAfterSalesGuestImageReply,
   tryResolveOrderProductConsultFromAfterSalesImage,
   captionShouldSkipProductVision,
   type AfterSalesImageDetection,
 } from '@/lib/messaging/partner-ai-after-sales-image'
+import {
+  buildClosestPhotoReply,
+  buildShopPhotoNotice,
+  captionReportsDefect,
+  ocrLooksLikeCheckoutPage,
+  PHOTO_CLOSEST_ASK_SCORE,
+  strongestPhotoMatchFirst,
+  type ShopPhotoCandidate,
+  type ShopPhotoKind,
+  type ShopPhotoMatch,
+  type ShopPhotoNotice,
+} from '@/lib/messaging/partner-ai-shop-photo'
+import { photoReadPending, resolveShopPhoto, waitForPhotoRead } from '@/lib/messaging/partner-ai-shop-photo-run'
+import { formatShippingLookupNeedIdReply } from '@/lib/messaging/partner-shipping-lookup'
+import { zaloContactFromShopGuidance } from '@/lib/messaging/partner-ai-phone-lead'
 import { buildViNoExactPhotoMatchReply } from '@/lib/messaging/partner-ai-shop-answer-rules'
 import { isLikelyVideoOrStreamUrl } from '@/lib/messaging/is-likely-video-url'
 import type { GuestProfileGender } from '@/lib/db/messaging-guest-pg'
@@ -521,6 +543,88 @@ type GuestImageFollowUpContext = {
   pageContextProductUrl: string
   pageContextSource: string
   configuredGuestGender: GuestProfileGender | null
+  landingSourceUrl?: string | null
+}
+
+const PHOTO_SIMILAR_MAX = 6
+
+/** Đọc kỹ ảnh (loại ảnh, cắt món đồ, so với trang đang mở) chỉ cho shop thời trang, khách dùng tiếng Việt. */
+async function readsShopPhotos(ctx: GuestImageFollowUpContext): Promise<boolean> {
+  if (!isPgConfigured() || (ctx.locNorm ?? 'vi') !== 'vi') return false
+  try {
+    return (await fetchMessagingPartnerByIdFromPg(ctx.partnerId))?.industry_key === 'fashion'
+  } catch {
+    return false
+  }
+}
+
+/** Ảnh Zalo đầy bạn bè, giỏ hàng, nhãn hàng, ảnh chụp chat: trả lời đúng việc trong ảnh. */
+async function sendShopPhotoNotice(
+  ctx: GuestImageFollowUpContext,
+  kind: ShopPhotoNotice | 'order',
+  productName: string
+): Promise<boolean> {
+  const source = `guest_photo_${kind}_reply`
+  const recent = await fetchOutboundPayloadsAndBodiesNewestFirstPg(ctx.conversationId, 6)
+  const saidBefore = recent.some((row) => (row.raw_payload as { source?: unknown } | null)?.source === source)
+  /** Một lượt nhiều ảnh cùng loại chỉ cần một câu. */
+  if (saidBefore && ctx.deferImageBatchReply) return true
+  const address =
+    ctx.configuredGuestGender === 'male' ? 'anh' : ctx.configuredGuestGender === 'female' ? 'chị' : 'anh/chị'
+  const settings = await fetchMessagingPartnerAiSettingsFullFromPg(ctx.partnerId)
+  const sent = await insertMessage({
+    conversationId: ctx.conversationId,
+    direction: 'outbound',
+    body:
+      kind === 'order'
+        ? formatShippingLookupNeedIdReply(ctx.uiLocale)
+        : buildShopPhotoNotice({
+            kind,
+            address,
+            zaloDial: zaloContactFromShopGuidance(settings?.product_consultation_context).dial,
+            productName,
+            alreadySaid: saidBefore,
+          }),
+    rawPayload: { source, trigger_message_id: ctx.messageId } as Json,
+  })
+  return !('error' in sent)
+}
+
+type HeldGuestImage = Omit<GuestImageFollowUpContext, 'externalThreadId' | 'linkedUserId' | 'guestAccountId'>
+
+async function holdGuestImageForStaff(ctx: GuestImageFollowUpContext): Promise<boolean> {
+  if ((await fetchMessagingPartnerByIdFromPg(ctx.partnerId))?.industry_key !== 'fashion') return false
+  const held: Partial<GuestImageFollowUpContext> = { ...ctx, deferImageBatchReply: false }
+  delete held.externalThreadId
+  delete held.linkedUserId
+  delete held.guestAccountId
+  return holdForStaff({
+    partnerId: ctx.partnerId,
+    conversationId: ctx.conversationId,
+    messageId: ctx.messageId,
+    note: { kind: 'photo', input: held },
+  })
+}
+
+/** Hết giờ nhường nhân viên: đọc ảnh và trả lời như lúc khách vừa gửi. */
+export async function resumeHeldGuestImage(held: HeldGuestImage): Promise<void> {
+  const conv = await fetchCustomerCareConversationByIdPg(held.conversationId)
+  if (!conv) return
+  await readGuestImage({
+    ...held,
+    externalThreadId: conv.external_thread_id,
+    linkedUserId: conv.linked_user_id,
+    guestAccountId: conv.guest_account_id,
+  })
+}
+
+/** Đánh dấu đọc xong ảnh, kể cả khi lỗi, để tin chữ khách gửi ngay sau ảnh không phải đợi thêm. */
+async function readGuestImage(ctx: GuestImageFollowUpContext): Promise<WidgetGuestImageBatchItemResult> {
+  try {
+    return await processGuestImageFollowUp(ctx)
+  } finally {
+    await mergeCustomerCareMessageRawPayloadPatchPg(ctx.messageId, { photo_read_at: new Date().toISOString() })
+  }
 }
 
 async function processGuestImageFollowUp(
@@ -538,6 +642,10 @@ async function processGuestImageFollowUp(
   let paymentVerificationHandled = false
   let afterSalesHandled = false
   let pendingAfterSales: AfterSalesImageDetection | null = null
+  let photoKind: ShopPhotoKind | null = null
+  let photoMatch: ShopPhotoMatch | null = null
+  let photoProductName = ''
+  let closestPhoto: ShopPhotoCandidate | null = null
   const imageCaption = ctx.text.trim()
   const linkedUserId = ctx.linkedUserId ?? null
 
@@ -564,8 +672,48 @@ async function processGuestImageFollowUp(
     }
   }
 
+  /** Nhân viên vừa nhắn trong chat: AI nhường 10 phút, chưa đọc ảnh. Ảnh chuyển khoản cho đơn thì vẫn đối chiếu ngay. */
+  if (aiEnabled && !deferredPaymentVerify && (await holdGuestImageForStaff(ctx))) {
+    return {
+      imageStoragePath: ctx.imagePath,
+      imagePublicUrl: ctx.imagePublicUrl,
+      messageId: ctx.messageId,
+      productPickCandidates: [],
+      autoSelectedTopCandidate: null,
+      paymentVerificationHandled: false,
+      afterSalesHandled: true,
+      aiEnabled,
+    }
+  }
+
+  /** Shop vừa xin ảnh chuyển cọc: nhận ảnh, báo quản trị, không đem ảnh đi tìm mẫu. */
   try {
-    if (aiEnabled && ctx.imagePublicUrl && !deferredPaymentVerify && !ctx.isProductCardConsult) {
+    const proofUrl = ctx.imagePublicUrl
+    if (aiEnabled && proofUrl && !deferredPaymentVerify && !ctx.isProductCardConsult) {
+      const proof = await resolveAwaitedDepositProof({
+        partnerId: ctx.partnerId,
+        conversationId: ctx.conversationId,
+        messageId: ctx.messageId,
+        caption: imageCaption,
+        guidance: async () => (await fetchMessagingPartnerAiSettingsFullFromPg(ctx.partnerId))?.product_consultation_context,
+        readText: () => ocrImageFullText(proofUrl),
+      })
+      if (proof) {
+        const sent = await insertMessage({
+          conversationId: ctx.conversationId,
+          direction: 'outbound',
+          body: proof.body,
+          rawPayload: { source: 'guest_after_sales_image_reply', trigger_message_id: ctx.messageId, ...proof.payload } as Json,
+        })
+        afterSalesHandled = !('error' in sent)
+      }
+    }
+  } catch (e) {
+    console.warn('[widget-guest-post] awaited deposit proof', e)
+  }
+
+  try {
+    if (aiEnabled && ctx.imagePublicUrl && !deferredPaymentVerify && !afterSalesHandled && !ctx.isProductCardConsult) {
       afterSalesPending = await detectAfterSalesGuestImage({
         partnerId: ctx.partnerId,
         externalThreadId: ctx.externalThreadId,
@@ -577,11 +725,24 @@ async function processGuestImageFollowUp(
     console.warn('[widget-guest-post] after-sales image detect', e)
   }
 
+  const readsPhotos = aiEnabled && !ctx.isProductCardConsult && (await readsShopPhotos(ctx))
+  /** Trang giỏ hàng có mã giảm giá WELCOME188 từng bị đọc thành mã đơn. */
+  if (
+    readsPhotos &&
+    afterSalesPending?.kind === 'order_code_screen' &&
+    ocrLooksLikeCheckoutPage(afterSalesPending.ocrText)
+  ) {
+    afterSalesPending = null
+    photoKind = 'cart'
+  }
+
   try {
     if (
       aiEnabled &&
+      !photoKind &&
       !deferredPaymentVerify &&
       !afterSalesPending &&
+      !afterSalesHandled &&
       !ctx.isProductCardConsult &&
       !ctx.trustedEmbedProductAnchor &&
       !captionShouldSkipProductVision(imageCaption)
@@ -695,6 +856,7 @@ async function processGuestImageFollowUp(
               return (b.score ?? 0) - (a.score ?? 0)
             })
           }
+          productPickCandidates = strongestPhotoMatchFirst(productPickCandidates)
 
           const caption = imageCaption.trim()
           const topVisionScore =
@@ -716,12 +878,52 @@ async function processGuestImageFollowUp(
               detectedProductType ?? inferProductTypeFromText(productPickCandidates[0].name)
           }
 
-          if (caption && productPickCandidates.length > 1 && !lockTopPhotoItem) {
+          if (readsPhotos && !lockTopPhotoItem) {
+            const photo = await resolveShopPhoto({
+              partnerId: ctx.partnerId,
+              buf,
+              mime: ctx.mime,
+              candidates: productPickCandidates,
+              landingUrl: ctx.landingSourceUrl,
+              caption,
+              maxResults: WIDGET_PRODUCT_VECTOR_PICK_MAX,
+              userId: linkedUserId,
+            })
+            if (photo) {
+              photoKind = photo.reading.kind
+              photoProductName = photo.reading.productName
+              productPickCandidates = photo.candidates
+              closestPhoto = photo.closest
+              if (photo.reading.kind === 'order' && photo.reading.orderCode) {
+                afterSalesPending = { kind: 'order_code_screen', ocrText: `Mã đơn ${photo.reading.orderCode}` }
+              }
+              if (photo.picked) {
+                photoMatch = photo.match
+                autoSelectedTopCandidate = photo.picked
+                matchedSource = photo.match === 'shape' ? 'image_visual_lock' : 'image_sku_match'
+                imageMatchedInventoryContext = {
+                  inventoryId: photo.picked.inventoryId,
+                  sku: (photo.picked.sku ?? '').trim().slice(0, 128),
+                }
+                detectedProductType = inferProductTypeFromText(photo.picked.name) ?? detectedProductType
+                detectedProductGender = inferGenderFromText(photo.picked.name) ?? detectedProductGender
+              } else if (photo.closest) {
+                const { inventoryId } = photo.closest
+                productPickCandidates = [
+                  photo.closest,
+                  ...photo.candidates.filter((c) => c.inventoryId !== inventoryId),
+                ].slice(0, PHOTO_SIMILAR_MAX)
+              }
+            }
+          }
+
+          if (caption && productPickCandidates.length > 1 && !lockTopPhotoItem && !autoSelectedTopCandidate) {
             const rerank = rankVisionCandidatesByCaption(productPickCandidates, caption)
             productPickCandidates = rerank.ranked
             if (rerank.preferred && !holdImageSearchCarouselForPurchaseIntent) {
               autoSelectedTopCandidate = rerank.preferred
               matchedSource = 'caption_rank'
+              closestPhoto = null
               imageMatchedInventoryContext = {
                 inventoryId: rerank.preferred.inventoryId,
                 sku: (rerank.preferred.sku ?? '').trim().slice(0, 128),
@@ -776,7 +978,7 @@ async function processGuestImageFollowUp(
   if (ctx.pageContextHasAny || imageMatchedInventoryContext) {
     const src =
       ctx.pageContextSource ||
-      (imageSkuMatchDirectConsult
+      (imageSkuMatchDirectConsult || photoMatch === 'page' || photoMatch === 'name'
         ? 'image_sku_match'
         : imageMatchedInventoryContext
           ? 'image_visual_lock'
@@ -798,6 +1000,8 @@ async function processGuestImageFollowUp(
   }
   if (detectedProductGender) visionPatch.product_gender_intent = detectedProductGender
   if (detectedProductType) visionPatch.product_type_intent = detectedProductType
+  if (photoMatch) visionPatch.photo_match = photoMatch
+  if (photoKind) visionPatch.photo_kind = photoKind
   if (Object.keys(visionPatch).length > 0) {
     try {
       await mergeCustomerCareMessageRawPayloadPatchPg(ctx.messageId, visionPatch)
@@ -887,18 +1091,54 @@ async function processGuestImageFollowUp(
     }
   }
 
+  /** Ảnh nhãn hàng hay ảnh chụp chat có câu hỏi kèm thì để AI trả lời câu đó. */
+  const photoNotice: ShopPhotoNotice | 'order' | null =
+    photoKind === 'zalo_full' || photoKind === 'cart' || photoKind === 'order'
+      ? photoKind
+      : photoKind === 'item_label' && !imageCaption
+        ? 'item_label'
+        : photoKind === 'item_label' && captionReportsDefect(imageCaption)
+        ? 'item_defect'
+        : photoKind === 'other' &&
+            !imageCaption &&
+            !ctx.deferImageBatchReply &&
+            !autoSelectedTopCandidate &&
+            productPickCandidates.length === 0
+          ? 'other'
+          : null
+  /** Hội thoại đang nói một đơn rồi thì để AI trả lời theo đơn đó, không xin lại mã. */
+  const defectOfKnownOrder =
+    photoNotice === 'item_defect' &&
+    (await fetchOutboundPayloadsAndBodiesNewestFirstPg(ctx.conversationId, 8)).some((row) => /\bDH\d{3,}/i.test(row.body ?? ''))
+  if (photoNotice && !defectOfKnownOrder && !afterSalesPending && !afterSalesHandled && !deferredPaymentVerify && !imageMatchedInventoryContext) {
+    try {
+      afterSalesHandled = await sendShopPhotoNotice(ctx, photoNotice, photoProductName)
+    } catch (e) {
+      console.warn('[widget-guest-post] photo notice', e)
+    }
+  }
+
   const visionPickRequired = productPickCandidates.length > 0 && !autoSelectedTopCandidate
   const shouldSendVisionPickReminder =
     !ctx.deferImageBatchReply && visionPickRequired && !imageSkuMatchDirectConsult
 
   if (shouldSendVisionPickReminder && !afterSalesHandled) {
     const captionTrim = imageCaption
+    const asksClosest = (closestPhoto?.score ?? 0) >= PHOTO_CLOSEST_ASK_SCORE
     const purchaseIntentOnImage =
-      captionTrim.length > 0 && inboundTextLooksLikePurchasePickListIntent(captionTrim)
+      captionTrim.length > 0 && !asksClosest && inboundTextLooksLikePurchasePickListIntent(captionTrim)
+    const viewer = ctx.configuredGuestGender ?? detectedProductGender
     await insertMessage({
       conversationId: ctx.conversationId,
       direction: 'outbound',
-      body: purchaseIntentOnImage
+      body: closestPhoto && asksClosest
+        ? buildClosestPhotoReply({
+            closest: closestPhoto,
+            address: viewer === 'male' ? 'anh' : viewer === 'female' ? 'chị' : 'bạn',
+            hasSimilar: productPickCandidates.length > 1,
+            hasQuestion: captionTrim.length > 0,
+          })
+        : purchaseIntentOnImage
         ? buildVisionPickPurchaseIntentReminder(
             ctx.uiLocale,
             detectedProductGender,
@@ -920,6 +1160,16 @@ async function processGuestImageFollowUp(
         trigger_message_id: ctx.messageId,
         vision_pick_required: true,
         vision_candidates: productPickCandidates,
+        ...(closestPhoto?.sku
+          ? {
+              vision_closest: {
+                sku: closestPhoto.sku,
+                name: closestPhoto.name.slice(0, 160),
+                question: captionTrim.slice(0, 300),
+                asked: asksClosest,
+              },
+            }
+          : {}),
       },
     })
   }
@@ -1250,6 +1500,14 @@ export async function postWidgetGuestMessage(params: {
     } as Json
   }
 
+  /** Tin chữ gửi ngay sau ảnh đợi ảnh đọc xong. Ảnh kèm sẵn mẫu thì không cần đợi. */
+  if (imagePath && !isAutoOpening && !pageContextHasAny) {
+    rawPayload = {
+      ...(rawPayload && typeof rawPayload === 'object' ? (rawPayload as Record<string, unknown>) : {}),
+      photo_reading: true,
+    } as Json
+  }
+
   const conv = await ensureConversation({
     partnerId: params.partnerId,
     channel: 'widget',
@@ -1311,11 +1569,12 @@ export async function postWidgetGuestMessage(params: {
       pageContextProductUrl,
       pageContextSource: typeof params.pageContext?.source === 'string' ? params.pageContext.source.trim() : '',
       configuredGuestGender,
+      landingSourceUrl: params.landingSourceUrl,
     }
-    runImageFollowUp = () => processGuestImageFollowUp(followUpCtx)
+    runImageFollowUp = () => readGuestImage(followUpCtx)
     shopTyping = { maxWaitMs: GUEST_IMAGE_FOLLOW_UP_TYPING_MS }
     if (!params.deferImageBatchReply) {
-      void processGuestImageFollowUp(followUpCtx).catch((e) => {
+      void readGuestImage(followUpCtx).catch((e) => {
         console.warn('[widget-guest-post] image follow-up', e)
       })
     }
@@ -1327,7 +1586,7 @@ export async function postWidgetGuestMessage(params: {
       .filter(Boolean)
       .join('\n')
     const inboundForAi = [inboundTextForPartnerAi(body, imagePublicUrl), aiContextHints].filter(Boolean).join('\n')
-    const hint = await handlePartnerInboundForAi({
+    const inbound: Parameters<typeof handlePartnerInboundForAi>[0] = {
       partnerId: params.partnerId,
       conversationId,
       messageId: newMessageId,
@@ -1337,8 +1596,18 @@ export async function postWidgetGuestMessage(params: {
       skipEagerBatchRun: true,
       widgetUiLocale: locNorm ?? null,
       intentClassifyText: text?.trim() ? text.trim() : null,
-    })
-    if (hint.show) shopTyping = { maxWaitMs: hint.maxWaitMs }
+    }
+    if (!pageContextHasAny && isPgConfigured() && (await photoReadPending(conversationId))) {
+      shopTyping = { maxWaitMs: GUEST_IMAGE_FOLLOW_UP_TYPING_MS }
+      void waitForPhotoRead(conversationId)
+        .then(() => handlePartnerInboundForAi(inbound))
+        .catch((e) => {
+          console.warn('[widget-guest-post] text after photo', e)
+        })
+    } else {
+      const hint = await handlePartnerInboundForAi(inbound)
+      if (hint.show) shopTyping = { maxWaitMs: hint.maxWaitMs }
+    }
   }
 
   return {

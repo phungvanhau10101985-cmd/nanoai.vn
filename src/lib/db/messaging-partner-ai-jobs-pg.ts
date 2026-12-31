@@ -144,6 +144,24 @@ export async function claimPartnerAiJobProcessingPg(jobId: string): Promise<bool
   }
 }
 
+/** Hẹn chạy lại sau 1 phút. Lượt đã bị huỷ (tin khách mới, nhân viên trả lời) thì không hẹn. */
+export async function retryPartnerAiJobOncePg(jobId: string, note: string): Promise<boolean> {
+  if (!isPgConfigured()) return false
+  try {
+    const row = await pgQueryOne<{ id: string }>(
+      `update public.messaging_partner_ai_jobs
+       set status = 'pending', run_at = now() + interval '1 minute', error = $2
+       where id = $1::uuid and status = 'processing'
+       returning id::text as id`,
+      [jobId, note.slice(0, 1000)]
+    )
+    return Boolean(row?.id)
+  } catch (e) {
+    console.error('[messaging-partner-ai-jobs-pg] retryPartnerAiJobOncePg', e)
+    return false
+  }
+}
+
 export async function updatePartnerAiJobStatusPg(
   jobId: string,
   patch: { status: PartnerAiJobRow['status']; error?: string | null }

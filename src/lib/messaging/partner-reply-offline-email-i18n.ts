@@ -15,6 +15,8 @@ function localeFromMetadata(metadata: Json | null | undefined): WebLocale {
 function previewLine(body: string, max = 220): string {
   const t = String(body || '')
     .replace(/📷/g, '')
+    /** Biểu tượng ảnh bị hỏng trong các tin nhân viên đã gửi trước đây. */
+    .replace(/≡ƒô╖/g, '')
     .replace(/📦/g, '')
     .replace(/\s+/g, ' ')
     .trim()

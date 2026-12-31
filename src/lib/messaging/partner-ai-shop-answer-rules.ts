@@ -105,9 +105,24 @@ export function classifyShopOwnerAnswer(raw: string): ShopOwnerAnswerKind | null
   return null
 }
 
-function originSentence(guidance: string, lead: ShopLeadDays): string {
+/** Nước sản xuất kho ghi trên mẫu. Để trống, «nan» thì null. */
+export function productOriginFromRow(productInfo: unknown): string | null {
+  const root = productInfo as { product_info?: { origin?: unknown } } | null
+  const origin = String(root?.product_info?.origin ?? '').normalize('NFC').trim()
+  return /^\p{L}[\p{L} ]{2,30}$/u.test(origin) && !/^(?:nan|null|none|undefined|n\/a|không rõ)$/iu.test(origin) ? origin : null
+}
+
+/** Mẫu không ghi nước thì chỉ nói kho gửi hàng, không khẳng định nước sản xuất. */
+function originSentence(guidance: string, lead: ShopLeadDays, origin?: string | null): string {
   const view = /xem hàng trước khi nhận/iu.test(guidance) ? ', được xem hàng trước khi nhận' : ''
-  return `mẫu này bên em nhận đặt, hàng nhập từ Trung Quốc về, ${lead.min}–${lead.max} ngày tới tay${view}`
+  const made = origin ? `xuất xứ ${origin}, ` : ''
+  const working = /\d\s*[–—-]\s*\d+\s*ngày\s+làm\s+việc/iu.test(guidance) ? ' làm việc' : ''
+  return `mẫu này ${made}bên em nhận đặt, hàng gửi từ kho ở Trung Quốc về, ${lead.min}–${lead.max} ngày${working} tới tay${view}`
+}
+
+/** Hỏi thẳng nước sản xuất, không phải hỏi hàng đặt hay hàng sẵn. */
+function asksWhereMade(text: string): boolean {
+  return /\b(?:xuat xu|nguon goc|san xuat|nuoc nao|made in)\b/.test(foldVi(text))
 }
 
 export type ShopOwnerAnswer = { kind: ShopOwnerAnswerKind; body: string; zaloHref: string | null }
@@ -120,13 +135,16 @@ export function buildShopOwnerAnswer(input: {
   loginRequired?: boolean
   /** Bộ nhận diện khác đã xác định khách không đặt được trên web. */
   checkoutStuck?: boolean
+  /** Nước sản xuất kho ghi trên mẫu đang nói. */
+  origin?: string | null
 }): ShopOwnerAnswer | null {
   const kind = input.checkoutStuck ? 'checkout_stuck' : classifyShopOwnerAnswer(input.text)
   if (!kind) return null
   const guidance = String(input.guidance ?? '')
   if (kind === 'origin') {
     const lead = shopLeadDaysFromGuidance(guidance)
-    return lead ? { kind, body: `Dạ ${originSentence(guidance, lead)} ạ.`, zaloHref: null } : null
+    const unknown = !input.origin && asksWhereMade(input.text) ? ' Mẫu chưa ghi nước sản xuất nên em không dám khẳng định ạ.' : ''
+    return lead ? { kind, body: `Dạ ${originSentence(guidance, lead, input.origin)} ạ.${unknown}`, zaloHref: null } : null
   }
   if (kind === 'email_required' && input.loginRequired === false) return null
   const contact = zaloContactFromShopGuidance(guidance)
@@ -264,6 +282,9 @@ export function shopAnswerRulesPromptNote(input: {
   deposit?: DepositContext | null
   /** Nhánh chính sách: luôn đưa sẵn số tiền cọc vì AI hay tự nhắc tới cọc. */
   alwaysDeposit?: boolean
+  origin?: string | null
+  /** Hàng thanh lý có sẵn trong kho: không nói là hàng đặt từ nước ngoài về. */
+  readyStock?: boolean
 }): string {
   const guidance = String(input.guidance ?? '')
   const folded = foldVi(input.text)
@@ -286,8 +307,10 @@ export function shopAnswerRulesPromptNote(input: {
     )
   }
   const lead = shopLeadDaysFromGuidance(guidance)
-  if (lead && inboundTextMentionsOrigin(input.text)) {
-    notes.push(`Về nguồn hàng, nói đúng ý: ${originSentence(guidance, lead)}. Cấm nói không phải hàng order.`)
+  if (lead && !input.readyStock && inboundTextMentionsOrigin(input.text)) {
+    notes.push(
+      `Về nguồn hàng, nói đúng ý: ${originSentence(guidance, lead, input.origin)}. Cấm nói không phải hàng order.${input.origin ? '' : ' Mẫu chưa ghi nước sản xuất, không khẳng định sản xuất ở nước nào.'}`
+    )
   }
   if (/\bship\s*(?:cod|code)\b|\bcod\b/.test(folded) && /\bCOD\b/.test(guidance)) {
     notes.push(

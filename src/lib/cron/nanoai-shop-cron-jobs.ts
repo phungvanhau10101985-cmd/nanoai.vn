@@ -22,6 +22,7 @@ import { resumeSourceStockAfterRestart } from '@/lib/messaging/source-stock-chec
 import { processPendingBunnyDeletesFromPg } from '@/lib/db/messaging-partner-pending-bunny-deletes-pg'
 import { bunnyDeleteOnProductDeleteEnabled } from '@/lib/messaging/inventory-bunny-delete'
 import { partnerBunnyAccountConfigured, provisionMissingPartnerBunnyCdns } from '@/lib/storage/partner-bunny-cdn'
+import { sendDueMorningDigests } from '@/lib/messaging/partner-ai-morning-digest-run'
 import { runLadipageOnViewBatch } from '@/lib/partner-website/landing/ladipage-on-view'
 import { ensureDailyPartnerMarketingBanners } from '@/lib/partner-website/promotions/partner-marketing-banner-cron'
 import { warmPublishedShopOutfitPicks } from '@/lib/partner-website/shop/pdp-outfit-suggestions'
@@ -39,7 +40,8 @@ export async function runPartnerAiCron() {
   if (!isPgConfigured()) return dbSkipped()
   const stats = await runMessagingPartnerAiJobBatch(15)
   const prunedAutoOpeningConversations = await purgeStaleWidgetAutoOpeningConversationsPg(30, 500)
-  return { ...stats, prunedAutoOpeningConversations }
+  const morningDigests = await sendDueMorningDigests()
+  return { ...stats, prunedAutoOpeningConversations, ...(morningDigests ? { morningDigests } : {}) }
 }
 
 export async function runListingImportResumeCron() {

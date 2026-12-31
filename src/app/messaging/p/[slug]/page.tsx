@@ -201,6 +201,7 @@ export default async function PartnerGuestChatPage(props: {
           ga4InitialViewItem={ga4InitialViewItem}
           initialEmbedUi={embedFlags.initialEmbedUi}
           initialGuestInIframe={embedFlags.initialGuestInIframe}
+          openingGreeting={uiLocale === 'vi' && partner.industry_key === 'fashion'}
         />
       </EmbedGuestChatViewport>
     </>

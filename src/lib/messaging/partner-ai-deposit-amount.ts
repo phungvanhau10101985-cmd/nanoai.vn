@@ -12,6 +12,8 @@ export type DepositContext = {
   threadAmounts: number[]
   /** Giá sau giảm khách đọc trên web («giảm từ 1090 còn 1024»). Không nhắc thì null. */
   salePrice: number | null
+  /** Giá web đang bán, khác giá gốc: hàng thanh lý hoặc đang trong đợt giảm. Tiền cọc tính theo giá này. */
+  webPrice?: number | null
 }
 
 type DepositPrice = { price: number; labels: string[] }
@@ -202,6 +204,7 @@ export function finalizeDepositReply(input: {
     .filter((claim) => claim.value !== tiers.limit)
 
   const prices = input.deposit?.prices.map((item) => item.price) ?? []
+  const web = input.deposit?.webPrice ?? null
   const quantity = depositQuantityFromText(input.customerText)
   const stated: number[] = []
   const rest: Array<{ start: number; end: number; value: number }> = []
@@ -210,6 +213,11 @@ export function finalizeDepositReply(input: {
     const value = Number(m[1].replace(/\./g, ''))
     if (claims.some((claim) => claim.start === start) || value < 50_000) continue
     const before = message.slice(Math.max(0, start - 32), start)
+    if (web && value === web) {
+      stated.push(value)
+      continue
+    }
+    if (web && /gốc[^.;\d]*$/iu.test(before)) continue
     if (value === tiers.limit && /(?:dưới|từ|trên|mốc)\s*$/iu.test(before)) continue
     if (/(?:còn lại|nốt|còn)[^.;\d]*$/iu.test(before) && !prices.includes(value)) rest.push({ start, end: start + m[0].length, value })
     else if (!/(?:phí|ship|giảm|ưu đãi|tối thiểu)[^.;,\d]*$/iu.test(before)) stated.push(value)
@@ -225,7 +233,7 @@ export function finalizeDepositReply(input: {
     ...prices.flatMap((price) => [1, 2, 3, 4, 5].map((n) => price * n)),
   ]
   // Mẫu nói rõ giá ngay trong câu thì số cọc phải khớp đúng giá đó.
-  const accepted = statedOnce.length === 1 && !(quantity !== 1 || prices.length > 1) ? [statedOnce[0]] : known
+  const accepted = !web && statedOnce.length === 1 && !(quantity !== 1 || prices.length > 1) ? [statedOnce[0]] : known
   const matches = (value: number) => accepted.some((total) => Math.abs(depositFor(total, tiers) - value) <= 1_000)
 
   const edits: Edit[] = []
