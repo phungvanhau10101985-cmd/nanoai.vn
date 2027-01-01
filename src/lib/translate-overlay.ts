@@ -34,8 +34,43 @@ export interface OverlayItem {
   tableCell?: boolean
 }
 
+const OVERLAY_FONT_FAMILY = 'Liberation Sans, Noto Sans, Arial, sans-serif'
+
+/** Loại bỏ ô vuông thiếu glyph (□, ) và sửa khoảng trắng thừa quanh số thập phân. */
+export function sanitizeOverlayText(text: string): string {
+  return String(text || '')
+    .replace(/[\u25a0-\u25a9\u25fb-\u25fe\ufffd□▪▫]+/g, ' ')
+    .replace(/(\d),\s+(\d)/g, '$1.$2')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function parseCssRgb(color: string): [number, number, number] | null {
+  const s = (color || '').trim().toLowerCase()
+  const hex = s.match(/^#([0-9a-f]{6})$/)
+  if (hex) {
+    const n = parseInt(hex[1]!, 16)
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+  }
+  const rgb = s.match(/^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/)
+  if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])]
+  return null
+}
+
+/** Khóa độ tương phản chữ/nền tối thiểu (>= 105), vẫn giữ chữ trắng gốc trên banner trung tính. */
+export function ensureReadableOverlayInk(inkCss: string, bgCss: string): string {
+  const ink = parseCssRgb(inkCss)
+  const bg = parseCssRgb(bgCss)
+  if (!ink || !bg) return inkCss
+  const inkLum = 0.299 * ink[0] + 0.587 * ink[1] + 0.114 * ink[2]
+  const bgLum = 0.299 * bg[0] + 0.587 * bg[1] + 0.114 * bg[2]
+  if (inkLum >= 220 && bgLum <= 178) return '#ffffff'
+  if (Math.abs(inkLum - bgLum) >= 105) return inkCss
+  return bgLum < 140 ? '#fcfcfc' : '#141414'
+}
+
 function escapeSvgText(s: string): string {
-  return s
+  return sanitizeOverlayText(s)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -593,14 +628,39 @@ export async function widenAlongFill(
       return x2 > other.x + 2 && x1 < other.x + other.width - 2
     })
   const needWidth = Math.max(right - left, minWidth)
+  // Giữ khoảng thở tối thiểu (10–18px) trước mép ảnh sản phẩm / mảng màu khác để chữ không dính sát ảnh.
+  const edgeGutter = Math.max(10, Math.min(18, Math.round(imageWidth * 0.015)))
+  const origLeft = left
+  const origRight = right
   while (right + 4 <= imageWidth && right - left < needWidth) {
-    if (hitsNeighbor(right, right + 4) || !stripMatches(right, Math.min(imageWidth, right + 4))) break
-    right += 4
+    const nextRight = Math.min(imageWidth, right + 4)
+    const probeEnd = Math.min(imageWidth, nextRight + edgeGutter)
+    const probeStart = Math.max(right, probeEnd - 2)
+    if (
+      hitsNeighbor(right, nextRight) ||
+      !stripMatches(right, nextRight) ||
+      (probeEnd > nextRight && !stripMatches(probeStart, probeEnd))
+    ) {
+      break
+    }
+    right = nextRight
   }
   while (left - 4 >= 0 && right - left < needWidth) {
-    if (hitsNeighbor(left - 4, left) || !stripMatches(Math.max(0, left - 4), left)) break
-    left -= 4
+    const nextLeft = Math.max(0, left - 4)
+    const probeStart = Math.max(0, nextLeft - edgeGutter)
+    const probeEnd = Math.min(left, probeStart + 2)
+    if (
+      hitsNeighbor(nextLeft, left) ||
+      !stripMatches(nextLeft, left) ||
+      (probeStart < nextLeft && !stripMatches(probeStart, probeEnd))
+    ) {
+      break
+    }
+    left = nextLeft
   }
+  // Nếu vẫn cần thêm vài px nhưng không đè biên ảnh gốc thì giữ tối thiểu origLeft/origRight
+  left = Math.min(left, origLeft)
+  right = Math.max(right, origRight)
   return { x: left, y, width: Math.max(1, right - left), height }
 }
 
@@ -2113,6 +2173,34 @@ export async function overlayTranslatedText(
         }
       }
     }
+    // Đồng bộ lề trái cho các cột chữ xếp dọc (VD: danh sách điểm nổi bật / thông số cạnh ảnh sản phẩm)
+    // để các dòng trong cùng cột thẳng hàng tăm tắp thay vì dòng thụt ra dòng thụt vào.
+    const colCandidates = drawItems.filter(
+      (it) => !it.specRow && !it.tableCell && it.eraseBox && (it.translatedText || '').trim()
+    )
+    const visitedCol = new Set<(typeof colCandidates)[number]>()
+    for (const seed of colCandidates) {
+      if (visitedCol.has(seed)) continue
+      const group = colCandidates.filter(
+        (other) => !visitedCol.has(other) && Math.abs(other.bbox.x - seed.bbox.x) <= 18
+      )
+      if (group.length < 2) continue
+      // Chỉ tính là cột dọc khi các mục nằm trên các hàng khác nhau (không cùng 1 hàng ngang)
+      const distinctRows = new Set(group.map((g) => Math.round(g.bbox.y / 24)))
+      if (distinctRows.size < 2) continue
+      for (const member of group) visitedCol.add(member)
+      const sortedOrigX = group.map((g) => Math.round(g.bbox.x)).sort((a, b) => a - b)
+      const colOriginX = sortedOrigX[Math.floor(sortedOrigX.length / 2)]!
+      for (const member of group) {
+        const eb = member.eraseBox!
+        // Nếu dòng có đủ chỗ từ colOriginX sang phải thì neo thẳng hàng tại colOriginX
+        const rightEdge = eb.x + eb.width
+        if (colOriginX >= eb.x && rightEdge - colOriginX >= Math.max(48, Math.round(member.bbox.width * 0.85))) {
+          member.textAlign = 'start'
+          member.textOriginX = colOriginX
+        }
+      }
+    }
   }
   const iconPatches: Array<{ input: Buffer; top: number; left: number }> = []
   const specIconRights: number[] = []
@@ -2159,10 +2247,11 @@ export async function overlayTranslatedText(
             `<tspan x="50%" y="${plateStart + index * lineHeight}">${escapeSvgText(line)}</tspan>`
         )
         .join('')
+      const plateWeight = fontSize >= 34 && item.lockedLines.length <= 2 ? ' font-weight="700"' : ''
       const plateSvg = Buffer.from(
         `<svg width="${Math.max(1, Math.round(box.width))}" height="${Math.max(1, Math.round(box.height))}" xmlns="http://www.w3.org/2000/svg">
           <rect width="100%" height="100%" fill="#ffffff"/>
-          <text text-anchor="middle" font-size="${fontSize}" font-family="Arial, sans-serif" fill="${item.drawInk || '#000000'}">${plateSpans}</text>
+          <text text-anchor="middle" font-size="${fontSize}"${plateWeight} font-family="${OVERLAY_FONT_FAMILY}" fill="${ensureReadableOverlayInk(item.drawInk || '#000000', '#ffffff')}">${plateSpans}</text>
         </svg>`
       )
       const platePng = await sharp(plateSvg).png().toBuffer()
@@ -2304,10 +2393,11 @@ export async function overlayTranslatedText(
             `<tspan x="50%" y="${plateStart + index * plate.lineHeight}">${escapeSvgText(line)}</tspan>`
         )
         .join('')
+      const photoWeight = plate.fontSize >= 34 && plate.lines.length <= 2 ? ' font-weight="700"' : ''
       const plateSvg = Buffer.from(
         `<svg width="${plate.width}" height="${plate.height}" xmlns="http://www.w3.org/2000/svg">
           <rect width="100%" height="100%" fill="rgb(${rgb.join(',')})"/>
-          <text text-anchor="middle" font-size="${plate.fontSize}" font-family="Arial, sans-serif" fill="${photoColor}">${plateSpans}</text>
+          <text text-anchor="middle" font-size="${plate.fontSize}"${photoWeight} font-family="${OVERLAY_FONT_FAMILY}" fill="${photoColor}">${plateSpans}</text>
         </svg>`
       )
       const platePng = await sharp(plateSvg).png().toBuffer()
@@ -2383,6 +2473,7 @@ export async function overlayTranslatedText(
       }
     }
     if (item.drawInk) textColor = item.drawInk
+    textColor = ensureReadableOverlayInk(textColor, fillColor)
     if (!item.skipFill) {
       const background = Buffer.from(
         `<svg width="${drawW}" height="${drawH}" xmlns="http://www.w3.org/2000/svg">
@@ -2535,9 +2626,10 @@ export async function overlayTranslatedText(
       )
       .join('')
 
+    const titleWeight = fontSize >= 34 && Math.max(1, lines.length) <= 2 ? ' font-weight="700"' : ''
     const svg = Buffer.from(
       `<svg width="${textBox.width}" height="${textBox.height}" xmlns="http://www.w3.org/2000/svg">
-        <text text-anchor="${fittedInBox ? 'start' : 'middle'}" font-size="${fontSize}" font-family="Arial, sans-serif"
+        <text text-anchor="${fittedInBox ? 'start' : 'middle'}" font-size="${fontSize}"${titleWeight} font-family="${OVERLAY_FONT_FAMILY}"
           fill="${textColor}" stroke="${fittedInBox || caption ? 'none' : strokeColor}" stroke-width="${strokeWidth}"
           paint-order="stroke fill">${fittedSpans}</text>
       </svg>`

@@ -1357,7 +1357,7 @@ export function PartnerSiteShopShell(props: PartnerSiteShopShellProps) {
     <PartnerSiteChatWidgetProvider
       chatPath={props.chatPath}
       shopName={props.title}
-      logoUrl={props.logoUrl}
+      logoUrl={props.theme.chatIconLogoUrl || props.logoUrl}
       locale={props.locale}
       listenLandingPostMessage
       hideLauncher={

@@ -47,7 +47,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ slug: stri
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type',
-        'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=86400',
+        'Cache-Control': 'no-store',
       },
     }
   )

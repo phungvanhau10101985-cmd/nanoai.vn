@@ -121,4 +121,20 @@ describe('image localization brand logo stamp (188)', () => {
     const out = await overlayBrandLogoOnProcessedImage(image, null)
     assert.equal(out, image)
   })
+
+  it('skips stamping logo over thin headline text at the top-right corner', async () => {
+    const logo = await solidPng(72, 36, { r: 255, g: 80, b: 0 })
+    const layout = brandLogoStampLayout(480, 220, 72, 36)
+    assert.ok(layout)
+    const headlineSvg = Buffer.from(
+      `<svg width="480" height="220" xmlns="http://www.w3.org/2000/svg">
+        <rect width="100%" height="100%" fill="#ffffff"/>
+        <text x="${layout.left + 4}" y="${layout.top + 22}" font-size="16" font-family="Arial, sans-serif" fill="#222222">Tam diem</text>
+      </svg>`
+    )
+    const banner = await sharp(headlineSvg).png().toBuffer()
+    assert.equal(await topRightCornerHasArtwork(banner, layout), true)
+    const out = await overlayBrandLogoOnProcessedImage(banner, logo)
+    assert.equal(Buffer.compare(out, banner), 0)
+  })
 })

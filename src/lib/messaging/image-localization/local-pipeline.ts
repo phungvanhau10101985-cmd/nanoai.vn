@@ -112,23 +112,73 @@ export async function translateImageLocTexts(
   return translateBlocksDeepseek(texts, language, userId)
 }
 
-async function translateBlocksDeepseek(
-  texts: string[],
-  language: string,
-  userId?: string | null
-): Promise<string[]> {
-  if (!texts.length) return []
-  const target = LANGUAGE_LABELS[language] || language || 'Vietnamese'
-  const translations: string[] = []
-  for (const text of texts) {
-    const cacheKey = `${language}:${text}`
-    const cached = imageLocTranslationCache.get(cacheKey)
-    if (cached !== undefined) {
-      translations.push(cached)
-      continue
+export function cleanTranslatedOutput(raw: string): string {
+  return String(raw || '')
+    .trim()
+    .replace(/^(?:Dịch|Bản dịch|Translation|Vietnamese|English|Chinese|Japanese|Korean):\s*/i, '')
+    .replace(/^["']|["']$/g, '')
+    .replace(/\u2103/g, '°C')
+    .replace(/\u2109/g, '°F')
+    .replace(/\s*[|/／]\s*$/g, '')
+    .replace(/[\u25a0-\u25a9\u25fb-\u25fe\ufffd□▪▫]+/g, ' ')
+    .replace(/(\d),\s+(\d)/g, '$1.$2')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+export function parseBatchTranslationsJson(raw: string, expectedCount: number): Map<number, string> | null {
+  if (!raw) return null
+  const cleaned = raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '').trim()
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(cleaned)
+  } catch {
+    const start = cleaned.indexOf('{')
+    const end = cleaned.lastIndexOf('}')
+    if (start < 0 || end <= start) return null
+    try {
+      parsed = JSON.parse(cleaned.slice(start, end + 1))
+    } catch {
+      return null
     }
-    const translated = await imageLocSmartRetry(async () => {
-      const prompt = `Translate the following short text into ${target} for an e-commerce product image:
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+  const rec = parsed as Record<string, unknown>
+  const out = new Map<number, string>()
+  const seq = rec.translations ?? rec.items
+  if (Array.isArray(seq)) {
+    seq.forEach((entry, idx) => {
+      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+        const obj = entry as Record<string, unknown>
+        const eid = Number(obj.id ?? idx)
+        const txt = cleanTranslatedOutput(String(obj.text ?? ''))
+        if (Number.isInteger(eid) && eid >= 0 && eid < expectedCount && txt) {
+          out.set(eid, txt)
+        }
+      } else if (typeof entry === 'string' && idx < expectedCount) {
+        const txt = cleanTranslatedOutput(entry)
+        if (txt) out.set(idx, txt)
+      }
+    })
+  } else {
+    for (const [k, v] of Object.entries(rec)) {
+      if (/^\d+$/.test(k)) {
+        const eid = Number(k)
+        const txt = cleanTranslatedOutput(String(v ?? ''))
+        if (eid >= 0 && eid < expectedCount && txt) out.set(eid, txt)
+      }
+    }
+  }
+  return out.size ? out : null
+}
+
+async function translateSingleBlockDeepseek(
+  text: string,
+  target: string,
+  userId?: string | null
+): Promise<string> {
+  return imageLocSmartRetry(async () => {
+    const prompt = `Translate the following short text into ${target} for an e-commerce product image:
 "${text}"
 REQUIREMENTS:
 1. Return ONLY the ${target} result. Do not repeat the prompt.
@@ -140,32 +190,109 @@ REQUIREMENTS:
 7. Do not add explanations, model codes, or SKUs that are not in the source.
 8. A short spec label must stay short enough for one line on the original row. Do not turn it into a sentence.
 9. A note or a full sentence must read as natural prose. Do not capitalize a word in the middle of the sentence.
-10. A poster slogan must stay one short line. Do not add adjectives that are not in the source.`
-      const res = await deepseekPartnerChat(
-        'You are a precise e-commerce image translator. Output only the translated text.',
-        prompt,
-        {
-          feature: 'image-localization-deepseek-translate',
+10. A poster slogan must stay one short line. Do not add adjectives that are not in the source.
+11. Format decimal percentages tightly without spaces (e.g., 2.5%, 0.5%, NOT 2, 5%). Use °C (not ℃). Use accurate garment/textile terms (e.g., 支 -> S or chi số sợi, 毛涤 -> len pha polyester, 导电纤维 -> sợi chống tĩnh điện, 花灰 -> xám tiêu, 板司呢 -> vải len dệt chéo mịn, 贡丝锦 -> vải tuytsi gấm mịn). Never output placeholder boxes like □.`
+    const res = await deepseekPartnerChat(
+      'You are a precise e-commerce image translator. Output only the translated text.',
+      prompt,
+      {
+        feature: 'image-localization-deepseek-translate',
+        userId: userId ?? null,
+        temperature: 0.1,
+        maxTokens: 400,
+      }
+    )
+    if ('error' in res && res.error) {
+      const msg = String(res.error)
+      if (/missing|not configured|api.?key/i.test(msg)) {
+        throw new ImageLocalizationError(`deepseek_missing_key: ${msg}`)
+      }
+      throw new ImageLocalizationError(`DeepSeek dịch lỗi: ${msg}`)
+    }
+    return cleanTranslatedOutput(String((res as { text?: string }).text || ''))
+  }, 'DeepSeek dịch ảnh')
+}
+
+async function translateBlocksDeepseek(
+  texts: string[],
+  language: string,
+  userId?: string | null
+): Promise<string[]> {
+  if (!texts.length) return []
+  const target = LANGUAGE_LABELS[language] || language || 'Vietnamese'
+
+  // Gom các khối chữ chưa có trong cache để dịch gộp 1 request JSON / ảnh (nhanh 5-8x, đồng nhất ngữ cảnh)
+  const uncached: Array<{ text: string; cacheKey: string }> = []
+  const seenKeys = new Set<string>()
+  for (const text of texts) {
+    const cacheKey = `${language}:${text}`
+    if (!imageLocTranslationCache.has(cacheKey) && !seenKeys.has(cacheKey)) {
+      seenKeys.add(cacheKey)
+      uncached.push({ text, cacheKey })
+    }
+  }
+
+  if (uncached.length >= 2) {
+    const system = `You are a precise e-commerce product image translator translating all text blocks of ONE image into ${target}.
+Return ONLY valid JSON: {"translations":[{"id":0,"text":"..."}, ...]}.
+RULES:
+1. Keep exact item \`id\` for every input item. Output ZERO Chinese characters.
+2. Preserve all numbers, measurements (45kg, 5cm, 280G, 100S), model codes, and abbreviations (NC, NO).
+3. Format decimal percentages tightly (2.5%, 0.5%, NOT 2, 5%). Use °C (not ℃). Never output □.
+4. Use accurate garment/textile terms (支 -> S, 毛涤 -> len pha polyester, 导电纤维 -> sợi chống tĩnh điện, 花灰 -> xám tiêu, 板司呢 -> vải len dệt chéo mịn, 贡丝锦 -> vải tuytsi gấm mịn).
+5. Keep short spec labels concise for one line; keep full sentences natural and coherent across lines of the same image. Do not repeat bilingual glosses.`
+
+    const chunkSize = 35
+    for (let start = 0; start < uncached.length; start += chunkSize) {
+      const chunk = uncached.slice(start, start + chunkSize)
+      const user = JSON.stringify({
+        items: chunk.map((item, idx) => ({ id: idx, text: item.text })),
+      })
+      try {
+        const res = await deepseekPartnerChat(system, user, {
+          feature: 'image-localization-deepseek-translate-batch',
           userId: userId ?? null,
           temperature: 0.1,
-          maxTokens: 400,
+          maxTokens: 2500,
+        })
+        if ('error' in res && res.error) {
+          const msg = String(res.error)
+          if (/missing|not configured|api.?key/i.test(msg)) {
+            throw new ImageLocalizationError(`deepseek_missing_key: ${msg}`)
+          }
+          console.warn('[image-localization] DeepSeek batch dịch lỗi, chuyển fallback dịch lẻ:', msg)
+          break
         }
-      )
-      if ('error' in res && res.error) {
-        const msg = String(res.error)
-        if (/missing|not configured|api.?key/i.test(msg)) {
-          throw new ImageLocalizationError(`deepseek_missing_key: ${msg}`)
+        const parsed = parseBatchTranslationsJson(String((res as { text?: string }).text || ''), chunk.length)
+        if (!parsed) {
+          console.warn('[image-localization] DeepSeek batch trả JSON không hợp lệ, chuyển fallback dịch lẻ')
+          break
         }
-        throw new ImageLocalizationError(`DeepSeek dịch lỗi: ${msg}`)
+        for (const [idx, tr] of parsed.entries()) {
+          if (tr && !hasChineseText(tr)) {
+            imageLocTranslationCache.set(chunk[idx].cacheKey, tr)
+          }
+        }
+      } catch (error) {
+        raiseIfFatalDependency(error)
+        if (error instanceof ImageLocalizationError && /deepseek_missing_key/i.test(error.message)) {
+          throw error
+        }
+        console.warn('[image-localization] DeepSeek batch ngoại lệ, chuyển fallback dịch lẻ:', error)
+        break
       }
-      return String((res as { text?: string }).text || '')
-        .trim()
-        .replace(/^(?:Dịch|Bản dịch|Translation|Vietnamese|English|Chinese|Japanese|Korean):\s*/i, '')
-        .replace(/^["']|["']$/g, '')
-        .replace(/\s*[|/／]\s*$/g, '')
-        .replace(/\s+/g, ' ')
-        .trim()
-    }, 'DeepSeek dịch ảnh')
+    }
+  }
+
+  const translations: string[] = []
+  for (const text of texts) {
+    const cacheKey = `${language}:${text}`
+    const cached = imageLocTranslationCache.get(cacheKey)
+    if (cached !== undefined) {
+      translations.push(cached)
+      continue
+    }
+    const translated = await translateSingleBlockDeepseek(text, target, userId)
     imageLocTranslationCache.set(cacheKey, translated)
     translations.push(translated)
   }

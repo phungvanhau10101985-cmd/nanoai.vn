@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { isEphemeralStudioResultUrl } from '@/lib/messaging/guest-chat-image'
-import { applyChatIconLogoToHtml, applyChatIconLogoToProject, firstShopLogoSrcInHtml, stampChatLogoFallbackInHtml } from './apply-chat-icon-logo'
+import {
+  applyChatIconLogoToHtml,
+  applyChatIconLogoToProject,
+  clearChatIconLogoInHtml,
+  clearChatIconLogoInProject,
+  firstShopLogoSrcInHtml,
+  stampChatLogoFallbackInHtml,
+} from './apply-chat-icon-logo'
 
 const ICON = 'https://cdn.example.com/chat-icon.png'
 const NEXT = 'https://cdn.example.com/chat-icon-2.png'
@@ -82,5 +89,43 @@ describe('apply-chat-icon-logo', () => {
       )
     ).toBe(true)
     expect(isEphemeralStudioResultUrl('https://cdn.nanoai.vn/messaging-partner/p/logo.png')).toBe(false)
+  })
+
+  it('clears Chat mua img and restores default SVG without touching shop logo', () => {
+    const html = `<a class="pw-brand"><img class="pw-logo" src="https://cdn.example.com/shop.png" alt="Shop"/></a>
+  <button type="button" data-pw-chrome-btn="chat" data-pw-chat-icon-logo="1">
+    <span class="pw-chrome-icon-wrap"><img class="pw-chrome-chat-logo" src="${ICON}" data-pw-chat-logo-fallback="https://cdn.example.com/shop.png" alt="" /><span class="pw-cart-badge" hidden>0</span></span>
+  </button>`
+    const cleared = clearChatIconLogoInHtml(html)
+    expect(cleared).not.toContain('pw-chrome-chat-logo')
+    expect(cleared).not.toContain(ICON)
+    expect(cleared).not.toContain('data-pw-chat-icon-logo')
+    expect(cleared).toContain('<svg class="pw-shop-nav-icon"')
+    expect(cleared).toContain('pw-cart-badge')
+    expect(cleared).toContain('https://cdn.example.com/shop.png')
+  })
+
+  it('clears chat icon across every device HTML file in a project', () => {
+    const project = clearChatIconLogoInProject({
+      entryPath: 'index.html',
+      files: [
+        {
+          path: 'index.html',
+          kind: 'html',
+          content: `<button data-pw-chrome-btn="chat" data-pw-chat-icon-logo="1"><span class="pw-chrome-icon-wrap"><img class="pw-chrome-chat-logo" src="${ICON}"/></span></button>`,
+        },
+        {
+          path: 'index.mobile.html',
+          kind: 'html',
+          content: `<button data-pw-chrome-btn="chat" data-pw-chat-icon-logo="1"><span class="pw-chrome-icon-wrap"><img class="pw-chrome-chat-logo" src="${ICON}"/></span></button>`,
+        },
+      ],
+    })
+    for (const f of project.files) {
+      expect(f.content).not.toContain('pw-chrome-chat-logo')
+      expect(f.content).not.toContain(ICON)
+      expect(f.content).not.toContain('data-pw-chat-icon-logo')
+      expect(f.content).toContain('<svg class="pw-shop-nav-icon"')
+    }
   })
 })

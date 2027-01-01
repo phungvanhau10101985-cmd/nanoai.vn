@@ -15,6 +15,11 @@ import { splitTallImageIfNeeded, vstackImageParts } from './split-tall-image'
 import { probeModelLabel } from './probe-report'
 import sharp from 'sharp'
 import { overlayBrandLogoOnProcessedImage, loadImageLocBrandLogoBytes } from './overlay-brand-logo'
+import {
+  imageLocTemplateSheetEnabled,
+  templateSheetKinds,
+  tryRenderSheetTemplate,
+} from './sheet-template-renderer'
 
 export async function downloadLocalizationImage(url: string): Promise<{ bytes: Buffer; filename: string }> {
   const normalized = normalizeImageUrl(url)
@@ -313,14 +318,6 @@ export async function processPreparedImage(
     consult_sources: consultSources,
   })
   throwIfCancelled(ctx)
-  const parts = await splitTallImageIfNeeded({ bytes, blocks, filename })
-  const apparelSheet = Boolean(ctx.apparelProduct) && imageLocSheetKinds(blocks).length > 0
-
-  const outcomes: PartOutcome[] = []
-  for (const part of parts) {
-    throwIfCancelled(ctx)
-    outcomes.push(await transformImageBytes(ctx, part.bytes, part.filename, part.blocks, normalized, apparelSheet))
-  }
 
   const finishProcessed = async (out: Buffer, message: string): Promise<ImageProcessResult> => {
     let withLogo = out
@@ -339,6 +336,40 @@ export async function processPreparedImage(
       imageBytes: withLogo,
     })
     return withConsult({ original_url: normalized, final_url: finalUrl, status: 'processed', message })
+  }
+
+  // Radio local: ảnh bảng size / giặt ủi / bảng thông số chuẩn -> vẽ mới 100% bằng Template Vector trên toàn khung trước khi cắt ảnh dài
+  const strictSheetKinds = templateSheetKinds(blocks)
+  if (!ctx.allowsAi && strictSheetKinds.length > 0 && imageLocTemplateSheetEnabled()) {
+    const fullCls = classifyImage(blocks, [], normalized)
+    if (fullCls.type === 'delete') {
+      return withConsult({
+        original_url: normalized,
+        final_url: null,
+        status: 'deleted',
+        message: `Xóa theo classifier: ${String(fullCls.details.detected_keyword || 'keyword')}`,
+      })
+    }
+    if (fullCls.type !== 'keep') {
+      const tmpl = await tryRenderSheetTemplate({
+        imageBytes: bytes,
+        blocks,
+        language: ctx.language,
+        userId: ctx.userId,
+      })
+      if (tmpl) {
+        return finishProcessed(tmpl.bytes, tmpl.message)
+      }
+    }
+  }
+
+  const parts = await splitTallImageIfNeeded({ bytes, blocks, filename })
+  const apparelSheet = Boolean(ctx.apparelProduct) && imageLocSheetKinds(blocks).length > 0
+
+  const outcomes: PartOutcome[] = []
+  for (const part of parts) {
+    throwIfCancelled(ctx)
+    outcomes.push(await transformImageBytes(ctx, part.bytes, part.filename, part.blocks, normalized, apparelSheet))
   }
 
   if (outcomes.every((o) => o.kind === 'deleted')) {
@@ -439,6 +470,7 @@ export async function localizeStandaloneImage(
   const cls = classifyImage(blocks, [], 'probe://local')
   await log(`Classifier ${cls.type}: ${cls.reason}`)
   const kinds = imageLocSheetKinds(blocks)
+  const strictSheetKinds = templateSheetKinds(blocks)
   const apparelSheet = Boolean(ctx.apparelProduct) && kinds.length > 0
   const engine = selectLocalizationEngine({
     classification: cls.type,
@@ -448,23 +480,6 @@ export async function localizeStandaloneImage(
     apparelSheet,
   })
   const model = probeModelLabel(engine)
-  if (engine === 'ai') await log(`Engine GPT Image. ${model}`)
-  else if (engine === 'local') await log(`Engine local. ${model}`)
-  else if (engine === 'delete') await log(`Engine xóa cả ảnh. ${model}`)
-  else await log(`Engine giữ nguyên. ${model}`)
-  if (ctx.apparelProduct && !apparelSheet && engine === 'local') {
-    await log('Nhánh thời trang. Ảnh này không phải bảng size, hướng dẫn giặt hoặc bảng thông số, nên vẽ local.')
-  }
-  if (kinds.length > 0 && !ctx.apparelProduct && engine === 'local') {
-    await log('Nhánh không phải thời trang. Ảnh có bảng size, hướng dẫn giặt hoặc bảng thông số, nên vẽ local.')
-  }
-  if (engine === 'ai') await log('Đang gọi GPT Image.')
-  else if (engine === 'local') await log('Đang vẽ local.')
-
-  const outcomes: PartOutcome[] = []
-  for (const part of parts) {
-    outcomes.push(await transformImageBytes(ctx, part.bytes, part.filename, part.blocks, 'probe://local', apparelSheet))
-  }
   const base = {
     engine,
     model,
@@ -482,6 +497,40 @@ export async function localizeStandaloneImage(
       console.warn('[image-localization] đóng logo lên ảnh thử thất bại:', error)
       return out
     }
+  }
+
+  if (!ctx.allowsAi && strictSheetKinds.length > 0 && cls.type !== 'delete' && cls.type !== 'keep' && imageLocTemplateSheetEnabled()) {
+    await log('Phát hiện bảng size/giặt/thông số — đang vẽ mới 100% bằng Template Vector (DeepSeek JSON, 0đ AI ảnh).')
+    const tmpl = await tryRenderSheetTemplate({
+      imageBytes: bytes,
+      blocks,
+      language: ctx.language,
+      userId: ctx.userId,
+    })
+    if (tmpl) {
+      const merged = await withLogo(tmpl.bytes)
+      await log(`Kết quả đã vẽ: ${tmpl.message}`)
+      return { ...base, partCount: 1, status: 'processed', message: tmpl.message, bytes: merged }
+    }
+    await log('Template Vector không đạt kiểm định hoặc ảnh có ảnh sản phẩm nổi bật — chuyển về nhánh tiêu chuẩn.')
+  }
+
+  if (engine === 'ai') await log(`Engine GPT Image. ${model}`)
+  else if (engine === 'local') await log(`Engine local. ${model}`)
+  else if (engine === 'delete') await log(`Engine xóa cả ảnh. ${model}`)
+  else await log(`Engine giữ nguyên. ${model}`)
+  if (ctx.apparelProduct && !apparelSheet && engine === 'local') {
+    await log('Nhánh thời trang. Ảnh này không phải bảng size, hướng dẫn giặt hoặc bảng thông số, nên vẽ local.')
+  }
+  if (kinds.length > 0 && !ctx.apparelProduct && engine === 'local') {
+    await log('Nhánh không phải thời trang. Ảnh có bảng size, hướng dẫn giặt hoặc bảng thông số, nên vẽ local.')
+  }
+  if (engine === 'ai') await log('Đang gọi GPT Image.')
+  else if (engine === 'local') await log('Đang vẽ local.')
+
+  const outcomes: PartOutcome[] = []
+  for (const part of parts) {
+    outcomes.push(await transformImageBytes(ctx, part.bytes, part.filename, part.blocks, 'probe://local', apparelSheet))
   }
 
   if (outcomes.every((outcome) => outcome.kind === 'deleted')) {

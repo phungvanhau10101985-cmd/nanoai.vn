@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import sharp from 'sharp'
 import {
   clampSlotToNeighbors,
+  ensureReadableOverlayInk,
   fitLocalizedLabelText,
   fitPosterParagraphText,
   fitSolidPlateLayout,
@@ -18,6 +19,7 @@ import {
   overlayRegionIsFlatLightHeader,
   overlayRegionIsProductPhoto,
   overlayTranslatedText,
+  sanitizeOverlayText,
   type OverlayItem,
 } from '../../translate-overlay'
 
@@ -332,5 +334,39 @@ describe('translated text photo guard', () => {
     )
     assert.ok(grown.height > 16)
     assert.ok(grown.y + grown.height <= 52)
+  })
+
+  it('enforces readable contrast and sanitizes missing glyph boxes and decimal spacing', () => {
+    assert.equal(sanitizeOverlayText('Sợi mảnh dài □ 2, 5% Lycra 0, 5% sợi'), 'Sợi mảnh dài 2.5% Lycra 0.5% sợi')
+    assert.equal(ensureReadableOverlayInk('rgb(75, 82, 95)', 'rgb(28, 38, 62)'), '#fcfcfc')
+    assert.equal(ensureReadableOverlayInk('rgb(235, 235, 230)', 'rgb(252, 252, 252)'), '#141414')
+    assert.equal(ensureReadableOverlayInk('#ffffff', 'rgb(142, 156, 174)'), '#ffffff')
+  })
+
+  it('keeps a breathing gutter from a left photo edge when widening text', async () => {
+    const { widenAlongFill } = await import('../../translate-overlay')
+    const width = 400
+    const height = 100
+    const raw = Buffer.alloc(width * height * 3, 250)
+    // Ảnh tối ở nửa trái (x: 0..200), nền trắng ở nửa phải (x: 200..400)
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < 200; x++) {
+        const off = (y * width + x) * 3
+        raw[off] = 35
+        raw[off + 1] = 45
+        raw[off + 2] = 75
+      }
+    }
+    const image = await sharp(raw, { raw: { width, height, channels: 3 } }).png().toBuffer()
+    const widened = await widenAlongFill(
+      image,
+      { x: 240, y: 30, width: 120, height: 24 },
+      [250, 250, 250],
+      [],
+      width,
+      height,
+      260
+    )
+    assert.ok(widened.x >= 210, `expected >=10px gutter from photo edge x=200, got x=${widened.x}`)
   })
 })

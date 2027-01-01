@@ -119,7 +119,7 @@
     }
 
     function upgradeEmbedLogo(img) {
-      if (!img || !isPlatformEmbedLogo(logoUrl) || !widgetScriptOrigin) return
+      if (!img || !widgetScriptOrigin) return
       var slug = extractGuestSlugFromChatUrl(chatUrl)
       if (!slug) return
       var brandUrl = widgetScriptOrigin + '/api/messaging/guest/' + encodeURIComponent(slug) + '/brand'
@@ -133,6 +133,7 @@
             applyEmbedChatIcon(img, fromBrand)
             return null
           }
+          if (!isPlatformEmbedLogo(logoUrl)) return null
           return fetch(widgetScriptOrigin + '/embed/chat-icons.json', { credentials: 'omit', mode: 'cors' })
             .then(function (r) {
               return r.ok ? r.json() : null

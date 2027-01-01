@@ -7,6 +7,17 @@ export type PartnerSiteDepositPaymentDisplay =
   | { kind: 'bank'; bank_name: string; account_number: string; account_holder: string }
   | { kind: 'ewallet'; provider_label: string; account_name: string; account_number: string; qr_url: string }
 
+export type PartnerSiteCheckoutHandoffOrderLine = {
+  id: string
+  product_inventory_id?: string | null
+  product_name?: string | null
+  product_image_url?: string | null
+  product_url?: string | null
+  quantity?: number | null
+  variant_color?: string | null
+  variant_size?: string | null
+}
+
 export type PartnerSiteCheckoutHandoffOrder = {
   id: string
   status: string
@@ -22,6 +33,13 @@ export type PartnerSiteCheckoutHandoffOrder = {
   payment_qr_url?: string | null
   payment_method?: string | null
   product_name?: string | null
+  product_image_url?: string | null
+  product_inventory_id?: string | null
+  product_url?: string | null
+  quantity?: number | null
+  variant_color?: string | null
+  variant_size?: string | null
+  order_lines?: PartnerSiteCheckoutHandoffOrderLine[]
   promo_code?: string | null
   loyalty_tier_name?: string | null
   fulfillment_source?: 'vietnam' | 'china' | null
@@ -89,6 +107,32 @@ function asOrder(raw: unknown): PartnerSiteCheckoutHandoffOrder | null {
     payment_qr_url: typeof o.payment_qr_url === 'string' ? o.payment_qr_url : null,
     payment_method: typeof o.payment_method === 'string' ? o.payment_method : null,
     product_name: typeof o.product_name === 'string' ? o.product_name : null,
+    product_image_url: typeof o.product_image_url === 'string' ? o.product_image_url : null,
+    product_inventory_id: typeof o.product_inventory_id === 'string' ? o.product_inventory_id : null,
+    product_url: typeof o.product_url === 'string' ? o.product_url : null,
+    quantity: Number.isFinite(Number(o.quantity)) ? Number(o.quantity) : null,
+    variant_color: typeof o.variant_color === 'string' ? o.variant_color : null,
+    variant_size: typeof o.variant_size === 'string' ? o.variant_size : null,
+    order_lines: Array.isArray(o.order_lines)
+      ? o.order_lines.slice(0, 20).flatMap((row, idx): PartnerSiteCheckoutHandoffOrderLine[] => {
+          if (!row || typeof row !== 'object' || Array.isArray(row)) return []
+          const line = row as Record<string, unknown>
+          return [
+            {
+              id: typeof line.id === 'string' && line.id.trim() ? line.id.trim() : `line-${idx}`,
+              product_inventory_id:
+                typeof line.product_inventory_id === 'string' ? line.product_inventory_id : null,
+              product_name: typeof line.product_name === 'string' ? line.product_name : null,
+              product_image_url:
+                typeof line.product_image_url === 'string' ? line.product_image_url : null,
+              product_url: typeof line.product_url === 'string' ? line.product_url : null,
+              quantity: Number.isFinite(Number(line.quantity)) ? Number(line.quantity) : null,
+              variant_color: typeof line.variant_color === 'string' ? line.variant_color : null,
+              variant_size: typeof line.variant_size === 'string' ? line.variant_size : null,
+            },
+          ]
+        })
+      : undefined,
     promo_code: typeof o.promo_code === 'string' ? o.promo_code : null,
     loyalty_tier_name: typeof o.loyalty_tier_name === 'string' ? o.loyalty_tier_name : null,
     fulfillment_source: o.fulfillment_source === 'china' || o.fulfillment_source === 'vietnam' ? o.fulfillment_source : null,

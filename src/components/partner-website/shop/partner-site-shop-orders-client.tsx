@@ -37,6 +37,10 @@ import { shopCardDisplaySrc } from '@/lib/partner-website/shop/inventory-shop-de
 import { ShopCdnImg } from '@/components/ui/shop-cdn-img'
 import type { SiteOrderRow } from '@/lib/partner-website/shop/load-site-orders-for-request'
 import {
+  formatOrderVariantMeta,
+  resolveOrderDisplayItems,
+} from '@/lib/partner-website/shop/partner-site-order-items'
+import {
   PartnerSiteOrderEmsTracking,
   PartnerSiteOrderShipmentSteps,
   PartnerSiteOrderSplitGroup,
@@ -70,6 +74,13 @@ function stashListOrderRow(siteSlug: string, o: OrderRow) {
     subtotal_amount: o.subtotal_amount,
     payment_qr_url: o.payment_qr_url,
     product_name: o.product_name,
+    product_image_url: o.product_image_url,
+    product_inventory_id: o.product_inventory_id,
+    product_url: o.product_url,
+    quantity: o.quantity,
+    variant_color: o.variant_color,
+    variant_size: o.variant_size,
+    order_lines: o.order_lines,
     tracking_number: o.tracking_number,
     shipping_status: o.shipping_status,
   })
@@ -307,6 +318,11 @@ export function PartnerSiteShopOrdersClient({
           })
           const reviewHref = productHref
           const steps = genericShippingTimelineSteps(o.shipping_status, t)
+          const displayItems = resolveOrderDisplayItems(o)
+          const primaryItem = displayItems[0] ?? null
+          const primaryVariantMeta = primaryItem ? formatOrderVariantMeta(primaryItem, t) : ''
+          const primaryQty = primaryItem?.quantity || o.quantity || 0
+          const extraItems = displayItems.slice(1)
 
           return (
             <li key={o.id} className="pw-shop-order-card" data-pw-el={PW_EL.card}>
@@ -353,10 +369,47 @@ export function PartnerSiteShopOrdersClient({
                     siblings={o.sibling_orders}
                   />
                   <PartnerSiteOrderEmsTracking t={t} trackingNumber={o.tracking_number} />
-                  {o.quantity != null && o.quantity > 0 ? (
+                  {primaryVariantMeta ? <p className="pw-shop-muted">{primaryVariantMeta}</p> : null}
+                  {primaryQty > 0 ? (
                     <p className="pw-shop-muted">
-                      {t.orderQuantityLabel}: {o.quantity}
+                      {t.orderQuantityLabel}: {primaryQty}
                     </p>
+                  ) : null}
+                  {extraItems.length > 0 ? (
+                    <div
+                      style={{
+                        marginTop: 8,
+                        paddingTop: 8,
+                        borderTop: '1px solid var(--pw-border, #e5e7eb)',
+                        display: 'grid',
+                        gap: 6,
+                      }}
+                    >
+                      {extraItems.map((item) => {
+                        const itemHref = partnerSiteStorefrontProductHref(siteSlug, {
+                          inventoryId: item.product_inventory_id,
+                          name: item.product_name,
+                          productUrl: item.product_url,
+                          customDomain,
+                        })
+                        const itemMeta = formatOrderVariantMeta(item, t)
+                        return (
+                          <div key={item.key}>
+                            <strong>
+                              <PartnerSiteProductHitLink href={itemHref} className="pw-shop-product-hit-name">
+                                {item.product_name || t.orderIdLabel}
+                              </PartnerSiteProductHitLink>
+                            </strong>
+                            {itemMeta ? <p className="pw-shop-muted">{itemMeta}</p> : null}
+                            {item.quantity > 0 ? (
+                              <p className="pw-shop-muted">
+                                {t.orderQuantityLabel}: {item.quantity}
+                              </p>
+                            ) : null}
+                          </div>
+                        )
+                      })}
+                    </div>
                   ) : null}
                   {o.required_amount != null && o.required_amount > 0 ? (
                     <p>
@@ -410,6 +463,22 @@ export function PartnerSiteShopOrdersClient({
 
               {open && panel === 'detail' ? (
                 <div className="pw-shop-order-payment">
+                  {displayItems.length > 1 ? (
+                    <div style={{ marginBottom: 8, display: 'grid', gap: 4 }}>
+                      {displayItems.map((item) => {
+                        const itemMeta = formatOrderVariantMeta(item, t)
+                        return (
+                          <p key={item.key} className="pw-shop-muted" style={{ margin: 0 }}>
+                            <strong>{item.product_name || t.orderIdLabel}</strong>
+                            {itemMeta ? ` — ${itemMeta}` : ''}
+                            {item.quantity > 0 ? ` · ${t.orderQuantityLabel}: ${item.quantity}` : ''}
+                          </p>
+                        )
+                      })}
+                    </div>
+                  ) : primaryVariantMeta ? (
+                    <p className="pw-shop-muted">{primaryVariantMeta}</p>
+                  ) : null}
                   {o.shipping_address ? (
                     <p>
                       <strong>{t.orderAddressLabel}:</strong> {o.shipping_address}

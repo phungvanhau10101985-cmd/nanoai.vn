@@ -20,6 +20,7 @@ export type PartnerSiteGuestOrderPageBoot = {
   shipment_events?: unknown[]
   sibling_orders?: unknown[]
   catalog_items?: unknown[]
+  order_lines?: unknown[]
   can_confirm_received?: boolean
 }
 

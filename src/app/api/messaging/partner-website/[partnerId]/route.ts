@@ -36,6 +36,8 @@ import { durablePartnerChatIconLogoUrl } from '@/lib/messaging/guest-chat-image'
 import {
   applyChatIconLogoToHtml,
   applyChatIconLogoToProject,
+  clearChatIconLogoInHtml,
+  clearChatIconLogoInProject,
 } from '@/lib/partner-website/visual-editor/apply-chat-icon-logo'
 import {
   applySlotLogoToHtml,
@@ -150,6 +152,13 @@ async function persistFilledVisualDeviceFiles(
       changeNote: 'publish_fill_device_html',
     })) ?? existing
   )
+}
+
+async function invalidatePartnerSiteLogoCache(siteSlug?: string | null): Promise<void> {
+  const slug = String(siteSlug || '').trim()
+  if (!slug) return
+  revalidatePath(`/site/${slug}`, 'layout')
+  await bumpSiteCache(slug)
 }
 
 export async function GET(
@@ -362,6 +371,7 @@ export async function PATCH(
       changeNote: 'update_chat_icon_logo',
     })
     if (!updated) return NextResponse.json({ error: 'Could not save chat icon logo' }, { status: 500 })
+    await invalidatePartnerSiteLogoCache(updated.siteSlug)
     return NextResponse.json({ success: true, website: updated })
   }
 
@@ -391,26 +401,24 @@ export async function PATCH(
         changeNote: `update_logo_slot:${slot}`,
       })
       if (!updated) return NextResponse.json({ error: `Could not save ${slot}` }, { status: 500 })
+      await invalidatePartnerSiteLogoCache(updated.siteSlug)
       return NextResponse.json({ success: true, website: updated })
     }
 
     if (slot === 'chat') {
       const durableChat = logoUrl ? await durablePartnerChatIconLogoUrl(pid, logoUrl) : ''
-      const htmlLogo =
-        durableChat ||
-        (typeof existing.logoUrl === 'string' ? existing.logoUrl.trim() : '') ||
-        (typeof existing.theme.logoUrl === 'string' ? existing.theme.logoUrl.trim() : '')
       const nextTheme: PartnerWebsiteTheme = {
         ...existing.theme,
         chatIconLogoUrl: durableChat || null,
       }
-      const nextProject = isPersistableLogoUrl(htmlLogo)
-        ? applyChatIconLogoToProject(existing.project, htmlLogo)
-        : existing.project
-      const nextHtmlSource =
-        existing.htmlSource && isPersistableLogoUrl(htmlLogo)
-          ? applyChatIconLogoToHtml(existing.htmlSource, htmlLogo)
-          : existing.htmlSource
+      const nextProject = durableChat
+        ? applyChatIconLogoToProject(existing.project, durableChat)
+        : clearChatIconLogoInProject(existing.project)
+      const nextHtmlSource = existing.htmlSource
+        ? durableChat
+          ? applyChatIconLogoToHtml(existing.htmlSource, durableChat)
+          : clearChatIconLogoInHtml(existing.htmlSource)
+        : existing.htmlSource
       const updated = await updatePartnerWebsiteDraftPg({
         partnerId: pid,
         theme: nextTheme,
@@ -420,6 +428,7 @@ export async function PATCH(
         changeNote: 'update_logo_slot:chat',
       })
       if (!updated) return NextResponse.json({ error: 'Could not save logo' }, { status: 500 })
+      await invalidatePartnerSiteLogoCache(updated.siteSlug)
       return NextResponse.json({ success: true, website: updated })
     }
 
@@ -449,6 +458,7 @@ export async function PATCH(
       changeNote: `update_logo_slot:${slot}:${device}`,
     })
     if (!updated) return NextResponse.json({ error: 'Could not save logo' }, { status: 500 })
+    await invalidatePartnerSiteLogoCache(updated.siteSlug)
     return NextResponse.json({ success: true, website: updated })
   }
 

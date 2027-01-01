@@ -1,5 +1,6 @@
 import {
   fetchPartnerCheckoutGroupOrdersFromPg,
+  fetchPartnerOrderLinesFromPg,
   type PartnerOrderRow,
 } from '@/lib/db/messaging-partner-orders-pg'
 import { fetchPartnerOrderShipmentEventsFromPg } from '@/lib/db/messaging-partner-order-shipment-pg'
@@ -16,8 +17,14 @@ import { resolveCommerceOrderPartnerBySlug } from '@/lib/messaging/resolve-comme
 import { resolveWidgetOrderThreadFromCookies } from '@/lib/messaging/resolve-widget-order-thread'
 import type { PartnerSiteDepositPaymentDisplay } from '@/lib/partner-website/shop/partner-site-checkout-handoff'
 import { loadOrderCatalogContentItems, type OrderCatalogContentItem } from '@/lib/partner-website/shop/order-catalog-content'
+import {
+  hydrateOrderVariantFields,
+  toPublicPartnerOrderLines,
+  type PublicPartnerOrderLine,
+} from '@/lib/partner-website/shop/partner-site-order-items'
 
-export type GuestOrderPagePayload = Awaited<ReturnType<typeof buildGuestOrderDepositView>> & {
+export type GuestOrderPagePayload = Omit<Awaited<ReturnType<typeof buildGuestOrderDepositView>>, 'order'> & {
+  order: PartnerOrderRow & { order_lines?: PublicPartnerOrderLine[] }
   partner_display_name: string
   partner_slug: string
   shipment_events: Awaited<ReturnType<typeof fetchPartnerOrderShipmentEventsFromPg>>
@@ -26,6 +33,7 @@ export type GuestOrderPagePayload = Awaited<ReturnType<typeof buildGuestOrderDep
   can_cancel: boolean
   buyer_actions: ReturnType<typeof buyerOrderActions>
   catalog_items: OrderCatalogContentItem[]
+  order_lines: PublicPartnerOrderLine[]
 }
 
 export async function buildGuestOrderPagePayload(input: {
@@ -36,11 +44,13 @@ export async function buildGuestOrderPagePayload(input: {
 }): Promise<GuestOrderPagePayload> {
   const order = input.order
   const view = await buildGuestOrderDepositView({ partnerId: input.partnerId, order })
-  const [events, siblings, catalogItems] = await Promise.all([
+  const [events, siblings, catalogItems, orderLines] = await Promise.all([
     fetchPartnerOrderShipmentEventsFromPg(order.id),
     fetchPartnerCheckoutGroupOrdersFromPg(input.partnerId, order.checkout_group_id),
     loadOrderCatalogContentItems(input.partnerId, order),
+    fetchPartnerOrderLinesFromPg(order.id),
   ])
+  const publicOrderLines = toPublicPartnerOrderLines(orderLines)
   const buyerActions = buyerOrderActions({
     status: order.status,
     shippingStatus: order.shipping_status,
@@ -50,7 +60,10 @@ export async function buildGuestOrderPagePayload(input: {
   })
   return {
     ...view,
-    order: stripInternalOrderSource(view.order as unknown as Record<string, unknown>) as typeof view.order,
+    order: hydrateOrderVariantFields(
+      stripInternalOrderSource(view.order as unknown as Record<string, unknown>),
+      publicOrderLines
+    ) as unknown as PartnerOrderRow & { order_lines?: PublicPartnerOrderLine[] },
     payment_display: view.payment_display as PartnerSiteDepositPaymentDisplay | null,
     partner_display_name: input.partnerDisplayName,
     partner_slug: input.slug,
@@ -62,6 +75,7 @@ export async function buildGuestOrderPagePayload(input: {
     can_cancel: buyerActions.includes('cancel'),
     buyer_actions: buyerActions,
     catalog_items: catalogItems,
+    order_lines: publicOrderLines,
   }
 }
 

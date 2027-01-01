@@ -159,4 +159,24 @@ describe('apply-slot-logo', () => {
     )
     expect(next.chatIconLogoUrl).toBe(CHAT)
   })
+
+  it('clears chat slot across every device so inventory becomes empty', () => {
+    const cleared = applySlotLogoToProject(
+      {
+        entryPath: 'index.html',
+        files: [
+          { path: 'index.html', kind: 'html', content: headerHtml },
+          { path: 'index.mobile.html', kind: 'html', content: headerHtml },
+        ],
+      },
+      'chat',
+      ''
+    )
+    const inv = extractLogoInventoryFromProject(cleared, null, null, {
+      htmlSource: applySlotLogoToHtml(headerHtml, 'chat', ''),
+    })
+    expect(inv.chatUrl).toBe('')
+    expect(inv.header.desktop).toBe(HEADER)
+    expect(inv.footer.desktop).toBe(FOOTER)
+  })
 })

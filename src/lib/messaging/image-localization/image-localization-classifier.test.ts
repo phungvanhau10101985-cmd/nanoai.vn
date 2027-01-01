@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { classifyImage, convertJinWeightText, hasSizeTableContext, localBlocksNeedDraw } from './image-localization-classifier'
+import { parseBatchTranslationsJson } from './local-pipeline'
 import type { ImageLocOcrBlock } from './image-localization-types'
 import { collectInventoryImageRefs, uniqueImageUrls } from './collect-image-refs'
 import { normalizeImageUrl } from './image-localization-config'
@@ -92,6 +93,50 @@ describe('image localization classifier', () => {
     )
     assert.equal(draw.action, 'draw')
     assert.deepEqual(draw.blocks.map((block) => block.text), ['新款女装'])
+  })
+
+  it('keeps digit+Hanzi unit tokens (100支) and deletes 1688 buyer notices (购买须知)', () => {
+    const unit = localBlocksNeedDraw([{ text: '100支', bbox: [10, 10, 100, 45] }])
+    assert.equal(unit.action, 'draw')
+    assert.equal(unit.blocks.some((b) => b.text === '100支'), true)
+
+    const notice = localBlocksNeedDraw([{ text: '购买须知 平台补贴 买家承担运费', bbox: [10, 10, 300, 60] }])
+    assert.equal(notice.action, 'deleted')
+  })
+
+  it('avoids false deletes on foot-size spans, SKUs, and benign product/size phrases', () => {
+    const benignCases: ImageLocOcrBlock[][] = [
+      [{ text: '220225230235240245250', bbox: [10, 10, 300, 40] }, { text: '尺码对照表', bbox: [10, 50, 120, 80] }],
+      [{ text: '货号 K2026-1 羊毛面料', bbox: [0, 0, 160, 30] }],
+      [{ text: '高性价比羊毛西服', bbox: [0, 0, 160, 30] }],
+      [{ text: '秋冬换季必备外套', bbox: [0, 0, 160, 30] }],
+      [{ text: '内衬方便换洗', bbox: [0, 0, 160, 30] }],
+      [{ text: '推荐体重 50-60kg 尺码推荐', bbox: [0, 0, 200, 30] }],
+      [{ text: 'slick 顺滑面料', bbox: [0, 0, 160, 30] }],
+    ]
+    for (const blocks of benignCases) {
+      assert.notEqual(classifyImage(blocks, [], 'https://example.com/good.jpg').type, 'delete')
+    }
+    const forbiddenCases: ImageLocOcrBlock[][] = [
+      [{ text: '2022年新款上市', bbox: [0, 0, 160, 30] }],
+      [{ text: '热荐爆款', bbox: [0, 0, 100, 30] }],
+      [{ text: '批发价 99', bbox: [0, 0, 100, 30] }],
+      [{ text: 'Click here 抢购', bbox: [0, 0, 120, 30] }],
+      [{ text: '购买须知 买家承担运费', bbox: [0, 0, 180, 30] }],
+    ]
+    for (const blocks of forbiddenCases) {
+      assert.equal(classifyImage(blocks, [], 'https://example.com/bad.jpg').type, 'delete')
+    }
+  })
+
+  it('parses batched DeepSeek JSON translations and sanitizes Celsius and decimal spacing', () => {
+    const map = parseBatchTranslationsJson(
+      '```json\n{"translations":[{"id":0,"text":"Thiết kế ve nhọn 2, 5%"},{"id":1,"text":"Ủi tối đa 110\u2103 □"}]}\n```',
+      2
+    )
+    assert.ok(map)
+    assert.equal(map.get(0), 'Thiết kế ve nhọn 2.5%')
+    assert.equal(map.get(1), 'Ủi tối đa 110°C')
   })
 
   it('erases a return-policy cluster and still translates the other Chinese', () => {

@@ -221,7 +221,7 @@ export default async function PartnerSitePublicPage({ params, searchParams }: Pr
       allowScripts
       chatPath={site.chatPath}
       shopName={site.title}
-      logoUrl={site.logoUrl}
+      logoUrl={site.theme?.chatIconLogoUrl || site.logoUrl}
       locale={site.locale}
       inlineHtml={onCustomDomain}
       initialDevice={previewDevice}

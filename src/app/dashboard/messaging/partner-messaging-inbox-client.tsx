@@ -540,7 +540,11 @@ export function PartnerMessagingInboxClient({
   }
 
   return (
-    <div className="relative flex h-full min-h-0 flex-1 flex-col gap-1 max-md:gap-0">
+    <div
+      data-shop-inbox-root=""
+      data-keyboard-manual=""
+      className="relative flex h-full min-h-0 flex-1 flex-col gap-1 max-md:gap-0"
+    >
       <Dialog
         open={createChannelOpen}
         onOpenChange={(next) => {
@@ -1042,6 +1046,18 @@ export function PartnerMessagingInboxClient({
                   }}
                   onPasteImages={onPasteImages}
                   onPasteImageError={onPasteImageError}
+                  onFocus={() => {
+                    if (!isMobileLayout || !inboxNearBottomRef.current) return
+                    const scrollToEnd = () => {
+                      const scroller = messagesScrollRef.current
+                      if (!scroller) return
+                      scroller.scrollTop = scroller.scrollHeight
+                      inboxNearBottomRef.current = true
+                    }
+                    window.requestAnimationFrame(scrollToEnd)
+                    window.setTimeout(scrollToEnd, 180)
+                    window.setTimeout(scrollToEnd, 360)
+                  }}
                   placeholder={t.replyPlaceholder}
                   sendLabel={t.send}
                   showToolsLabel={chrome.showTools}

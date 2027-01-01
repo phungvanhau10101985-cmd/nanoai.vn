@@ -143,3 +143,35 @@ test('hub lite orders do not wipe product names from the orders page cache', () 
   assert.equal(cached?.orders[0]?.product_name, 'Túi xách')
   assert.equal(cached?.orders[0]?.shipping_status, 'packing')
 })
+
+test('orders browser cache preserves variant size, color, and order_lines across lite merges', () => {
+  const store = installMemoryStorage()
+  store.set('app_guest_account_id', 'acc-a')
+  writePartnerSiteAccountBrowserCache('demo-shop', {
+    orders: [
+      {
+        id: 'o2',
+        status: 'paid_verified',
+        product_name: 'Áo sơ mi',
+        variant_color: 'Đen',
+        variant_size: 'M',
+        order_lines: [
+          {
+            id: 'l1',
+            product_name: 'Áo sơ mi',
+            quantity: 1,
+            variant_color: 'Đen',
+            variant_size: 'M',
+          },
+        ],
+      },
+    ],
+  })
+  writePartnerSiteAccountBrowserCache('demo-shop', {
+    orders: [{ id: 'o2', status: 'paid_verified', shipping_status: 'packing', has_review: false }],
+  })
+  const cached = readPartnerSiteAccountBrowserCache('demo-shop')
+  assert.equal(cached?.orders[0]?.variant_size, 'M')
+  assert.equal(cached?.orders[0]?.variant_color, 'Đen')
+  assert.equal(cached?.orders[0]?.order_lines?.[0]?.variant_size, 'M')
+})

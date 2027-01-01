@@ -2,7 +2,11 @@ import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { getUserOrBypass } from '@/lib/auth'
 import { linkWidgetConversationsByGuestAccountEmailFromPg } from '@/lib/db/customer-care-pg'
-import { fetchWidgetOrdersForLinkedUserFromPg } from '@/lib/db/messaging-partner-orders-pg'
+import {
+  fetchPartnerOrderLinesMapFromPg,
+  fetchWidgetOrdersForLinkedUserFromPg,
+} from '@/lib/db/messaging-partner-orders-pg'
+import { hydrateOrderVariantFields } from '@/lib/partner-website/shop/partner-site-order-items'
 import { getCurrentWebLocale, getServerDictionary } from '@/lib/i18n/server'
 import { buildMetadata } from '@/lib/seo'
 import type { WebLocale } from '@/lib/i18n/config'
@@ -52,10 +56,10 @@ export default async function MyMessagingOrdersPage({
   if (email) {
     await linkWidgetConversationsByGuestAccountEmailFromPg(user.id, email)
   }
-  const orders = await fetchWidgetOrdersForLinkedUserFromPg(user.id)
+  const ordersRaw = await fetchWidgetOrdersForLinkedUserFromPg(user.id)
   const { t } = getServerDictionary()
 
-  if (orders === null) {
+  if (ordersRaw === null) {
     return (
       <>
         <Toaster />
@@ -68,6 +72,14 @@ export default async function MyMessagingOrdersPage({
       </>
     )
   }
+
+  const linesByOrder = ordersRaw.length
+    ? await fetchPartnerOrderLinesMapFromPg(ordersRaw.map((o) => o.id))
+    : {}
+  const orders = ordersRaw.map((row) => ({
+    ...row,
+    ...hydrateOrderVariantFields(row as unknown as Record<string, unknown>, linesByOrder[row.id]),
+  }))
 
   return (
     <>

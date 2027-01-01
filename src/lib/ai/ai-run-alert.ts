@@ -21,7 +21,17 @@ export function isAiApiStopped(error: unknown): boolean {
   return error instanceof AiApiStopped || (error instanceof Error && error.name === 'AiApiStopped')
 }
 
-type OpenIssue = { detail: string; sent_at: string; paused_at?: string }
+type OpenIssue = {
+  detail: string
+  sent_at: string
+  paused_at?: string
+  /** Chỉ có khi lỗi tạm thời: nghỉ ngắn. Không có thì nghỉ 1 giờ. */
+  pause_ms?: number
+  /** Số lần lỗi tạm thời liên tiếp, chưa lần nào chạy được xen giữa. */
+  fails?: number
+  /** Email gần nhất là về lỗi tạm thời, nên hết tiền sau đó vẫn phải báo ngay. */
+  temporary_mail?: boolean
+}
 
 function statePath(): string {
   return path.join(os.tmpdir(), 'nanoai-ai-run-alerts.json')
@@ -46,10 +56,10 @@ function due(sentAt: string, now: number): boolean {
   return now - sent >= DAY_MS
 }
 
-export function aiPauseActive(stamp: string, now = Date.now()): boolean {
+export function aiPauseActive(stamp: string, now = Date.now(), pauseMs = HOUR_MS): boolean {
   const sent = Date.parse(stamp || '')
   if (!Number.isFinite(sent)) return false
-  return now - sent < HOUR_MS
+  return now - sent < pauseMs
 }
 
 function pauseStamp(row: OpenIssue | undefined): string {
@@ -220,7 +230,7 @@ export function aiIsPaused(namePart = ''): boolean {
   const now = Date.now()
   return Object.entries(loadOpen()).some(([name, row]) => {
     if (needle && !sameAi(needle, name)) return false
-    return aiPauseActive(pauseStamp(row), now)
+    return aiPauseActive(pauseStamp(row), now, row.pause_ms)
   })
 }
 
@@ -279,10 +289,10 @@ export function aiPauseRetryAt(namePart = ''): string {
   for (const [name, row] of Object.entries(loadOpen())) {
     if (needle && !sameAi(needle, name)) continue
     const stamp = pauseStamp(row)
-    if (!aiPauseActive(stamp, now)) continue
+    if (!aiPauseActive(stamp, now, row.pause_ms)) continue
     const sent = Date.parse(stamp)
     if (!Number.isFinite(sent)) continue
-    latest = Math.max(latest, sent + HOUR_MS)
+    latest = Math.max(latest, sent + (row.pause_ms ?? HOUR_MS))
   }
   return latest ? new Date(latest).toISOString() : ''
 }
@@ -315,8 +325,8 @@ export async function notifyAiDown(model: string, detail: string): Promise<void>
   const open = loadOpen()
   const row = open[name]
   const pausedAt = new Date(now).toISOString()
-  if (row && !due(row.sent_at, now)) {
-    open[name] = { ...row, detail: message, paused_at: pausedAt }
+  if (row && !due(row.sent_at, now) && !(row.temporary_mail && !aiFailureIsTemporary(message))) {
+    open[name] = { detail: message, sent_at: row.sent_at, paused_at: pausedAt, temporary_mail: row.temporary_mail }
     saveOpen(open)
     sending.delete(name)
     return
@@ -324,6 +334,10 @@ export async function notifyAiDown(model: string, detail: string): Promise<void>
   open[name] = { detail: message, sent_at: pausedAt, paused_at: pausedAt }
   saveOpen(open)
   sending.delete(name)
+  await mailAiDown(name, message)
+}
+
+async function mailAiDown(name: string, message: string, action = ''): Promise<void> {
   if (!isSmtpConfigured()) return
   const recipients = await adminEmails()
   const info = describeAiFailure(name, message)
@@ -334,10 +348,57 @@ export async function notifyAiDown(model: string, detail: string): Promise<void>
     `Dịch vụ: ${info.provider}`,
     `Lỗi từ nhà cung cấp: ${info.sentence}`,
     '',
-    info.action,
+    action || info.action,
     'Còn lỗi thì sau 24 giờ gửi lại email này.',
   ].join('\n')
   await Promise.all(recipients.map((to) => sendSmtpMail({ to, subject, text }).catch(() => undefined)))
+}
+
+/** Rớt mạng, máy chủ AI bận, gọi dồn quá nhanh: thử lại được. Hết tiền, sai khóa, bị từ chối thì không. */
+export function aiFailureIsTemporary(detail: string): boolean {
+  if (/^http 40[123]\b/i.test((detail || '').trim())) return false
+  const kind = failureKind(detail)
+  return kind === 'other' || kind === 'quota'
+}
+
+/** Lần đầu gần như không nghỉ để lượt gọi lại ngay sau đó chạy được; lỗi tiếp mới giãn dần, tối đa 15 phút. */
+const TEMPORARY_PAUSE_MS = [1_000, 30_000, 2 * 60_000, 5 * 60_000, 15 * 60_000]
+
+/** Trả null khi đang trong giờ nghỉ: các lượt gọi lỗi cùng lúc chỉ tính một lần, và không rút ngắn lần nghỉ vì hết tiền. */
+export function nextTemporaryPause(
+  row: OpenIssue | undefined,
+  message: string,
+  now = Date.now()
+): { row: OpenIssue; mail: boolean } | null {
+  const stamp = pauseStamp(row)
+  if (row && aiPauseActive(stamp, now, row.pause_ms)) return null
+  const quota = failureKind(message) === 'quota'
+  const inARow = row?.fails && aiPauseActive(stamp, now) ? row.fails + 1 : 1
+  const fails = Math.max(inARow, quota ? 2 : 1)
+  const mail = (quota || fails >= TEMPORARY_PAUSE_MS.length) && due(row?.sent_at || '', now)
+  const at = new Date(now).toISOString()
+  return {
+    row: {
+      detail: message,
+      sent_at: mail ? at : row?.sent_at || '',
+      paused_at: at,
+      pause_ms: TEMPORARY_PAUSE_MS[Math.min(fails, TEMPORARY_PAUSE_MS.length) - 1],
+      fails,
+      temporary_mail: mail || row?.temporary_mail,
+    },
+    mail,
+  }
+}
+
+export async function noteAiTemporaryFailure(model: string, detail: string): Promise<void> {
+  const name = (model || 'AI').trim() || 'AI'
+  const message = redact(String(detail || 'Không rõ lỗi').replace(/\s+/g, ' ').slice(0, 800))
+  const open = loadOpen()
+  const next = nextTemporaryPause(open[name], message)
+  if (!next) return
+  open[name] = next.row
+  saveOpen(open)
+  if (next.mail) await mailAiDown(name, message, 'Hệ thống tự thử lại, cách nhau tối đa 15 phút, chạy được là dùng tiếp ngay.')
 }
 
 export function markAiOk(model: string): void {

@@ -45,6 +45,17 @@ export type PartnerSiteCachedAddress = {
   is_default: boolean
 }
 
+export type PartnerSiteCachedOrderLine = {
+  id: string
+  product_inventory_id?: string | null
+  product_name?: string | null
+  product_image_url?: string | null
+  product_url?: string | null
+  quantity?: number | null
+  variant_color?: string | null
+  variant_size?: string | null
+}
+
 export type PartnerSiteCachedOrder = {
   id: string
   status?: string | null
@@ -53,6 +64,10 @@ export type PartnerSiteCachedOrder = {
   product_name?: string | null
   product_image_url?: string | null
   product_inventory_id?: string | null
+  product_url?: string | null
+  variant_color?: string | null
+  variant_size?: string | null
+  order_lines?: PartnerSiteCachedOrderLine[]
   required_amount?: number | null
   subtotal_amount?: number | null
   paid_amount?: number | null
@@ -208,11 +223,38 @@ function definedRecord<T extends Record<string, unknown>>(row: T): T {
   return next
 }
 
+function sanitizeOrderLine(raw: unknown, idx: number): PartnerSiteCachedOrderLine | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const o = raw as Record<string, unknown>
+  const id = clip(o.id, 80) || `line-${idx}`
+  const product_name = clipOrNull(o.product_name, 200)
+  const variant_color = clipOrNull(o.variant_color, 160)
+  const variant_size = clipOrNull(o.variant_size, 160)
+  const quantity = numOrNull(o.quantity)
+  if (!product_name && !variant_color && !variant_size && quantity == null) return null
+  return definedRecord({
+    id,
+    product_inventory_id: clipOrNull(o.product_inventory_id, 80),
+    product_name,
+    product_image_url: clipOrNull(o.product_image_url, 2000),
+    product_url: clipOrNull(o.product_url, 2000),
+    quantity,
+    variant_color,
+    variant_size,
+  })
+}
+
 function sanitizeOrder(raw: unknown): PartnerSiteCachedOrder | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const o = raw as Record<string, unknown>
   const id = clip(o.id, 80)
   if (!id) return null
+  const orderLines = Array.isArray(o.order_lines)
+    ? o.order_lines
+        .slice(0, 20)
+        .map((row, idx) => sanitizeOrderLine(row, idx))
+        .filter((row): row is PartnerSiteCachedOrderLine => Boolean(row))
+    : undefined
   return definedRecord({
     id,
     status: clipOrNull(o.status, 40),
@@ -221,6 +263,10 @@ function sanitizeOrder(raw: unknown): PartnerSiteCachedOrder | null {
     product_name: clipOrNull(o.product_name, 200),
     product_image_url: clipOrNull(o.product_image_url, 2000),
     product_inventory_id: clipOrNull(o.product_inventory_id, 80),
+    product_url: clipOrNull(o.product_url, 2000),
+    variant_color: clipOrNull(o.variant_color, 160),
+    variant_size: clipOrNull(o.variant_size, 160),
+    order_lines: orderLines?.length ? orderLines : undefined,
     required_amount: numOrNull(o.required_amount),
     subtotal_amount: numOrNull(o.subtotal_amount),
     paid_amount: numOrNull(o.paid_amount),
@@ -241,6 +287,10 @@ function mergeOrderRow(old: PartnerSiteCachedOrder | undefined, row: PartnerSite
     product_name: row.product_name || old.product_name,
     product_image_url: row.product_image_url || old.product_image_url,
     product_inventory_id: row.product_inventory_id || old.product_inventory_id,
+    product_url: row.product_url || old.product_url,
+    variant_color: row.variant_color || old.variant_color,
+    variant_size: row.variant_size || old.variant_size,
+    order_lines: row.order_lines?.length ? row.order_lines : old.order_lines,
     payment_reference: row.payment_reference || old.payment_reference,
     tracking_number: row.tracking_number || old.tracking_number,
     created_at: row.created_at || old.created_at,

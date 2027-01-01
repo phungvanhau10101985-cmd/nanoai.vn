@@ -21,6 +21,8 @@ import {
   visitorMergeClaimCacheKey,
   bumpSiteCache,
   withInventoryShopCache,
+  withSiteChromeCache,
+  withSiteHtmlCache,
   withSiteProcessMemo,
 } from '@/lib/cache/partner-shop-cache'
 
@@ -239,5 +241,40 @@ test('visitor merge claim key is per partner and pair', () => {
   assert.equal(HOST_RESOLVE_MISS_TTL_SEC, 15)
   assert.equal(MARKETING_BANNER_PUBLIC_TTL_SEC, 60)
   assert.equal(VISITOR_MERGE_CLAIM_TTL_SEC, 86400)
+})
+
+test('bumpSiteCache invalidates cached site chrome and HTML immediately', async () => {
+  const slug = `chat-logo-shop-${Date.now()}`
+  let htmlLoads = 0
+  let chromeLoads = 0
+  const loadHtml = () =>
+    withSiteHtmlCache({
+      slug,
+      pageKey: 'home',
+      device: 'desktop',
+      load: async () => {
+        htmlLoads += 1
+        return `<!DOCTYPE html><html><body><img class="pw-chrome-chat-logo" src="https://cdn.example/v${htmlLoads}.png"/></body></html>`
+      },
+    })
+  const loadChrome = () =>
+    withSiteChromeCache({
+      slug,
+      device: 'desktop',
+      load: async () => {
+        chromeLoads += 1
+        return { version: chromeLoads }
+      },
+    })
+
+  assert.match(await loadHtml(), /v1\.png/)
+  assert.deepEqual(await loadChrome(), { version: 1 })
+  assert.match(await loadHtml(), /v1\.png/)
+  assert.deepEqual(await loadChrome(), { version: 1 })
+
+  await bumpSiteCache(slug)
+
+  assert.match(await loadHtml(), /v2\.png/)
+  assert.deepEqual(await loadChrome(), { version: 2 })
 })
 

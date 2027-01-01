@@ -127,9 +127,14 @@ export async function bumpInventoryCache(partnerId: string | null | undefined): 
 export async function bumpSiteCache(slug: string | null | undefined): Promise<void> {
   const key = String(slug ?? '').trim().toLowerCase()
   if (!key) return
-  await redisIncr(siteVerKey(key))
   forgetMem(`pw:site:${key}:`)
   forgetSiteMemo(`pw:site:${key}:`)
+  const nextVer = await redisIncr(siteVerKey(key))
+  forgetMem(`pw:site:${key}:`)
+  forgetSiteMemo(`pw:site:${key}:`)
+  if (typeof nextVer === 'number' && Number.isFinite(nextVer) && nextVer > 0) {
+    writeMem(siteVerKey(key), 3600, String(Math.floor(nextVer)))
+  }
 }
 
 function bumpLater(task: Promise<unknown>): void {

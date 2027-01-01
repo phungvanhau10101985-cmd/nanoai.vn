@@ -38,6 +38,10 @@ import {
   runPartnerCustomerReminders,
   type PartnerCustomerReminderResult,
 } from '@/lib/messaging/partner-customer-reminders'
+import {
+  runPartnerSaleEndReminders,
+  type PartnerSaleEndReminderResult,
+} from '@/lib/messaging/partner-sale-end-reminders'
 import { runDuePartnerFulfillmentPulls } from '@/lib/messaging/partner-fulfillment-sync'
 import { runPartnerOrderLifecycleHook } from '@/lib/messaging/fulfillment/order-lifecycle-hook'
 import { partnerOrderShippingTransitionSql } from '@/lib/messaging/fulfillment/order-lifecycle-transition'
@@ -290,6 +294,7 @@ export async function runPartnerOrderFulfillmentCron(): Promise<{
   partnerFulfillmentSynced: number
   partnerFulfillmentUpdated: number
   customerReminders: PartnerCustomerReminderResult | null
+  saleEndReminders: PartnerSaleEndReminderResult | null
 }> {
   const advanced = await advanceDuePartnerOrderShipmentTimelines()
   const released = await releaseOverdueVietnamDepositHolds()
@@ -313,6 +318,13 @@ export async function runPartnerOrderFulfillmentCron(): Promise<{
   } catch (error) {
     console.warn('[runPartnerOrderFulfillmentCron] partner fulfillment pull', error)
   }
+  // Nhắc cọc sắp hết sale chạy trước: không theo giờ nghỉ 21h vì sale thường hết lúc 23:59.
+  let saleEndReminders: PartnerSaleEndReminderResult | null = null
+  try {
+    saleEndReminders = await runPartnerSaleEndReminders()
+  } catch (error) {
+    console.warn('[runPartnerOrderFulfillmentCron] sale-end reminders', error)
+  }
   let customerReminders: PartnerCustomerReminderResult | null = null
   try {
     customerReminders = await runPartnerCustomerReminders()
@@ -327,6 +339,7 @@ export async function runPartnerOrderFulfillmentCron(): Promise<{
     partnerFulfillmentSynced,
     partnerFulfillmentUpdated,
     customerReminders,
+    saleEndReminders,
   }
 }
 

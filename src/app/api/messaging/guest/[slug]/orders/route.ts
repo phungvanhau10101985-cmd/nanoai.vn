@@ -9,6 +9,7 @@ import { applyGuestIdentityToResponse } from '@/lib/messaging/guest-auth-session
 import { fetchGuestWidgetConversationIdFromPg } from '@/lib/db/customer-care-pg'
 import {
   fetchPartnerCheckoutGroupsMapFromPg,
+  fetchPartnerOrderLinesMapFromPg,
   fetchPartnerOrdersForConversationFromPg,
 } from '@/lib/db/messaging-partner-orders-pg'
 import { fetchPartnerOrderShipmentEventsForOrdersFromPg } from '@/lib/db/messaging-partner-order-shipment-pg'
@@ -18,6 +19,7 @@ import {
   stripInternalOrderSource,
 } from '@/lib/messaging/partner-order-notify-ui'
 import { fetchReviewedOrderIdsFromPg } from '@/lib/db/messaging-partner-reviews-pg'
+import { hydrateOrderVariantFields } from '@/lib/partner-website/shop/partner-site-order-items'
 import { isPgConfigured } from '@/lib/db/pool'
 
 export const dynamic = 'force-dynamic'
@@ -65,13 +67,16 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ slug: s
       return res
     }
     const orders = (await fetchPartnerOrdersForConversationFromPg(partnerId, convIdPg, 80)) ?? []
-    const reviewedIds = await fetchReviewedOrderIdsFromPg(
-      partnerId,
-      orders.map((o) => o.id).filter(Boolean)
-    )
-    const eventsByOrder = await fetchPartnerOrderShipmentEventsForOrdersFromPg(orders.map((o) => o.id))
-    const groupIds = orders.map((o) => o.checkout_group_id).filter((id): id is string => Boolean(id))
-    const siblingsByGroup = await fetchPartnerCheckoutGroupsMapFromPg(partnerId, groupIds)
+    const orderIds = orders.map((o) => o.id).filter(Boolean)
+    const [reviewedIds, eventsByOrder, siblingsByGroup, linesByOrder] = await Promise.all([
+      fetchReviewedOrderIdsFromPg(partnerId, orderIds),
+      fetchPartnerOrderShipmentEventsForOrdersFromPg(orderIds),
+      fetchPartnerCheckoutGroupsMapFromPg(
+        partnerId,
+        orders.map((o) => o.checkout_group_id).filter((id): id is string => Boolean(id))
+      ),
+      fetchPartnerOrderLinesMapFromPg(orderIds),
+    ])
     const enriched = orders.map((o) => {
       const events = eventsByOrder[o.id] || []
       const siblings = (o.checkout_group_id ? siblingsByGroup[o.checkout_group_id] || [] : []).filter(
@@ -86,7 +91,10 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ slug: s
         shipmentEvents: events,
       })
       return {
-        ...stripInternalOrderSource(o as unknown as Record<string, unknown>),
+        ...hydrateOrderVariantFields(
+          stripInternalOrderSource(o as unknown as Record<string, unknown>),
+          linesByOrder[o.id]
+        ),
         has_review: reviewedIds.has(o.id),
         buyer_actions: buyerActions,
         can_cancel: buyerActions.includes('cancel'),

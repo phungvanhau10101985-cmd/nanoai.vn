@@ -675,6 +675,33 @@ export async function fetchPartnerOrderLinesFromPg(orderId: string): Promise<Par
   }
 }
 
+export async function fetchPartnerOrderLinesMapFromPg(
+  orderIds: string[]
+): Promise<Record<string, PartnerOrderLineRow[]>> {
+  const ids = [...new Set(orderIds.map((id) => String(id || '').trim()).filter(Boolean))]
+  const out: Record<string, PartnerOrderLineRow[]> = {}
+  if (!isPgConfigured() || ids.length === 0) return out
+  try {
+    const rows = await pgQuery<Record<string, unknown>>(
+      `select ${ORDER_LINE_RETURNING}
+       from public.messaging_partner_order_lines l
+       left join public.messaging_partner_inventory i on i.id = l.product_inventory_id
+       where l.order_id = any($1::uuid[])
+       order by l.order_id asc, l.sort_order asc, l.created_at asc, l.id asc`,
+      [ids]
+    )
+    for (const row of rows) {
+      const mapped = mapOrderLineRow(row)
+      const list = out[mapped.order_id] || []
+      list.push(mapped)
+      out[mapped.order_id] = list
+    }
+  } catch (e) {
+    console.warn('[fetchPartnerOrderLinesMapFromPg]', e)
+  }
+  return out
+}
+
 export async function replacePartnerOrderLinesFromPg(
   orderId: string,
   lines: PartnerOrderLineUpsertInput[]

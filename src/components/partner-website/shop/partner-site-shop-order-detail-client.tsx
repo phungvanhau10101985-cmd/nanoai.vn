@@ -49,6 +49,11 @@ import {
   type ShopSiblingOrderView,
 } from '@/components/partner-website/shop/partner-site-order-fulfillment-bits'
 import { buyerOrderActions } from '@/lib/messaging/partner-order-notify-ui'
+import {
+  formatOrderVariantMeta,
+  resolveOrderDisplayItems,
+  type PublicPartnerOrderLine,
+} from '@/lib/partner-website/shop/partner-site-order-items'
 
 type DetailOrder = PartnerOrderDiscountFields & {
   id: string
@@ -67,6 +72,9 @@ type DetailOrder = PartnerOrderDiscountFields & {
   product_image_url?: string | null
   product_inventory_id?: string | null
   product_url?: string | null
+  variant_color?: string | null
+  variant_size?: string | null
+  order_lines?: PublicPartnerOrderLine[]
   customer_phone?: string | null
   quantity?: number | null
   promo_code?: string | null
@@ -85,6 +93,7 @@ type Props = {
   initialSiblings?: ShopSiblingOrderView[]
   initialCanConfirm?: boolean
   initialCatalogItems?: OrderCatalogContentItem[]
+  initialOrderLines?: PublicPartnerOrderLine[]
   shopName?: string
 }
 
@@ -122,6 +131,7 @@ export function PartnerSiteShopOrderDetailClient({
   initialSiblings = [],
   initialCanConfirm = false,
   initialCatalogItems = [],
+  initialOrderLines = [],
   shopName = '',
 }: Props) {
   const t = getPartnerSiteShopCopy(locale)
@@ -135,6 +145,7 @@ export function PartnerSiteShopOrderDetailClient({
   const [siblings, setSiblings] = useState<ShopSiblingOrderView[]>(initialSiblings)
   const [canConfirm, setCanConfirm] = useState(initialCanConfirm)
   const [catalogItems, setCatalogItems] = useState<OrderCatalogContentItem[]>(initialCatalogItems)
+  const [orderLines, setOrderLines] = useState<PublicPartnerOrderLine[]>(initialOrderLines)
   const [confirmBusy, setConfirmBusy] = useState(false)
   const [confirmStatus, setConfirmStatus] = useState('')
   const [brandName, setBrandName] = useState(shopName)
@@ -149,10 +160,13 @@ export function PartnerSiteShopOrderDetailClient({
     can_confirm_received?: boolean
     partner_display_name?: string
     catalog_items?: OrderCatalogContentItem[]
+    order_lines?: PublicPartnerOrderLine[]
   }) => {
     if (!json.order) return false
     setOrder(json.order)
     if (Array.isArray(json.catalog_items)) setCatalogItems(json.catalog_items)
+    if (Array.isArray(json.order_lines)) setOrderLines(json.order_lines)
+    else if (Array.isArray(json.order.order_lines)) setOrderLines(json.order.order_lines)
     if (json.partner_display_name?.trim()) setBrandName(json.partner_display_name.trim())
     setShipmentEvents(Array.isArray(json.shipment_events) ? json.shipment_events : [])
     setSiblings(Array.isArray(json.sibling_orders) ? json.sibling_orders : [])
@@ -180,6 +194,7 @@ export function PartnerSiteShopOrderDetailClient({
         sibling_orders?: ShopSiblingOrderView[]
         can_confirm_received?: boolean
         catalog_items?: OrderCatalogContentItem[]
+        order_lines?: PublicPartnerOrderLine[]
       }
       if (!res.ok || !json.order) {
         return
@@ -197,6 +212,11 @@ export function PartnerSiteShopOrderDetailClient({
     const handoff = readPartnerSiteCheckoutHandoff(siteSlug, orderId)
     if (!handoff?.order) return
     setOrder((prev) => prev ?? (handoff.order as DetailOrder))
+    if (Array.isArray(handoff.order.order_lines) && handoff.order.order_lines.length > 0) {
+      setOrderLines((prev) =>
+        prev.length > 0 ? prev : (handoff.order.order_lines as PublicPartnerOrderLine[])
+      )
+    }
     setLoading(false)
   }, [initialOrder, orderId, siteSlug])
 
@@ -210,6 +230,7 @@ export function PartnerSiteShopOrderDetailClient({
         sibling_orders: Array.isArray(boot.sibling_orders) ? (boot.sibling_orders as ShopSiblingOrderView[]) : [],
         can_confirm_received: boot.can_confirm_received === true,
         catalog_items: Array.isArray(boot.catalog_items) ? (boot.catalog_items as OrderCatalogContentItem[]) : [],
+        order_lines: Array.isArray(boot.order_lines) ? (boot.order_lines as PublicPartnerOrderLine[]) : undefined,
       })
     }
     const onReady = () => {
@@ -222,6 +243,7 @@ export function PartnerSiteShopOrderDetailClient({
         sibling_orders: Array.isArray(next.sibling_orders) ? (next.sibling_orders as ShopSiblingOrderView[]) : [],
         can_confirm_received: next.can_confirm_received === true,
         catalog_items: Array.isArray(next.catalog_items) ? (next.catalog_items as OrderCatalogContentItem[]) : [],
+        order_lines: Array.isArray(next.order_lines) ? (next.order_lines as PublicPartnerOrderLine[]) : undefined,
       })
     }
     window.addEventListener(PW_GUEST_ORDER_PAGE_READY_EVENT, onReady)
@@ -311,6 +333,11 @@ export function PartnerSiteShopOrderDetailClient({
     })
   )
 
+  const displayItems = resolveOrderDisplayItems({
+    ...order,
+    order_lines: orderLines.length > 0 ? orderLines : order.order_lines,
+  })
+
   return (
     <div>
       <PartnerSiteOrderGoogleCustomerReviews
@@ -343,14 +370,38 @@ export function PartnerSiteShopOrderDetailClient({
             <p>
               <strong>{t.depositPageCode.replace('{code}', code)}</strong>
             </p>
-            <PartnerSiteStorefrontProductHits
-              siteSlug={siteSlug}
-              customDomain={customDomain}
-              inventoryId={order.product_inventory_id}
-              name={order.product_name}
-              imageUrl={order.product_image_url}
-              productUrl={order.product_url}
-            />
+            {displayItems.length > 0 ? (
+              displayItems.map((item) => {
+                const variantMeta = formatOrderVariantMeta(item, t)
+                return (
+                  <div key={item.key}>
+                    <PartnerSiteStorefrontProductHits
+                      siteSlug={siteSlug}
+                      customDomain={customDomain}
+                      inventoryId={item.product_inventory_id}
+                      name={item.product_name}
+                      imageUrl={item.product_image_url}
+                      productUrl={item.product_url}
+                    />
+                    {variantMeta ? <p className="pw-shop-muted">{variantMeta}</p> : null}
+                    {item.quantity > 0 ? (
+                      <p className="pw-shop-muted">
+                        {t.orderQuantityLabel}: {item.quantity}
+                      </p>
+                    ) : null}
+                  </div>
+                )
+              })
+            ) : (
+              <PartnerSiteStorefrontProductHits
+                siteSlug={siteSlug}
+                customDomain={customDomain}
+                inventoryId={order.product_inventory_id}
+                name={order.product_name}
+                imageUrl={order.product_image_url}
+                productUrl={order.product_url}
+              />
+            )}
             <p>
               {t.orderStatusLabel}: <strong>{formatPartnerSiteOrderStatus(locale, order.status)}</strong>
             </p>

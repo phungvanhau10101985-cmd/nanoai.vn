@@ -75,7 +75,7 @@ export async function loadImageLocBrandLogoBytes(logoUrl?: string | null): Promi
   }
 }
 
-/** Góc đã có icon/chữ thì không dán logo đè lên điểm bán hàng. Nền phẳng vẫn nhận logo. */
+/** Góc đã có icon/chữ (kể cả tiêu đề nét mảnh) thì không dán logo đè lên. Nền phẳng vẫn nhận logo. */
 export async function topRightCornerHasArtwork(
   imageBytes: Buffer,
   layout: BrandLogoStampLayout
@@ -109,16 +109,25 @@ export async function topRightCornerHasArtwork(
       const value = gray[y * width + x]!
       if (x + 1 < width) {
         checks += 1
-        if (Math.abs(value - gray[y * width + x + 1]!) > 48) edges += 1
+        if (Math.abs(value - gray[y * width + x + 1]!) > 40) edges += 1
       }
       if (y + 1 < height) {
         checks += 1
-        if (Math.abs(value - gray[(y + 1) * width + x]!) > 48) edges += 1
+        if (Math.abs(value - gray[(y + 1) * width + x]!) > 40) edges += 1
       }
     }
   }
   const edgeRatio = checks ? edges / checks : 0
-  return std >= 14 && edgeRatio >= 0.012
+  if (std >= 10 && edgeRatio >= 0.005) return true
+  // Phát hiện nét chữ mảnh tương phản rõ trên nền trơn (VD: tiêu đề trên cùng góc phải)
+  const sorted = Float64Array.from(gray).sort()
+  const median = sorted[Math.floor(count / 2)] ?? mean
+  let outliers = 0
+  for (let i = 0; i < count; i++) {
+    if (Math.abs(gray[i]! - median) >= 42) outliers += 1
+  }
+  const outlierRatio = outliers / count
+  return outlierRatio >= 0.012 && edgeRatio >= 0.003
 }
 
 /** Dán logo đã chuẩn hóa lên góc phải trên của ảnh đã dịch. Lỗi overlay không được nuốt im lặng thành “không logo”. */

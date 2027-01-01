@@ -62,6 +62,7 @@ export default async function PartnerSiteOrderDetailPage({ params }: Props) {
         initialSiblings={initial?.sibling_orders ?? []}
         initialCanConfirm={initial?.can_confirm_received === true}
         initialCatalogItems={initial?.catalog_items ?? []}
+        initialOrderLines={initial?.order_lines ?? []}
         shopName={initial?.partner_display_name || shop.site.partnerDisplayName || shop.site.title}
       />
     </>

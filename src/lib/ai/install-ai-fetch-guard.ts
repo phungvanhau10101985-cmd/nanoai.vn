@@ -1,11 +1,13 @@
 import {
   AiApiStopped,
+  aiFailureIsTemporary,
   aiHost,
   aiIsPaused,
   aiStatusStops,
   aiWriteBypassesPause,
   isSlowReplyError,
   markAiOk,
+  noteAiTemporaryFailure,
   notifyAiDown,
 } from '@/lib/ai/ai-run-alert'
 
@@ -24,7 +26,7 @@ function requestMethod(input: RequestInfo | URL, init?: RequestInit): string {
   return 'GET'
 }
 
-/** Mọi fetch tới Gemini, OpenAI, DeepSeek: im lặng thì dừng và email admin. Trả chậm thì không khóa. */
+/** Mọi fetch tới Gemini, OpenAI, DeepSeek: hết tiền, sai khóa thì dừng và email admin; rớt mạng, máy chủ bận thì nghỉ ngắn rồi thử lại. Trả chậm thì không khóa. */
 export function installAiFetchGuard(): void {
   if (installed || typeof globalThis.fetch !== 'function') return
   installed = true
@@ -43,13 +45,14 @@ export function installAiFetchGuard(): void {
     } catch (error) {
       if (error instanceof AiApiStopped || isSlowReplyError(error)) throw error
       const detail = error instanceof Error ? error.message : String(error)
-      await notifyAiDown(host, detail)
+      await noteAiTemporaryFailure(host, detail)
       throw new AiApiStopped(`AI_API_STOPPED ${host}: ${detail}`)
     }
     if (aiStatusStops(response.status)) {
       const body = await response.clone().text().catch(() => '')
       const detail = `HTTP ${response.status} ${body.slice(0, 300)}`
-      await notifyAiDown(host, detail)
+      if (aiFailureIsTemporary(detail)) await noteAiTemporaryFailure(host, detail)
+      else await notifyAiDown(host, detail)
       throw new AiApiStopped(`AI_API_STOPPED ${host}: ${detail}`)
     }
     if (writing && response.ok) markAiOk(host)

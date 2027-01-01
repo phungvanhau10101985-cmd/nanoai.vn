@@ -1,6 +1,7 @@
 import { fetchGuestWidgetConversationIdFromPg } from '@/lib/db/customer-care-pg'
 import {
   fetchPartnerCheckoutGroupsMapFromPg,
+  fetchPartnerOrderLinesMapFromPg,
   fetchPartnerOrdersForConversationFromPg,
 } from '@/lib/db/messaging-partner-orders-pg'
 import { fetchPartnerOrderShipmentEventsForOrdersFromPg } from '@/lib/db/messaging-partner-order-shipment-pg'
@@ -10,6 +11,10 @@ import {
   publicOrderShipmentEvents,
   stripInternalOrderSource,
 } from '@/lib/messaging/partner-order-notify-ui'
+import {
+  hydrateOrderVariantFields,
+  type PublicPartnerOrderLine,
+} from '@/lib/partner-website/shop/partner-site-order-items'
 import { resolvePartnerStorefrontSaleIdentity } from '@/lib/partner-website/shop/partner-site-personalization'
 
 type BaseOrderRow = NonNullable<
@@ -26,6 +31,7 @@ export type SiteOrderRow = BaseOrderRow & {
   buyer_actions: ReturnType<typeof buyerOrderActions>
   shipment_events: Awaited<ReturnType<typeof fetchPartnerOrderShipmentEventsForOrdersFromPg>>[string]
   sibling_orders: SiblingOrderRow[]
+  order_lines?: PublicPartnerOrderLine[]
 }
 
 /** RSC first paint for order list — read existing account cookies, never finalize auth. */
@@ -44,7 +50,7 @@ export async function loadSiteOrdersForRequest(
   const orders =
     (await fetchPartnerOrdersForConversationFromPg(partnerId, conversationId, limit)) ?? []
   const orderIds = orders.map((order) => order.id).filter(Boolean)
-  const [reviewedIds, eventsByOrder, siblingsByGroup] = await Promise.all([
+  const [reviewedIds, eventsByOrder, siblingsByGroup, linesByOrder] = await Promise.all([
     fetchReviewedOrderIdsFromPg(partnerId, orderIds),
     fetchPartnerOrderShipmentEventsForOrdersFromPg(orderIds),
     fetchPartnerCheckoutGroupsMapFromPg(
@@ -53,6 +59,7 @@ export async function loadSiteOrdersForRequest(
         .map((order) => order.checkout_group_id)
         .filter((id): id is string => Boolean(id))
     ),
+    fetchPartnerOrderLinesMapFromPg(orderIds),
   ])
 
   return orders.map((order) => {
@@ -69,7 +76,10 @@ export async function loadSiteOrdersForRequest(
       shipmentEvents: events,
     })
     return {
-      ...stripInternalOrderSource(order as unknown as Record<string, unknown>),
+      ...hydrateOrderVariantFields(
+        stripInternalOrderSource(order as unknown as Record<string, unknown>),
+        linesByOrder[order.id]
+      ),
       has_review: reviewedIds.has(order.id),
       can_cancel: buyerActions.includes('cancel'),
       can_confirm_received: buyerActions.includes('confirm_received'),

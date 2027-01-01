@@ -54,6 +54,8 @@ import {
   type CartReminderOffer,
 } from '@/lib/messaging/partner-customer-reminder-copy'
 import { emailCustomerDepositReminder } from '@/lib/messaging/partner-order-customer-email'
+import { listRecentReminderRecipientsFromPg } from '@/lib/db/messaging-partner-sale-end-reminders-pg'
+import { SALE_END_RECENT_CONTACT_MS } from '@/lib/messaging/partner-sale-end-reminder-rules'
 import {
   partnerPromoUnsubscribeBits,
   resolvePartnerCustomerEmail,
@@ -475,7 +477,14 @@ async function runShop(partnerId: string, now: Date, deadline: number, out: Part
     CUSTOMER_REMINDER_BACKLOG_PER_DAY - (await countReminderBacklogSinceFromPg(partnerId, reminderVnDayStart(now)))
   let attempts = 0
   let quotaLeft = true
-  const contacted = new Set<string>()
+  // Khách vừa nhận mail nhắc cọc sắp hết sale thì lượt này không nhắc thêm.
+  const contacted = new Set<string>(
+    await listRecentReminderRecipientsFromPg({
+      partnerId,
+      since: new Date(now.getTime() - SALE_END_RECENT_CONTACT_MS),
+      saleEnd: true,
+    }).catch(() => [])
+  )
   for (const plan of plans) {
     if (attempts >= MAX_PER_SHOP_RUN || Date.now() > deadline) break
     if (plan.backlog && backlogLeft <= 0) continue

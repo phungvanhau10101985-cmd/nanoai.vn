@@ -1,5 +1,8 @@
 import type { PartnerWebsiteProject } from '@/lib/partner-website/partner-website-types'
-import { applyChatIconLogoToHtml } from '@/lib/partner-website/visual-editor/apply-chat-icon-logo'
+import {
+  applyChatIconLogoToHtml,
+  clearChatIconLogoInHtml,
+} from '@/lib/partner-website/visual-editor/apply-chat-icon-logo'
 import {
   visualDeviceVariantFromHtmlPath,
   type VisualDeviceVariant,
@@ -344,7 +347,7 @@ export function applySlotLogoToHtml(
   const raw = String(logoUrl || '').trim()
   if (!html.trim()) return html
   if (slot === 'chat') {
-    if (!isPersistableLogoUrl(raw)) return html
+    if (!isPersistableLogoUrl(raw)) return clearChatIconLogoInHtml(html)
     return applyChatIconLogoToHtml(html, raw)
   }
   const alt = escapeHtmlAttr((brandTitle || 'Logo').trim() || 'Logo')

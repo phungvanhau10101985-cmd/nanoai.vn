@@ -118,3 +118,47 @@ test('orders list can stash a row for deposit/detail first paint', () => {
     g.window = prevWindow
   }
 })
+
+test('orders list handoff preserves variant size, color, and order_lines', () => {
+  const store = new Map<string, string>()
+  const g = globalThis as unknown as { window?: { sessionStorage: Storage } }
+  const prevWindow = g.window
+  g.window = {
+    sessionStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v)
+      },
+      removeItem: (k: string) => {
+        store.delete(k)
+      },
+      clear: () => {},
+      key: () => null,
+      length: 0,
+    },
+  }
+  try {
+    stashPartnerSiteOrderListHandoff('demo-shop', {
+      id: 'ord-size',
+      status: 'paid_verified',
+      product_name: 'Áo thun',
+      variant_color: 'Trắng',
+      variant_size: 'L',
+      order_lines: [
+        {
+          id: 'line-1',
+          product_name: 'Áo thun',
+          quantity: 2,
+          variant_color: 'Trắng',
+          variant_size: 'L',
+        },
+      ],
+    })
+    const row = readPartnerSiteCheckoutHandoff('demo-shop', 'ord-size')
+    assert.equal(row?.order.variant_size, 'L')
+    assert.equal(row?.order.variant_color, 'Trắng')
+    assert.equal(row?.order.order_lines?.[0]?.variant_size, 'L')
+  } finally {
+    g.window = prevWindow
+  }
+})

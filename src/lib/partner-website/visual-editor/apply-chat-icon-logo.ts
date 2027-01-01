@@ -102,6 +102,63 @@ export function applyChatIconLogoToHtml(html: string, logoUrl: string): string {
   return next
 }
 
+const DEFAULT_CHAT_ICON_SVG =
+  '<svg class="pw-shop-nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22z"/></svg>'
+
+function stripChatIconAttr(attrs: string): string {
+  return attrs.replace(/\s*\bdata-pw-chat-icon-logo(?:=["'][^"']*["'])?/gi, '')
+}
+
+function clearChatIconInsideButton(inner: string): string {
+  if (!/<img\b[^>]*\bpw-chrome-chat-logo\b/i.test(inner)) return inner
+  if (/<span\b[^>]*\bpw-chrome-icon-wrap\b/i.test(inner)) {
+    return inner.replace(
+      /(<span\b[^>]*\bpw-chrome-icon-wrap\b[^>]*>)([\s\S]*?)(<\/span>)/i,
+      (_full, open: string, wrapInner: string, close: string) => {
+        const cleaned = String(wrapInner).replace(/<img\b[^>]*>/gi, (tag) =>
+          /\bpw-chrome-chat-logo\b/.test(tag) ? '' : tag
+        )
+        const withIcon = /<svg\b/i.test(cleaned) ? cleaned : `${DEFAULT_CHAT_ICON_SVG}${cleaned}`
+        return `${open}${withIcon}${close}`
+      }
+    )
+  }
+  return inner.replace(/<img\b[^>]*>/gi, (tag) =>
+    /\bpw-chrome-chat-logo\b/.test(tag) ? DEFAULT_CHAT_ICON_SVG : tag
+  )
+}
+
+/** Gỡ logo icon Chat mua trong HTML và trả lại icon SVG mặc định. */
+export function clearChatIconLogoInHtml(html: string): string {
+  if (!html.trim()) return html
+  if (
+    !/\bpw-chrome-chat-logo\b/.test(html) &&
+    !/\bdata-pw-chat-icon-logo\b/.test(html)
+  ) {
+    return html
+  }
+  let next = html.replace(
+    /<(button|a)\b([^>]*\bdata-pw-chrome-btn=["']chat["'][^>]*)>([\s\S]*?)<\/\1>/gi,
+    (_full, tag: string, attrs: string, inner: string) =>
+      `<${tag}${stripChatIconAttr(attrs)}>${clearChatIconInsideButton(inner)}</${tag}>`
+  )
+  next = next.replace(/<img\b[^>]*>/gi, (tag) => (/\bpw-chrome-chat-logo\b/.test(tag) ? '' : tag))
+  return next
+}
+
+/** Gỡ logo icon Chat mua trên mọi file HTML (desktop / laptop / tablet / mobile). */
+export function clearChatIconLogoInProject(project: PartnerWebsiteProject): PartnerWebsiteProject {
+  let changed = false
+  const files = project.files.map((f) => {
+    if (f.kind !== 'html') return f
+    const next = clearChatIconLogoInHtml(f.content)
+    if (next === f.content) return f
+    changed = true
+    return { ...f, content: next }
+  })
+  return changed ? { ...project, files } : project
+}
+
 /** Ghi logo icon Chat mua vào mọi file HTML (desktop / laptop / tablet / mobile). */
 export function applyChatIconLogoToProject(
   project: PartnerWebsiteProject,

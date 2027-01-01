@@ -300,7 +300,7 @@ export async function PartnerSiteVisualHtmlScreen({
           allowScripts
           chatPath={site.chatPath}
           shopName={site.title}
-          logoUrl={site.logoUrl}
+          logoUrl={site.theme?.chatIconLogoUrl || site.logoUrl}
           locale={site.locale}
           inlineHtml
           initialDevice={liveDevice}
@@ -322,7 +322,7 @@ export async function PartnerSiteVisualHtmlScreen({
       locale={site.locale}
       chatPath={site.chatPath}
       shopName={site.title}
-      logoUrl={site.logoUrl}
+      logoUrl={site.theme?.chatIconLogoUrl || site.logoUrl}
       hideChatLauncher={site.theme?.hideChatLauncher}
       tracking={tracking}
       browserThemeColor={shopBrowserChromeColor(site.theme)}

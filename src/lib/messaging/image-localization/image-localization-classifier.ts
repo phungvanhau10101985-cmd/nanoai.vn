@@ -141,15 +141,52 @@ function blockHasReturnCluster(text: string): boolean {
   return (text || '').includes('退')
 }
 
+const YEAR_KEYWORD_RE = /^\d{4}$/
+const OLD_YEAR_BOUNDARY_RE = /(?<![A-Za-z0-9])(?:2019|2020|2021|2022|2023|2024)(?![A-Za-z0-9])/
+const BENIGN_SINGLE_CHAR_COMPOUNDS = [
+  // Cụm mô tả sản phẩm / bảng size lành tính chứa 价 / 换 / 推 / 荐 — không xóa oan ảnh đẹp
+  '性价比',
+  '换季',
+  '可更换',
+  '更换内胆',
+  '更换鞋垫',
+  '可替换',
+  '替换装',
+  '换洗',
+  '推荐尺码',
+  '尺码推荐',
+  '推荐体重',
+  '体重推荐',
+  '推荐身高',
+  '身高推荐',
+  '推荐码数',
+  '码数推荐',
+  '穿着推荐',
+  '搭配推荐',
+]
+
 function urgentDeleteHit(text: string): string | null {
   const t = text || ''
+  const lowered = t.toLowerCase()
+  let singleCheck = t
+  for (const benign of BENIGN_SINGLE_CHAR_COMPOUNDS) {
+    if (singleCheck.includes(benign)) singleCheck = singleCheck.split(benign).join(' ')
+  }
   for (const kw of IMAGE_LOC_URGENT_DELETE_KEYWORDS) {
     if (!kw) continue
     if (kw.length === 1) {
-      if (t.includes(kw)) return kw
+      if (singleCheck.includes(kw)) return kw
       continue
     }
-    if (t.includes(kw) || t.toLowerCase().includes(kw.toLowerCase())) return kw
+    if (YEAR_KEYWORD_RE.test(kw)) {
+      if (new RegExp(`(?<![A-Za-z0-9])${kw}(?![A-Za-z0-9])`).test(t)) return kw
+      continue
+    }
+    if (kw.toLowerCase() === 'click') {
+      if (/(?<![A-Za-z])click(?![A-Za-z])/i.test(lowered)) return kw
+      continue
+    }
+    if (t.includes(kw) || lowered.includes(kw.toLowerCase())) return kw
   }
   return null
 }
@@ -295,15 +332,18 @@ export function localBlocksNeedDraw(
     }
     if (factory.matched) text = factory.text
     const isDomain = IMAGE_LOC_DOMAIN_REGEX.test(text) || /www\.|\.com|\.cn|\.net|\.org|\.vn/i.test(text)
-    const isOldYear = /2019|2020|2021|2022|2023|2024/.test(text)
+    const isOldYear = OLD_YEAR_BOUNDARY_RE.test(text)
     const hasJin = text.includes('斤')
     if (isDomain || isOldYear) {
       draw.push({ text: '', bbox: b.bbox })
       continue
     }
-    // 188 TextTranslator bỏ qua block chỉ có đúng một Hán tự để tránh
-    // tô đè nhầm icon/nhãn nhỏ khi ảnh còn các block dài khác.
-    if (!hasJin && countHanzi(text).count === 1) continue
+    // Chỉ bỏ 1 chữ Hán đứng trơ trọi (rác OCR); giữ nguyên nếu đi kèm số/chữ (VD: 100支, 280克, 3色) hoặc từ đơn có nghĩa.
+    if (!hasJin && countHanzi(text).count === 1) {
+      const compactSingle = text.replace(/\s+/g, '')
+      const meaningfulSingle = '支克色码层件套男女黑白灰蓝红绿黄粉紫棕棉麻绒毛薄厚软硬弹松紧大小长短宽窄高低中'
+      if (compactSingle.length === 1 && !meaningfulSingle.includes(compactSingle)) continue
+    }
     if (hasJin || hasChineseText(text) || /^\d+(?:[.,]\d+)?\s*cm$/i.test(text)) {
       draw.push(text === (b.text || '').trim() ? b : { ...b, text })
     }
