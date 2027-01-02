@@ -6,6 +6,8 @@ import {
 } from '@/lib/db/messaging-partner-listing-import-pg'
 import { isListingDraftPublishReady, getListingDraftPublishBlockers } from '@/lib/messaging/listing-import/listing-draft-publish-validation'
 import { productDataToInventoryExcelInsert } from '@/lib/messaging/listing-import/product-data-to-inventory'
+import { buildProductSourceInfo, sourceSpecsComplete } from '@/lib/messaging/product-source-info/source-info'
+import { saveProductSourceInfoPg } from '@/lib/db/messaging-partner-source-info-pg'
 import { syncPartnerInventoryEmbeddings } from '@/lib/messaging/partner-inventory-embedding'
 import { syncPartnerInventoryTextEmbeddings } from '@/lib/messaging/partner-inventory-text-embedding'
 import { upsertPartnerInventoryBatch } from '@/lib/messaging/partner-inventory-upsert-batch'
@@ -71,6 +73,21 @@ export async function publishListingImportDraft(input: {
     message: 'Đã đăng lên kho.',
     finished: true,
   })
+  // Lưu hết thông số trang nguồn vào sản phẩm cho AI tư vấn. Hỏng thì hàng vẫn đăng bình thường.
+  try {
+    const sourceInfo = buildProductSourceInfo({
+      platform: draft.source === 'pandamall' ? 'pandamall' : 'vipomall',
+      raw: draft.raw_payload,
+      productData: pd,
+      sourceUrl: draft.source_url || '',
+      origin: 'import',
+    })
+    if (sourceInfo) {
+      await saveProductSourceInfoPg(input.partnerId, inventoryId, sourceInfo, { specsDone: sourceSpecsComplete(sourceInfo) })
+    }
+  } catch (error) {
+    console.warn('[publishListingImportDraft] không lưu được thông tin nguồn', error)
+  }
   void syncPartnerInventoryEmbeddings(input.partnerId, {
     inventoryIds: [inventoryId],
     force: false,

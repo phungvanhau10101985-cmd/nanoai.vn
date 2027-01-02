@@ -20,6 +20,7 @@ import { emptyInventoryCatalogRowFields } from '@/lib/messaging/partner-inventor
 import { linkImportedInventoryToCatalogCategoriesBatch } from '@/lib/messaging/partner-inventory-import-categories'
 import { importedInventoryInsertIdsBlockedByAutoCreate } from '@/lib/partner-website/category/partner-category-place-product'
 import { patchInventoryImageConsultContextsFromPg } from '@/lib/db/messaging-partner-image-localization-pg'
+import { saveSyncedProductSourceInfosPg } from '@/lib/db/messaging-partner-source-info-pg'
 import { isPgConfigured } from '@/lib/db/pool'
 import { parseVndFromPriceHint } from '@/lib/partner-website/shop/cart-line-utils'
 import type { InventoryExcelInsert } from '@/lib/messaging/partner-inventory-excel'
@@ -503,6 +504,7 @@ async function upsertPartnerInventoryRemarketingSnapshotBatch(
 /**
  * GET kho khách: không nạp full dòng. Mã đã có → bỏ qua tên/giá/tồn; mã mới → insert; xóa theo cờ API khách.
  * Có `image_consult_context` thì ghi riêng cột đó, kể cả mã đã có. Không embed cột này.
+ * `source_info` (thông tin trang nguồn) cũng ghi riêng như vậy.
  */
 export async function applyPartnerInventoryExternalCatalogGetBatch(
   partnerId: string,
@@ -529,6 +531,7 @@ export async function applyPartnerInventoryExternalCatalogGetBatch(
   const plannedInserts = new Map<string, InventoryInsert>()
   const catalogPatches = new Map<string, InventoryCatalogPatchRow>()
   const consultByNewId = new Map<string, NonNullable<InventoryExcelInsert['image_consult_context']>>()
+  const sourceByNewId = new Map<string, NonNullable<InventoryExcelInsert['source_info']>>()
 
   for (const r of plan.insertRows) {
     const rk = inventoryRemarketingMatchKey(r.remarketing_id)
@@ -552,6 +555,7 @@ export async function applyPartnerInventoryExternalCatalogGetBatch(
     const newId = randomUUID()
     plannedInserts.set(rk, { id: newId, partner_id: partnerId, ...base, created_at: now })
     if (r.image_consult_context?.images?.length) consultByNewId.set(newId, r.image_consult_context)
+    if (r.source_info) sourceByNewId.set(newId, r.source_info)
     if (r.catalog) catalogPatches.set(newId, { id: newId, partnerId, catalog: r.catalog })
     inserted += 1
     changedIds.add(newId)
@@ -599,6 +603,12 @@ export async function applyPartnerInventoryExternalCatalogGetBatch(
     const wrote = await patchInventoryImageConsultContextsFromPg(partnerId, consultWrites)
     if (wrote > 0) consultUpdated = plan.consultContextPatches.length
   }
+  await saveSyncedProductSourceInfosPg(partnerId, [
+    ...plan.sourceInfoPatches.map((patch) => ({ id: patch.inventoryId, source: patch.source })),
+    ...Array.from(sourceByNewId.entries())
+      .filter(([id]) => liveInsertIds.has(id))
+      .map(([id, source]) => ({ id, source })),
+  ])
 
   const patches = Array.from(catalogPatches.values())
   if (patches.length > 0) {

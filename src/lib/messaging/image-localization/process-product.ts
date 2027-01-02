@@ -6,9 +6,13 @@ import {
   fetchInventoryImageConsultContextFromPg,
 } from '@/lib/db/messaging-partner-image-localization-pg'
 import { collectInventoryImageRefs, uniqueImageUrls } from './collect-image-refs'
-import { imageLocMaxImagesPerProduct, normalizeImageUrl } from './image-localization-config'
+import { imageLocMaxImagesPerProduct, isOwnCdnUrl, normalizeImageUrl } from './image-localization-config'
 import type { ImageProcessResult } from './image-localization-types'
 import { prepareImageLocBatchOcr } from './batch-ocr'
+import { saveProductSourceInfoPg } from '@/lib/db/messaging-partner-source-info-pg'
+import { isDeadImageError } from '@/lib/messaging/product-source-info/dead-image'
+import { emptyProductSourceInfo, sourceImageLines } from '@/lib/messaging/product-source-info/source-info'
+import { resolveProductSourceUrl } from '@/lib/messaging/product-source-info/source-url'
 import { fillImageConsultTranslations, mergeImageConsultContext } from './image-consult-context'
 import { translateImageLocTexts } from './local-pipeline'
 import { processPreparedImage, type ProcessImageContext } from './process-one'
@@ -99,6 +103,55 @@ export function applyImageLocResultsToRow(
   }
 }
 
+/**
+ * Chữ của các ảnh gốc vừa OCR, và đã đọc hết ảnh của sản phẩm chưa. Ảnh chết, ảnh quá nhỏ không tính là thiếu;
+ * ảnh đã nằm trên CDN shop là bản dịch nên coi như chưa đọc bản gốc.
+ */
+export function sourceTextFromBatchOcr(
+  batch: Awaited<ReturnType<typeof prepareImageLocBatchOcr>>,
+  cdnHosts?: readonly string[]
+): { images: { url: string; lines: string[] }[]; readAll: boolean } {
+  const originals = [...batch.prepared.values()].filter((image) => !isOwnCdnUrl(image.url, cdnHosts))
+  return {
+    images: originals.flatMap(({ url, blocks }) => {
+      const lines = sourceImageLines(blocks)
+      return lines.length ? [{ url, lines }] : []
+    }),
+    readAll:
+      originals.length > 0 &&
+      originals.length === batch.prepared.size &&
+      [...batch.earlyResults.values()].every(
+        (result) => result.status === 'deleted' && (/^Ảnh quá nhỏ/.test(result.message) || isDeadImageError(result.message))
+      ),
+  }
+}
+
+/** Giữ hết chữ đọc được trên ảnh gốc cho AI tư vấn. Hỏng thì việc bản địa hóa vẫn chạy tiếp. */
+async function saveOcrTextToProduct(
+  partnerId: string,
+  row: NonNullable<Awaited<ReturnType<typeof fetchPartnerInventoryRowByIdForPartnerFromPg>>>,
+  text: { images: { url: string; lines: string[] }[]; readAll: boolean }
+): Promise<void> {
+  if (!text.images.length && !text.readAll) return
+  try {
+    const link = asInfoObject(row.catalog_json).link_default
+    const source_url =
+      resolveProductSourceUrl({
+        link_default: typeof link === 'string' ? link : null,
+        product_url: row.product_url,
+        remarketing_id: row.remarketing_id,
+      }) ?? ''
+    await saveProductSourceInfoPg(
+      partnerId,
+      row.id,
+      { ...emptyProductSourceInfo('localization'), source_url, images: text.images },
+      { ocrDone: text.readAll }
+    )
+  } catch (error) {
+    console.warn('[image-localization] không lưu được chữ trên ảnh gốc', error)
+  }
+}
+
 export async function processInventoryProduct(opts: {
   partnerId: string
   inventoryId: string
@@ -178,6 +231,12 @@ export async function processInventoryProduct(opts: {
     progressCb: opts.progressCb,
   })
   for (const [url, result] of batchOcr.earlyResults) results[url] = result
+  if (!dryRun) {
+    // Lưu ngay khi đọc xong: bước vẽ sau đó hỏng hay bị hủy thì chữ đã đọc vẫn còn.
+    const text = sourceTextFromBatchOcr(batchOcr, ctx.cdnHosts)
+    const leftOut = uniqueImageUrls(refs, Number.MAX_SAFE_INTEGER).length > urls.length
+    await saveOcrTextToProduct(opts.partnerId, row, { ...text, readAll: text.readAll && !leftOut })
+  }
 
   for (let i = 0; i < urls.length; i++) {
     if (ctx.shouldCancel?.()) throw new ImageLocalizationError('Job đã bị hủy')

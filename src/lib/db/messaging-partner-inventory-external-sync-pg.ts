@@ -182,7 +182,8 @@ export function defaultPartnerInventoryExternalSyncSettings(partnerId: string): 
  */
 export async function updatePartnerExternalCatalogSyncMetaFromPg(
   partnerId: string,
-  patch: { success?: boolean; error?: string | null }
+  /** syncedFrom: lượt sau kéo thay đổi kể từ mốc này. Bỏ trống thì lấy giờ hiện tại. */
+  patch: { success?: boolean; error?: string | null; syncedFrom?: string }
 ): Promise<boolean> {
   if (!isPgConfigured()) return false
   const pid = String(partnerId ?? '').trim()
@@ -195,11 +196,11 @@ export async function updatePartnerExternalCatalogSyncMetaFromPg(
     if (isSuccess) {
       await pgQuery(
         `update public.messaging_partner_inventory_external_sync_settings
-         set catalog_last_sync_at = now(),
+         set catalog_last_sync_at = coalesce($2::timestamptz, now()),
              catalog_last_sync_error = null,
              updated_at = now()
          where partner_id = $1::uuid`,
-        [pid]
+        [pid, patch.syncedFrom ?? null]
       )
       return true
     }

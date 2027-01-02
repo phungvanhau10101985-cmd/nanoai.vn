@@ -92,6 +92,13 @@ const FIELD_LABEL: Record<string, Copy> = {
   catalog_json: copy('Catalog JSON', 'Catalog JSON', '目录 JSON', 'カタログ JSON', '카탈로그 JSON'),
   product_studio_meta: copy('Product Studio', 'Product Studio', 'Product Studio', 'Product Studio', 'Product Studio'),
   image_consult_context: copy('Chữ trên ảnh (tư vấn)', 'Image consult text', '图片咨询文字', '画像の相談テキスト', '이미지 상담 문구'),
+  source_info_json: copy('Thông tin trang nguồn (tư vấn)', 'Source page info (consult)', '货源页面信息（咨询）', '仕入れページ情報（相談）', '공급 페이지 정보(상담)'),
+  source_specs_done_at: copy('Đã lưu đủ thông số lúc', 'Source specs saved at', '参数已存全时间', '仕様の保存完了日時', '사양 저장 완료 시각'),
+  source_ocr_done_at: copy('Đã lưu đủ chữ ảnh lúc', 'Image text saved at', '图片文字已存全时间', '画像文字の保存完了日時', '이미지 문구 저장 완료 시각'),
+  source_rescanned_at: copy('Đã quét lại dữ liệu nguồn lúc', 'Source data rescanned at', '货源数据重新扫描时间', '仕入れデータ再取得日時', '공급 데이터 재수집 시각'),
+  source_rescan_status: copy('Trạng thái quét lại', 'Rescan status', '重新扫描状态', '再取得の状態', '재수집 상태'),
+  source_rescan_attempted_at: copy('Lần thử quét lại', 'Last rescan attempt', '上次尝试扫描', '前回の再取得', '마지막 재수집 시도'),
+  source_rescan_error: copy('Lỗi quét lại', 'Rescan error', '重新扫描错误', '再取得エラー', '재수집 오류'),
   source_shop_name: copy('Tên shop nguồn', 'Source shop', '货源店名', '仕入れ店名', '공급 상점'),
   source_shop_id: copy('Shop id', 'Shop id', '店铺 ID', 'ショップ ID', '상점 ID'),
   source_shop_name_chinese: copy('Shop Trung Quốc', 'Chinese shop name', '中国店铺名', '中国店舗名', '중국 상점명'),
@@ -205,7 +212,7 @@ const GROUP_KEYS: Array<{ id: string; keys: string[] }> = [
   },
   {
     id: 'content',
-    keys: ['description', 'consult_note', 'product_info_json', 'catalog_json', 'product_studio_meta', 'image_consult_context'],
+    keys: ['description', 'consult_note', 'product_info_json', 'catalog_json', 'product_studio_meta', 'image_consult_context', 'source_info_json'],
   },
   {
     id: 'source',
@@ -219,6 +226,12 @@ const GROUP_KEYS: Array<{ id: string; keys: string[] }> = [
       'source_stock_error',
       'source_stock_check_platform',
       'admin_source_batch_scanned_at',
+      'source_specs_done_at',
+      'source_ocr_done_at',
+      'source_rescanned_at',
+      'source_rescan_status',
+      'source_rescan_attempted_at',
+      'source_rescan_error',
     ],
   },
   {
@@ -270,6 +283,7 @@ const LONG_KEYS = new Set([
   'consult_link_opening_text',
   'image_localization_error',
   'source_stock_error',
+  'source_rescan_error',
   'image_embedding_error',
   'text_embedding_error',
 ])
@@ -280,6 +294,7 @@ const JSON_KEYS = new Set([
   'catalog_json',
   'product_studio_meta',
   'image_consult_context',
+  'source_info_json',
 ])
 
 export const INVENTORY_DETAIL_BOOL = {

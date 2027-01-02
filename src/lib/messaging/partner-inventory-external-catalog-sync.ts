@@ -2,9 +2,12 @@
  * Đồng bộ kho từ REST danh sách SP khách (GET products_list_url) + bảng map trường.
  * GET job: mã đã có → không ghi đè nội dung kho; mã mới → insert; xóa chỉ khi API khách đánh dấu xóa.
  * Cột `image_consult_context` là ngoại lệ: mã đã có vẫn được cập nhật khi payload có chữ trên ảnh.
+ * Trường `source_info` (thông tin trang nguồn) cũng vậy.
  * Không nạp full dòng kho — chỉ id + remarketing_id.
  */
 
+import { externalCatalogSyncMark } from '@/lib/messaging/partner-inventory-external-catalog-get-plan'
+import { parseExternalProductSource } from '@/lib/messaging/product-source-info/external-source'
 import { normalizeExternalImageConsultContext } from '@/lib/messaging/image-localization/image-consult-context'
 import { readSafeOutboundBuffer, safeOutboundFetch } from '@/lib/security/safe-outbound-url'
 import { validateInventoryHttpUrl } from '@/lib/messaging/inventory-http-url'
@@ -308,6 +311,7 @@ function mapProductToInventoryRow(
     product_video_url,
     consult_note,
     image_consult_context,
+    source_info: parseExternalProductSource(p.source_info) ?? undefined,
     remarketing_id,
     is_active,
     removeFromInventory: false,
@@ -694,6 +698,8 @@ export async function runPartnerExternalCatalogSyncJob(params: {
    * Khi đã hoàn tất, API có thể trả item đúng mốc; UPSERT theo product_id vẫn idempotent.
    */
   const updatedSince = initialSync ? '1970-01-01T00:00:00Z' : lastSuccessfulSyncOrEpoch(settings?.catalog_last_sync_at)
+  /** Ghi mốc đầu lượt kéo, không phải cuối lượt: hàng đổi trong lúc đang kéo thì lượt sau vẫn lấy. */
+  const syncedFrom = externalCatalogSyncMark(Date.now())
   const pulled = isSapoFeed
     ? await fetchSapoCatalogFeedProducts(
         listUrl,
@@ -785,7 +791,7 @@ export async function runPartnerExternalCatalogSyncJob(params: {
         return out
       }
     } else {
-      await updatePartnerExternalCatalogSyncMetaFromPg(partnerId, { success: true })
+      await updatePartnerExternalCatalogSyncMetaFromPg(partnerId, { success: true, syncedFrom })
     }
     const out: ExternalCatalogSyncOutcome = {
       ok: true,
@@ -847,7 +853,7 @@ export async function runPartnerExternalCatalogSyncJob(params: {
       return out
     }
   } else {
-    await updatePartnerExternalCatalogSyncMetaFromPg(partnerId, { success: true })
+    await updatePartnerExternalCatalogSyncMetaFromPg(partnerId, { success: true, syncedFrom })
   }
 
   if (batch.inserted > 0 && batch.embeddingsDeferred) {

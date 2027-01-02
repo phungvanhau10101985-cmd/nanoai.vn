@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx'
+import type { ExternalProductSource } from '@/lib/messaging/product-source-info/external-source'
 import type { ImageConsultContext } from '@/lib/messaging/image-localization/image-consult-context'
 import type { Database } from '@/types/database.types'
 import { buildGuestConsultChatAbsoluteUrl } from '@/lib/messaging/build-guest-consult-chat-link'
@@ -84,6 +85,8 @@ export type InventoryExcelInsert = {
    * Thiếu khóa trên payload = không ghi cột (giữ bản bản địa hóa nếu có).
    */
   image_consult_context?: ImageConsultContext | null
+  /** Thông tin trang nguồn web shop gửi kèm khi đồng bộ. Thiếu = giữ bản đang có. */
+  source_info?: ExternalProductSource | null
   remarketing_id: string
   is_active: boolean
   /** true: xóa dòng kho khớp SKU/tên/id (không thêm mới). */

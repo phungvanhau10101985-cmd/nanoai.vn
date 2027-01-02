@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import type { InventoryExcelInsert } from './partner-inventory-excel'
-import { planExternalCatalogGetWrites } from './partner-inventory-external-catalog-get-plan'
+import { emptyProductSourceInfo } from '@/lib/messaging/product-source-info/source-info'
+import { planExternalCatalogGetWrites, externalCatalogSyncMark } from './partner-inventory-external-catalog-get-plan'
 
 function row(remarketingId: string, name = 'SP'): InventoryExcelInsert {
   return {
@@ -79,6 +80,23 @@ describe('planExternalCatalogGetWrites', () => {
     assert.equal(plan.consultContextPatches[0].imageConsultContext, context)
   })
 
+  it('thông tin trang nguồn: bổ sung cho mã đã có, mã mới đi theo dòng thêm, mã bị xóa thì bỏ', () => {
+    const source = { info: emptyProductSourceInfo('import'), specsDone: true, ocrDone: false }
+    const withSource = (id: string) => ({ ...row(id), source_info: source })
+    const plan = planExternalCatalogGetWrites({
+      incoming: [withSource('A'), withSource('B'), withSource('C'), row('D')],
+      existingKeys: [
+        { id: 'id-a', remarketing_id: 'A' },
+        { id: 'id-c', remarketing_id: 'C' },
+        { id: 'id-d', remarketing_id: 'D' },
+      ],
+      deleteRemarketingIds: ['C'],
+    })
+    assert.deepEqual(plan.sourceInfoPatches, [{ inventoryId: 'id-a', source }])
+    assert.deepEqual(plan.insertRows.map((r) => r.remarketing_id), ['B'])
+    assert.equal(plan.insertRows[0].source_info, source)
+  })
+
   it('does not patch consult context when the catalog field is missing or empty', () => {
     const bare = row('A', 'Giữ tên')
     const plan = planExternalCatalogGetWrites({
@@ -100,4 +118,11 @@ describe('planExternalCatalogGetWrites', () => {
     assert.equal(plan.insertRows[0].remarketing_id, 'NEW')
     assert.deepEqual(plan.deleteIds, [])
   })
+})
+
+it('hàng đổi trong lúc đang kéo vẫn nằm trong lượt đồng bộ sau', () => {
+  const started = Date.parse('2027-01-02T10:00:00Z')
+  const mark = externalCatalogSyncMark(started)
+  assert.equal(mark, '2027-01-02T09:59:00.000Z')
+  assert.ok(started + 3_000 >= Date.parse(mark))
 })

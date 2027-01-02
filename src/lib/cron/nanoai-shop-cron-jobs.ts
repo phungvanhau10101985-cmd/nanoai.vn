@@ -18,6 +18,7 @@ import { runPartnerMarketingCampaignBatch } from '@/lib/messaging/partner-market
 import { runPartnerOrderReviewReminderBatch } from '@/lib/messaging/partner-order-review-reminder'
 import { runPartnerPromotionMaintenance } from '@/lib/messaging/partner-promotion-auto-grant'
 import { runPartnerCustomDomainSslWorker } from '@/lib/messaging/partner-custom-domain-ssl-worker'
+import { runQueuedProductSourceRescan } from '@/lib/messaging/product-source-info/rescan'
 import { resumeSourceStockAfterRestart } from '@/lib/messaging/source-stock-check/worker'
 import { processPendingBunnyDeletesFromPg } from '@/lib/db/messaging-partner-pending-bunny-deletes-pg'
 import { bunnyDeleteOnProductDeleteEnabled } from '@/lib/messaging/inventory-bunny-delete'
@@ -52,6 +53,12 @@ export async function runListingImportResumeCron() {
 export async function runSourceStockResumeCron() {
   if (!isPgConfigured()) return dbSkipped()
   return resumeSourceStockAfterRestart()
+}
+
+/** Mỗi phút mở PandaMall cho tối đa một mã mà chat không lấy được từ Vipomall. */
+export async function runSourceRescanCron() {
+  if (!isPgConfigured()) return dbSkipped()
+  return runQueuedProductSourceRescan()
 }
 
 export async function runImageLocalizationResumeCron() {

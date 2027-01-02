@@ -63,7 +63,15 @@ import {
   buildPartnerAiContext,
   deepseekPartnerChat,
   rawPayloadIsProductCardConsult,
+  type DeepseekPartnerChatResult,
 } from '@/lib/messaging/partner-ai-llm'
+import {
+  promptWithRescannedInfo,
+  replyMissesProductInfo,
+  type ChatSourceRescan,
+} from '@/lib/messaging/product-source-info/chat-rescan'
+import { rescanProductSourceWithin } from '@/lib/messaging/product-source-info/rescan'
+import { formatProductSourceInfoForPrompt } from '@/lib/messaging/product-source-info/source-info'
 import {
   fetchGuestGenderForPartnerConsultCachePg,
   fetchSafeSkuIsolatedProductConsultCacheFromPg,
@@ -116,6 +124,35 @@ function sanitizeFashionPartnerAiMessage(
   out = rewriteShoeHeightWeightFitQuestion(out, row)
   if (isFashionPartner) out = sanitizeFashionSizeWeightMessageForCustomer(out)
   return out
+}
+
+/** Quét lại trang nguồn rồi hỏi AI lần nữa. Không lấy được gì hoặc quá hạn thì null, giữ câu trả lời đầu. */
+async function answerAfterSourceRescan(input: {
+  partnerId: string
+  system: string
+  user: string
+  question: string
+  rescan: ChatSourceRescan
+  telemetry: { feature: string; userId: string | null }
+}): Promise<(DeepseekPartnerChatResult & { text: string }) | null> {
+  try {
+    const info = await rescanProductSourceWithin({
+      partnerId: input.partnerId,
+      inventoryId: input.rescan.inventoryId,
+      url: input.rescan.url,
+    })
+    const block = info ? formatProductSourceInfoForPrompt(info, input.question) : ''
+    if (!block) return null
+    const again = await deepseekPartnerChat(
+      input.system,
+      promptWithRescannedInfo(input.user, input.rescan, block),
+      input.telemetry
+    )
+    return again.error || !again.text ? null : { ...again, text: again.text }
+  } catch (e) {
+    console.warn('[partner-ai-run-jobs] source rescan', e)
+    return null
+  }
 }
 
 /** Lỗi mạng hoặc phản hồi rỗng thì gọi lại một lần, để khách không bị bỏ trống. */
@@ -401,6 +438,7 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         staffWords,
         buyOnWeb,
         fitProductSizes,
+        sourceRescan,
       } = await buildPartnerAiContext(
         job.partner_id,
         job.conversation_id,
@@ -807,8 +845,37 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         ai_job_id: job.id,
       })
 
+      /** Khách hỏi điều kho chưa có: mở trang nguồn đọc thông số và chữ trên ảnh, lưu vào kho rồi trả lời lại. */
+      if (sourceRescan && replyMissesProductInfo(llm.text, inboundForAi)) {
+        const rescanned = await answerAfterSourceRescan({
+          partnerId: job.partner_id,
+          system,
+          user,
+          question: inboundForAi,
+          rescan: sourceRescan,
+          telemetry: llmTelemetry,
+        })
+        if (rescanned) {
+          llm = rescanned
+          await insertPartnerAiTokenUsage({
+            partner_id: job.partner_id,
+            provider: 'deepseek',
+            model: rescanned.model?.trim() || model,
+            prompt_tokens: rescanned.usage?.prompt_tokens ?? null,
+            completion_tokens: rescanned.usage?.completion_tokens ?? null,
+            total_tokens: rescanned.usage?.total_tokens ?? null,
+            conversation_id: job.conversation_id,
+            ai_job_id: job.id,
+          })
+        }
+        if ((await partnerAiJobIsStillProcessingPg(job.id)) === false) {
+          skipped += 1
+          continue
+        }
+      }
+
       // Không thêm độ trễ «đang gõ» sau khi LLM đã trả lời — API đã tốn thời gian.
-      let parsed = parsePartnerAiLlmStructured(llm.text)
+      let parsed = parsePartnerAiLlmStructured(llm.text ?? '')
       if (clarifyShoppingIntent || partnerAiRouteIntent === 'policy_or_order_support') {
         parsed = { ...parsed, products: [] }
       }

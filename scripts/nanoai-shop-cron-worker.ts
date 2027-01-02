@@ -126,6 +126,11 @@ async function minuteTick(): Promise<void> {
     const now = vnNow()
     await step('source-stock-check', () => jobs.runSourceStockResumeCron(), false)
     await step('messaging-partner-ai', () => jobs.runPartnerAiCron())
+    void step('product-source-rescan', () => jobs.runSourceRescanCron(), false).then((res) => {
+      if (res && typeof res === 'object' && Number((res as { ran?: unknown }).ran ?? 0) > 0) {
+        console.log(`[shop-cron] product-source-rescan ${summarize(res)}`)
+      }
+    })
     await step('partner-bunny-cdn-provision', () => jobs.runBunnyCdnProvisionCron())
     await step('partner-outfit-picks', () => jobs.runOutfitPicksCron())
     await step('partner-ladipage-on-view', () => jobs.runLadipageOnViewCron())

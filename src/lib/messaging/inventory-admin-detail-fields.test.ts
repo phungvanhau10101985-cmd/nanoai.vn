@@ -6,6 +6,19 @@ import {
   inventoryDetailShownKeys,
 } from '@/lib/messaging/inventory-admin-detail-fields'
 
+test('thông tin trang nguồn và dấu đã quét lại hiện đúng mục, có nhãn', () => {
+  const sections = buildInventoryDetailSections(
+    { source_info_json: { v: 1 }, source_ocr_done_at: '2027-01-02T00:00:00Z', source_rescanned_at: '2027-01-02T00:00:00Z', source_rescan_status: 'done' },
+    'vi'
+  )
+  const cell = (section: string, key: string) =>
+    sections.find((s) => s.id === section)?.cells.find((c) => c.key === key)
+  assert.equal(cell('content', 'source_info_json')?.kind, 'json')
+  assert.equal(cell('source', 'source_rescanned_at')?.label, 'Đã quét lại dữ liệu nguồn lúc')
+  assert.equal(cell('source', 'source_ocr_done_at')?.label, 'Đã lưu đủ chữ ảnh lúc')
+  assert.equal(cell('source', 'source_rescan_status')?.label, 'Trạng thái quét lại')
+})
+
 test('detail page lists every product field and skips embedding vectors', () => {
   const fields: Record<string, unknown> = {
     id: 'uuid-1',

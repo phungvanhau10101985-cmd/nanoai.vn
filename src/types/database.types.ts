@@ -1091,6 +1091,13 @@ export interface Database {
           image_localized_at?: string | null
           image_localization_error?: string | null
           image_consult_context?: Json | null
+          source_info_json?: Json | null
+          source_specs_done_at?: string | null
+          source_ocr_done_at?: string | null
+          source_rescanned_at?: string | null
+          source_rescan_status?: string | null
+          source_rescan_attempted_at?: string | null
+          source_rescan_error?: string | null
           pricing_mode?: 'fixed' | 'quote_only' | 'hybrid'
           unit_label?: string | null
           min_order_qty?: number
@@ -1200,6 +1207,13 @@ export interface Database {
           image_localized_at?: string | null
           image_localization_error?: string | null
           image_consult_context?: Json | null
+          source_info_json?: Json | null
+          source_specs_done_at?: string | null
+          source_ocr_done_at?: string | null
+          source_rescanned_at?: string | null
+          source_rescan_status?: string | null
+          source_rescan_attempted_at?: string | null
+          source_rescan_error?: string | null
           pricing_mode?: 'fixed' | 'quote_only' | 'hybrid'
           unit_label?: string | null
           min_order_qty?: number
@@ -1309,6 +1323,13 @@ export interface Database {
           image_localized_at?: string | null
           image_localization_error?: string | null
           image_consult_context?: Json | null
+          source_info_json?: Json | null
+          source_specs_done_at?: string | null
+          source_ocr_done_at?: string | null
+          source_rescanned_at?: string | null
+          source_rescan_status?: string | null
+          source_rescan_attempted_at?: string | null
+          source_rescan_error?: string | null
           pricing_mode?: 'fixed' | 'quote_only' | 'hybrid'
           unit_label?: string | null
           min_order_qty?: number

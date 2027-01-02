@@ -33,6 +33,9 @@ describe('image localization classifier', () => {
   it('converts 斤 to kg', () => {
     assert.equal(convertJinWeightText('约 2 斤'), '约 1 kg')
     assert.equal(convertJinWeightText('1.5斤'), '0.75 kg')
+    assert.equal(convertJinWeightText('M 85-105斤'), 'M 42.5-52.5 kg')
+    assert.equal(convertJinWeightText('90斤~100斤'), '45~50 kg')
+    assert.equal(convertJinWeightText('体重45-50公斤'), '体重45-50公斤')
   })
 
   it('keeps a product banner local when the only overlap is a model code', () => {

@@ -1,6 +1,7 @@
 import { revalidatePath } from 'next/cache'
 import { NextResponse } from 'next/server'
 import { parseInventoryWorkbook } from '@/lib/messaging/partner-inventory-excel'
+import { saveDraftSourceInfoForImportedRows } from '@/lib/messaging/product-source-info/import-drafts'
 import { upsertPartnerInventoryBatch } from '@/lib/messaging/partner-inventory-upsert-batch'
 import { syncPartnerInventoryEmbeddings } from '@/lib/messaging/partner-inventory-embedding'
 import { syncPartnerInventoryTextEmbeddings } from '@/lib/messaging/partner-inventory-text-embedding'
@@ -61,6 +62,14 @@ export async function POST(req: Request, ctx: { params: Promise<{ partnerId: str
     }
     return NextResponse.json({ error: batch.error }, { status: 500 })
   }
+
+  // Hàng cào rồi nhập qua Excel: lấy lại thông số trang nguồn từ nháp của shop. Chạy nền, hỏng không ảnh hưởng nhập kho.
+  void saveDraftSourceInfoForImportedRows(
+    partnerId,
+    parsed.rows.map((row) => row.remarketing_id)
+  ).catch((e) => {
+    console.warn('[inventory-import] source info from drafts', { partnerId, error: e })
+  })
 
   let visionBgSyncQueued = false
   if (parsed.rows.length > 0) {

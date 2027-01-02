@@ -388,8 +388,11 @@ function appendTableLayoutNeighbors(all: ImageLocOcrBlock[], draw: ImageLocOcrBl
 }
 
 export function convertJinWeightText(text: string): string {
-  return text.replace(/(\d+(?:\.\d+)?)\s*斤/g, (_m, n) => {
-    const kg = Math.round(Number(n) * 0.5 * 100) / 100
-    return `${kg} kg`
-  })
+  const toKg = (n: string) => Math.round(Number(n) * 0.5 * 100) / 100
+  return text
+    .replace(
+      /(\d+(?:\.\d+)?)\s*(?:斤\s*)?([-~–—－～至到]+)\s*(\d+(?:\.\d+)?)\s*斤/g,
+      (_m, a, sep, b) => `${toKg(a)}${sep}${toKg(b)} kg`
+    )
+    .replace(/(\d+(?:\.\d+)?)\s*斤/g, (_m, n) => `${toKg(n)} kg`)
 }

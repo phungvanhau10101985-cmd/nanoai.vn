@@ -84,7 +84,10 @@ function weightLabelResolver(skus: unknown[]): (prop: SkuProp) => string {
     }
   }
   const converted = sizeLabelsToVnKg([...props.values()].map((p) => ({ label: p.value, original: p.original })))
-  const byKey = new Map([...props.keys()].map((key, i) => [key, converted[i]]))
+  // «85–105 cân Trung Quốc» đổi xong còn «42.5-52.5 kg Trung Quốc»: số đã là kg thật.
+  const byKey = new Map(
+    [...props.keys()].map((key, i) => [key, converted[i].replace(/(\d\s*kg)\s+(?:Trung Quốc|TQ)(?!\p{L})/giu, '$1')])
+  )
   return (p) => byKey.get(keyOf(p)) ?? p.value
 }
 

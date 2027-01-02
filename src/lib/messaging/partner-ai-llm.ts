@@ -71,6 +71,14 @@ import {
 } from '@/lib/messaging/partner-ai-customer-order-choice'
 import { shopOrdersOnWeb, webCheckoutRouterLines } from '@/lib/messaging/partner-ai-web-checkout'
 import { buildDepositContext, type DepositContext } from '@/lib/messaging/partner-ai-deposit-amount'
+import { fetchProductSourceStateFromPg } from '@/lib/db/messaging-partner-source-info-pg'
+import {
+  chatSourceRescanEnabled,
+  SOURCE_RESCAN_PROMPT_NOTE,
+  type ChatSourceRescan,
+} from '@/lib/messaging/product-source-info/chat-rescan'
+import { asksProductAttribute, formatProductSourceInfoForPrompt } from '@/lib/messaging/product-source-info/source-info'
+import { resolveProductSourceUrl } from '@/lib/messaging/product-source-info/source-url'
 import { inboundTextAsksProductMeasure, productOriginFromRow, shopAnswerRulesPromptNote } from '@/lib/messaging/partner-ai-shop-answer-rules'
 import {
   customerAddressPromptNote,
@@ -1011,6 +1019,8 @@ export async function buildPartnerAiContext(
   /** Ngày gửi, size, giá nhân viên đã nói với khách trong chat này. */
   staffWords?: StaffWords | null
   fitProductSizes: string[] | null
+  /** Có giá trị khi sản phẩm đang tư vấn còn quét lại được từ trang nguồn. */
+  sourceRescan?: ChatSourceRescan | null
 }> {
   const effectiveLocaleOpts = await resolvePartnerAiLocaleOpts(conversationId, localeOpts)
   let isFashionPartner = false
@@ -2101,6 +2111,22 @@ Dưới đây là **toàn bộ dữ liệu kho** của **một** sản phẩm �
       console.warn('[partner-ai-llm] image consult context', error)
     }
   }
+  /** Thông tin trang nguồn đã lưu, và khả năng quét lại khi khách hỏi điều kho chưa có. */
+  let sourceInfoPrompt = ''
+  let sourceRescan: ChatSourceRescan | null = null
+  if (imageConsultRow && isPgConfigured()) {
+    try {
+      const source = await fetchProductSourceStateFromPg(partnerId, imageConsultRow.id)
+      if (source) {
+        sourceInfoPrompt = formatProductSourceInfoForPrompt(source.source_info_json, latestCustomerMessage)
+        const asksNow = partnerAiRouteIntent !== 'card_consult_isolated' || asksProductAttribute(latestCustomerMessage)
+        const url = source.can_rescan && asksNow && chatSourceRescanEnabled() ? resolveProductSourceUrl(source) : null
+        if (url) sourceRescan = { inventoryId: imageConsultRow.id, url, currentBlock: sourceInfoPrompt }
+      }
+    } catch (error) {
+      console.warn('[partner-ai-llm] source info', error)
+    }
+  }
 
   const sizeRow = isFashionPartner && invForContext.length === 1 ? invForContext[0] : null
   const fitProductSizes =
@@ -2325,7 +2351,7 @@ Dưới đây là **toàn bộ dữ liệu kho** của **một** sản phẩm �
         })
       : ''
   const user = `${partnerAiUserPromptOutputLanguageBanner(effectiveLocaleOpts)}${buildPartnerAiWarehouseVndPricingNote(effectiveLocaleOpts)}${guestProfilePromptBlock}${userInventoryPreamble}${formatInventoryLines(inventoryRowsForPrompt, invFmtOpts)}
-${imageConsultPrompt}
+${imageConsultPrompt}${sourceInfoPrompt}
 ${explicitSkuBlock}
 ${selectedRowBlock}
 
@@ -2402,7 +2428,8 @@ ${salesConversionStageBlock}`
 
   return {
     system: finalSystem,
-    user: finalUser,
+    user: sourceRescan ? `${finalUser}${SOURCE_RESCAN_PROMPT_NOTE}` : finalUser,
+    sourceRescan,
     materialDetailFollowup,
     materialDetailImageRequest,
     realUseFollowup,
