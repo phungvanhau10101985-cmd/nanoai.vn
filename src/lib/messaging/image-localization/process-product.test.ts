@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { applyImageLocResultsToRow } from './process-product'
 import type { ImageProcessResult } from './image-localization-types'
@@ -77,5 +78,14 @@ describe('applyImageLocResultsToRow cover fallback', () => {
     )
     assert.equal(patched.image_url, '')
     assert.deepEqual(patched.gallery_urls, [])
+  })
+})
+
+describe('per-product size and laundry localization (no cross-product sharing)', () => {
+  it('never fetches or saves shared shop/category sheets across products', () => {
+    const src = readFileSync(new URL('./process-product.ts', import.meta.url), 'utf8')
+    assert.equal(src.includes('fetchImageLocSheetsFromPg'), false)
+    assert.equal(src.includes('saveImageLocSheetsToPg'), false)
+    assert.equal(src.includes('resolveStoredImageLocSheet'), false)
   })
 })

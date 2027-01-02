@@ -270,7 +270,7 @@ async function transformImageBytes(
       return {
         kind: 'processed',
         bytes: current,
-        message: `${message} · lưu kho sheet cho sản phẩm sau cùng shop Trung Quốc và danh mục cấp 2`,
+        message,
       }
     }
   }
