@@ -13,6 +13,8 @@ export type ProductSourceState = {
   rescanned_at: string | null
   /** Được quét ngay bây giờ: chưa lưu đủ, chưa từng quét xong, không có lượt đang chạy, lần hỏng trước đã qua 24 giờ. */
   can_rescan: boolean
+  /** Một lượt quét đang chạy, ở tiến trình này hoặc tiến trình khác. */
+  rescan_running: boolean
   link_default: string
   product_url: string
   remarketing_id: string
@@ -43,6 +45,10 @@ const CAN_RESCAN_SQL = `(
   )
 )`
 
+const RESCAN_RUNNING_SQL = `coalesce(
+  source_rescan_status = 'running' and source_rescan_attempted_at >= now() - interval '10 minutes', false
+)`
+
 const CLAIMED_SQL = `source_specs_done_at is not null as specs_done, source_ocr_done_at is not null as ocr_done, source_info_json`
 
 /** Web chạy bản mã mới trước khi migration xong: coi như chưa có dữ liệu nguồn. */
@@ -62,6 +68,7 @@ export async function fetchProductSourceStateFromPg(
       `select source_info_json,
               source_rescanned_at::text as rescanned_at,
               ${CAN_RESCAN_SQL} as can_rescan,
+              ${RESCAN_RUNNING_SQL} as rescan_running,
               coalesce(catalog_json->>'link_default', '') as link_default,
               coalesce(product_url, '') as product_url,
               coalesce(remarketing_id, '') as remarketing_id
@@ -72,7 +79,7 @@ export async function fetchProductSourceStateFromPg(
     )
     if (!state || !sourceChanged(state.source_info_json, productSourceKey(state))) return state
     await clearProductSourceInfoPg(partnerId, inventoryId)
-    return { ...state, source_info_json: null, rescanned_at: null, can_rescan: true }
+    return { ...state, source_info_json: null, rescanned_at: null, can_rescan: true, rescan_running: false }
   } catch (error) {
     if (isMissingSourceInfoColumnError(error)) return null
     throw error

@@ -1021,6 +1021,8 @@ export async function buildPartnerAiContext(
   fitProductSizes: string[] | null
   /** Có giá trị khi sản phẩm đang tư vấn còn quét lại được từ trang nguồn. */
   sourceRescan?: ChatSourceRescan | null
+  /** Sản phẩm khách đang quan tâm chưa đủ dữ liệu nguồn: quét sẵn, không chờ khách hỏi. */
+  sourcePrefetch?: ChatSourceRescan | null
 }> {
   const effectiveLocaleOpts = await resolvePartnerAiLocaleOpts(conversationId, localeOpts)
   let isFashionPartner = false
@@ -2114,14 +2116,18 @@ Dưới đây là **toàn bộ dữ liệu kho** của **một** sản phẩm �
   /** Thông tin trang nguồn đã lưu, và khả năng quét lại khi khách hỏi điều kho chưa có. */
   let sourceInfoPrompt = ''
   let sourceRescan: ChatSourceRescan | null = null
+  let sourcePrefetch: ChatSourceRescan | null = null
   if (imageConsultRow && isPgConfigured()) {
     try {
       const source = await fetchProductSourceStateFromPg(partnerId, imageConsultRow.id)
       if (source) {
         sourceInfoPrompt = formatProductSourceInfoForPrompt(source.source_info_json, latestCustomerMessage)
         const asksNow = partnerAiRouteIntent !== 'card_consult_isolated' || asksProductAttribute(latestCustomerMessage)
-        const url = source.can_rescan && asksNow && chatSourceRescanEnabled() ? resolveProductSourceUrl(source) : null
-        if (url) sourceRescan = { inventoryId: imageConsultRow.id, url, currentBlock: sourceInfoPrompt }
+        const canWait = source.can_rescan || source.rescan_running
+        const url = canWait && chatSourceRescanEnabled() ? resolveProductSourceUrl(source) : null
+        const target = url ? { inventoryId: imageConsultRow.id, url, currentBlock: sourceInfoPrompt } : null
+        if (source.can_rescan) sourcePrefetch = target
+        if (asksNow) sourceRescan = target
       }
     } catch (error) {
       console.warn('[partner-ai-llm] source info', error)
@@ -2430,6 +2436,7 @@ ${salesConversionStageBlock}`
     system: finalSystem,
     user: sourceRescan ? `${finalUser}${SOURCE_RESCAN_PROMPT_NOTE}` : finalUser,
     sourceRescan,
+    sourcePrefetch,
     materialDetailFollowup,
     materialDetailImageRequest,
     realUseFollowup,

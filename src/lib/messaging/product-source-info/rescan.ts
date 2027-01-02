@@ -7,12 +7,14 @@
 
 import {
   claimProductSourceRescanPg,
+  fetchProductSourceStateFromPg,
   saveProductSourceInfoPg,
   setProductSourceRescanFailedPg,
   takeQueuedProductSourceRescanPg,
   type ClaimedProductSource,
 } from '@/lib/db/messaging-partner-source-info-pg'
 import { endShopHeavy, tryBeginShopHeavy } from '@/lib/cron/shop-heavy-slot'
+import { SHOP_HOST_RAM_LIMIT_PCT, shopHostRamUsedPct } from '@/lib/cron/shop-host-pressure'
 import { scrapeVipomallForImport } from '@/lib/messaging/listing-import/vipomall-scraper'
 import { coerceUrlForSourceStock } from '@/lib/messaging/source-stock-check/source-stock-urls'
 import { hasVisionConfig } from '@/lib/vision-api'
@@ -43,6 +45,8 @@ export type RescanDeps = {
   scrape: (platform: ProductSourcePlatform, url: string, partnerId: string) => Promise<Scraped>
   /** null khi chưa cấu hình OCR. */
   readImages: ((urls: string[]) => Promise<ReadImagesResult>) | null
+  state: typeof fetchProductSourceStateFromPg
+  ramUsedPct: () => number | null
 }
 
 function defaultDeps(): RescanDeps {
@@ -56,6 +60,8 @@ function defaultDeps(): RescanDeps {
       return scrapePandamallForImport(url, partnerId)
     },
     readImages: hasVisionConfig() ? readSourceImages : null,
+    state: fetchProductSourceStateFromPg,
+    ramUsedPct: shopHostRamUsedPct,
   }
 }
 
@@ -110,12 +116,12 @@ async function scanAndSave(
 const MAX_PARALLEL_RESCANS = 3
 const running = new Map<string, Promise<RescanResult>>()
 
-/** Quét lại một sản phẩm vì khách hỏi điều kho chưa có. Mỗi sản phẩm chỉ quét xong một lần. */
-export function rescanProductSource(
-  input: { partnerId: string; inventoryId: string; url: string },
-  deps: RescanDeps = defaultDeps()
-): Promise<RescanResult> {
-  const key = `${input.partnerId}:${input.inventoryId}`
+export type RescanInput = { partnerId: string; inventoryId: string; url: string }
+const rescanKey = (input: RescanInput) => `${input.partnerId}:${input.inventoryId}`
+
+/** Quét lại một sản phẩm khách đang quan tâm. Mỗi sản phẩm chỉ quét xong một lần. */
+export function rescanProductSource(input: RescanInput, deps: RescanDeps = defaultDeps()): Promise<RescanResult> {
+  const key = rescanKey(input)
   const current = running.get(key)
   if (current) return current
   if (running.size >= MAX_PARALLEL_RESCANS) return Promise.resolve({ status: 'skipped', info: null })
@@ -140,17 +146,65 @@ export function rescanProductSource(
   return job
 }
 
+/** Quét sẵn chỉ chạy từng sản phẩm một, để dành chỗ cho khách đang chờ câu trả lời. */
+const MAX_WAITING_PREFETCH = 30
+const waitingPrefetch: RescanInput[] = []
+let prefetching = false
+
+/**
+ * Khách vừa quan tâm một sản phẩm chưa đủ dữ liệu: quét sẵn ở phía sau, câu trả lời không phải chờ.
+ * Máy gần hết RAM thì thôi, khách hỏi tới đặc điểm còn thiếu vẫn được quét như thường.
+ */
+export function prefetchProductSource(input: RescanInput, deps: RescanDeps = defaultDeps()): void {
+  const key = rescanKey(input)
+  if (running.has(key) || waitingPrefetch.some((item) => rescanKey(item) === key)) return
+  if (waitingPrefetch.length >= MAX_WAITING_PREFETCH) return
+  waitingPrefetch.push(input)
+  void runWaitingPrefetch(deps)
+}
+
+async function runWaitingPrefetch(deps: RescanDeps): Promise<void> {
+  if (prefetching) return
+  prefetching = true
+  try {
+    for (let next = waitingPrefetch.shift(); next; next = waitingPrefetch.shift()) {
+      if ((deps.ramUsedPct() ?? 0) >= SHOP_HOST_RAM_LIMIT_PCT) continue
+      await rescanProductSource(next, deps)
+    }
+  } finally {
+    prefetching = false
+  }
+}
+
+const OTHER_SCAN_POLL_MS = 1_000
+
+/** Lượt quét đang chạy ở tiến trình khác, hoặc vừa xong trong lúc AI soạn câu trả lời: lấy bản đã lưu. */
+async function infoFromOtherScan(input: RescanInput, deps: RescanDeps, expired: () => boolean): Promise<ProductSourceInfo | null> {
+  while (!expired()) {
+    const state = await deps.state(input.partnerId, input.inventoryId)
+    if (!state?.rescan_running) return parseProductSourceInfo(state?.source_info_json)
+    await new Promise((resolve) => setTimeout(resolve, OTHER_SCAN_POLL_MS))
+  }
+  return null
+}
+
 /** Cho câu trả lời đang soạn: có dữ liệu trong hạn thì trả về, không thì null và việc quét vẫn chạy tiếp. */
 export async function rescanProductSourceWithin(
-  input: { partnerId: string; inventoryId: string; url: string },
+  input: RescanInput,
   budgetMs = CHAT_RESCAN_BUDGET_MS,
-  deps?: RescanDeps
+  deps: RescanDeps = defaultDeps()
 ): Promise<ProductSourceInfo | null> {
+  let expired = false
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), budgetMs)
+    timer = setTimeout(() => {
+      expired = true
+      resolve(null)
+    }, budgetMs)
   })
-  const scan = rescanProductSource(input, deps).then((result) => result.info)
+  const scan = rescanProductSource(input, deps).then((result) =>
+    result.status === 'skipped' ? infoFromOtherScan(input, deps, () => expired) : result.info
+  )
   try {
     return await Promise.race([scan, late])
   } finally {

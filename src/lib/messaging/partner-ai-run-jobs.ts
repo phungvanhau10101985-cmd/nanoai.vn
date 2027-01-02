@@ -70,7 +70,7 @@ import {
   replyMissesProductInfo,
   type ChatSourceRescan,
 } from '@/lib/messaging/product-source-info/chat-rescan'
-import { rescanProductSourceWithin } from '@/lib/messaging/product-source-info/rescan'
+import { prefetchProductSource, rescanProductSourceWithin } from '@/lib/messaging/product-source-info/rescan'
 import { formatProductSourceInfoForPrompt } from '@/lib/messaging/product-source-info/source-info'
 import {
   fetchGuestGenderForPartnerConsultCachePg,
@@ -142,7 +142,7 @@ async function answerAfterSourceRescan(input: {
       url: input.rescan.url,
     })
     const block = info ? formatProductSourceInfoForPrompt(info, input.question) : ''
-    if (!block) return null
+    if (!block || block === input.rescan.currentBlock) return null
     const again = await deepseekPartnerChat(
       input.system,
       promptWithRescannedInfo(input.user, input.rescan, block),
@@ -439,6 +439,7 @@ async function runMessagingPartnerAiJobBatchUsingPg(
         buyOnWeb,
         fitProductSizes,
         sourceRescan,
+        sourcePrefetch,
       } = await buildPartnerAiContext(
         job.partner_id,
         job.conversation_id,
@@ -451,6 +452,11 @@ async function runMessagingPartnerAiJobBatchUsingPg(
           landingSourceUrl: triggerFull.landing_source_url,
         }
       )
+
+      /** Biết khách quan tâm sản phẩm nào là quét sẵn ngay, khách hỏi kỹ thì đã có dữ liệu. */
+      if (sourcePrefetch) {
+        prefetchProductSource({ partnerId: job.partner_id, inventoryId: sourcePrefetch.inventoryId, url: sourcePrefetch.url })
+      }
 
       if ((await partnerAiJobIsStillProcessingPg(job.id)) === false) {
         skipped += 1
@@ -1131,6 +1137,8 @@ async function runMessagingPartnerAiJobBatchUsingPg(
           partnerAiRouteIntent === 'card_consult_isolated' &&
           inboundAnchoredConsultRow &&
           configuredGender &&
+          // Đang quét sẵn: câu này viết khi chưa có dữ liệu mới, đừng nhớ lại cho khách sau.
+          !sourcePrefetch &&
           !shopPolicy?.volatile &&
           !staffWords &&
           !materialDetailFollowup &&
