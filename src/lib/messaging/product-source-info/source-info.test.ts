@@ -84,6 +84,37 @@ test('AI chỉ đọc thông số của sản phẩm, không thấy xuất xứ,
   assert.doesNotMatch(all, /Chiết Giang|xuyên biên giới|jin|Khác|44|4\.5/)
 })
 
+test('AI không thấy hạn gửi hàng, tình trạng kho, phân phối, in logo của nhà cung cấp', () => {
+  const hidden = [
+    ['Thời gian gửi hàng muộn nhất', '3 ngày'],
+    ['Thời hạn gửi hàng muộn nhất', '4-7 ngày'],
+    ['Tình trạng kho', 'Theo đơn hàng'],
+    ['Tình trạng hàng', 'Có'],
+    ['Có hỗ trợ tùy chỉnh không', 'Hỗ trợ đặt làm riêng, khắc laser'],
+    ['In thêm LOGO', 'Có'],
+    ['Gia công theo yêu cầu', 'Có'],
+    ['Ngưỡng tham gia phân phối', 'Giao hàng trực tiếp từng sản phẩm'],
+    ['Loại hình thương mại quốc tế', 'Xuất khẩu'],
+    ['Thị trường tiêu thụ chính', 'Châu Phi / Châu Âu'],
+    ['Mùa năm niêm yết', 'Mùa hè năm 2020'],
+    ['Mã kiểu dáng', 'K373'],
+    ['011', 'Youngor, K-Boxing'],
+    ['主要销售地区', '非洲 / 欧洲'],
+  ]
+  const kept = [
+    ['Kiểu dáng', 'Giày lười'],
+    ['Quy trình gia công', 'Dệt kim'],
+    ['Mùa phù hợp', 'Mùa hè'],
+    ['Có mũ trùm đầu', 'Không có mũ trùm'],
+    ['适合季节', '冬季'],
+  ]
+  const info = {
+    ...emptyProductSourceInfo('chat_rescan'),
+    attributes: [...hidden, ...kept].map(([name, value]) => ({ name, value })),
+  }
+  assert.deepEqual(productSourcePromptLines(info, 'bao lâu thì gửi hàng'), kept.map(([name, value]) => `${name}: ${value}`))
+})
+
 test('dòng đúng câu hỏi lên trước, hàng bảng size đi cùng tiêu đề', () => {
   const info = {
     ...emptyProductSourceInfo('chat_rescan'),

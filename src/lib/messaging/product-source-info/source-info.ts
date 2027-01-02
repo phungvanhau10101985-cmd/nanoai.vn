@@ -321,6 +321,12 @@ export function mergeProductSourceInfo(previous: unknown, next: ProductSourceInf
 /** Thuộc tính về buôn bán, kho, xưởng, xuất xứ, hoặc đã có ở dòng kho: không đưa cho AI. */
 const HIDDEN_ATTRIBUTE_RE =
   /nguồn|nhà máy|xuyên biên giới|xuất khẩu|ngoại thương|thương hiệu|nhãn hiệu|cấp phép|ủy quyền|bằng sáng chế|nền tảng|hạ nguồn|hạ lưu|khu vực|giao hàng|xuất hàng|vận chuyển|bảo hành|đổi trả|trả hàng|hoàn tiền|hậu mãi|sau bán|售后|保修|tồn kho|có sẵn|còn hàng|có hàng|trong kho|hàng hóa|xuất xứ|nơi xuất|nơi sản xuất|kiểm định|kiểm tra chất lượng|báo cáo|mã hàng|mã sản phẩm|số mặt hàng|số hiệu|tên ip|ra mắt|phát hành|màu sắc|^màu$|kích cỡ$|^cỡ|^kích thước$|danh mục|hàng săn|hàng tìm|mua sắm|hạng mục|loại hàng|đơn vị kiểm|đóng gói|thẻ treo|nhãn cổ|品牌|货号|货源|产地|工厂|库存|发货|跨境|颜色|尺码|上市|年份|专利|授权|包装/iu
+/**
+ * Việc riêng của nhà cung cấp: hạn gửi hàng, tình trạng kho, phân phối, nhận in logo, mã nội bộ.
+ * Shop có hạn giao và chính sách riêng nên AI không được đọc các dòng này.
+ */
+const SUPPLIER_ATTRIBUTE_RE =
+  /gửi hàng|tình trạng (?:kho|hàng)|phân phối|cung ứng|thị trường|thương mại|xuất nhập khẩu|doanh nghiệp|tùy chỉnh|tuỳ chỉnh|theo yêu cầu|logo|giám định|niêm yết|^mã kiểu|^mẫu mã$|^kiểm tra$|nhãn treo|thẻ nhãn|^\d+$|下游平台|销售地区|吊牌|领标|定制|代发|贴牌/iu
 const EMPTY_VALUE_RE = /^(?:khác(?:\s*\(.*\))?|không|không có|không có gì|mặc định|như hình|vui lòng.*|liên hệ.*|null|nan|n\/a|-+|其他|无|否|见详情|xem chi tiết)\.?$/iu
 
 /** Khớp trọn từ: «eo» không khớp «theo», «da» không khớp «dạ». */
@@ -386,7 +392,7 @@ function usefulAttributes(info: ProductSourceInfo): string[] {
       if (weight) out.push(`${name}: ${weight}`)
       continue
     }
-    if (HIDDEN_ATTRIBUTE_RE.test(name)) continue
+    if (HIDDEN_ATTRIBUTE_RE.test(name) || SUPPLIER_ATTRIBUTE_RE.test(name)) continue
     if (EMPTY_VALUE_RE.test(value) && !yesNo) continue
     out.push(`${name}: ${value}`)
   }
